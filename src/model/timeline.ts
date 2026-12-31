@@ -103,6 +103,19 @@ export function move(clips: readonly Clip[], index: number, delta: -1 | 1): Clip
   return next;
 }
 
+/** Amelyik felvételből a legtöbb van: ehhez igazodik a kész videó mérete, formátuma és neve. */
+export function mainSourceId(clips: readonly Segment[]): string {
+  const lengths = new Map<string, number>();
+  for (const c of clips) lengths.set(c.sourceId, (lengths.get(c.sourceId) ?? 0) + (c.fixed ? 1e-6 : 1) * clipLength(c));
+  return [...lengths].reduce((best, next) => (next[1] > best[1] ? next : best))[0];
+}
+
+/** Új darab beszúrása: az outró mindig a végén marad. */
+export function append(clips: readonly Clip[], added: readonly Clip[]): Clip[] {
+  const end = clips.length > 0 && clips[clips.length - 1].fixed === 'outro' ? clips.length - 1 : clips.length;
+  return [...clips.slice(0, end), ...added, ...clips.slice(end)];
+}
+
 /** Összeér-e a két darab a forrásban is, vagyis folytatódik-e köztük a felvétel? */
 export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS;
 
@@ -115,7 +128,7 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
   for (const c of clips) {
     const prev = out[out.length - 1];
     if (prev && prev.muted === c.muted && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted: c.muted });
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted: c.muted, ...(c.fixed && { fixed: c.fixed }) });
   }
   return out;
 }

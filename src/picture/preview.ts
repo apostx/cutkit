@@ -28,8 +28,11 @@ export async function grabFrame(track: InputVideoTrack, time: number, maxWidth: 
 export async function previewPicture(
   sound: PlacedSegment[], outTime: number, sources: Map<string, Source>, signal: AbortSignal,
 ): Promise<PicturePreview> {
-  const segment = sound.filter((s) => s.outStart <= outTime + 1e-4).pop() ?? sound[0];
-  const time = Math.min(segment.start + outTime - segment.outStart, segment.end - 0.01);
+  // Az intrón és az outrón nem javítunk, ezért helyettük a felvétel legközelebbi kockája látszik.
+  const own = sound.filter((s) => !s.fixed);
+  const list = own.length ? own : sound;
+  const segment = list.filter((s) => s.outStart <= outTime + 1e-4).pop() ?? list[0];
+  const time = Math.min(segment.start + Math.max(0, outTime - segment.outStart), segment.end - 0.01);
   const media = await openMedia(sources.get(segment.sourceId)!.file);
   try {
     const before = await grabFrame(media.video, time, 960);

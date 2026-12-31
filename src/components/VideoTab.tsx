@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { checkFast, type FastCheck } from '../export/check';
 import { formatBytes, resolutionLabel } from '../model/format';
-import { toSegments, totalDuration } from '../model/timeline';
+import { mainSourceId, toSegments, totalDuration } from '../model/timeline';
 import type { Source } from '../model/types';
 import { countJumps } from '../model/zoom';
 import { PictureOptions } from './PictureOptions';
@@ -40,7 +40,8 @@ export function VideoTab({
 
   const segments = useMemo(() => toSegments(clips), [clips]);
   const used = useMemo(() => [...new Set(clips.map((c) => c.sourceId))].map((id) => sources.get(id)!), [clips, sources]);
-  const sizes = useMemo(() => sizeOptions(used[0]), [used]);
+  const main = sources.get(mainSourceId(segments))!;
+  const sizes = useMemo(() => sizeOptions(main), [main]);
   const duration = totalDuration(clips);
 
   useEffect(() => {
@@ -72,7 +73,7 @@ export function VideoTab({
 
   const save = () => start({
     segments, sources, estimate, enhance, picture,
-    fileName: `${used[0].name}-vagott.mp4`,
+    fileName: `${main.name}-vagott.mp4`,
     zoom: zooming ? zoom : null,
     precise: mode === 'precise' ? { ...size, bitrate } : null,
     smart: mode === 'fast' && fast?.ok === true && fast.smart,

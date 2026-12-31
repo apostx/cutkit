@@ -133,6 +133,17 @@ describe('okos mentés terve', () => {
     const { parts } = await planSmart([seg(0, 100)], new Map([['a', late]]));
     expect(shape(parts)).toEqual(['copy 30', 'encode 90']);
   });
+  it('az eltérő formátumú intrót hozzáigazítja, a felvétel többi része érintetlen marad', async () => {
+    const media = new Map([['a', await load('okos-eredeti.mp4')], ['i', await load('intro.mp4')]]);
+    const intro: Segment = { sourceId: 'i', in: 0, out: 1.2, muted: false, fixed: 'intro' };
+    const result = await planSmart([intro, seg(30, 60), { ...intro, fixed: 'outro' }], media);
+    expect(result.main).toBe('a');
+    expect(result.parts.map((p) => [p.sourceId, p.kind, p.kind === 'encode' && p.convert])).toEqual([['i', 'encode', true], ['a', 'copy', false], ['i', 'encode', true]]);
+    expect(result.parts[1].outStart).toBeCloseTo(1.2);
+    expect(result.duration).toBeCloseTo(3.4);
+    // Ha az intró a hosszabb, akkor is a felvétel számít.
+    expect((await planSmart([intro, seg(30, 60)], media)).main).toBe('a');
+  });
   it('kulcskocka nélküli rövid darabot egészben', async () => {
     const { parts, duration } = await plan(seg(5, 20), seg(35, 45));
     expect(shape(parts)).toEqual(['encode 5', 'encode 35']);

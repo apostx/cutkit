@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatTime } from '../model/format';
-import { totalDuration } from '../model/timeline';
+import { mainSourceId, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { NO_ZOOM } from '../model/zoom';
 import { PreviewPlayer } from '../player/PreviewPlayer';
@@ -25,7 +25,7 @@ export function MiniPlayer({ clips, sources, time, onTime, onPlaying, onPoint, c
   callbacks.current = { onTime, onPlaying };
   const start = useRef(time);
   const total = totalDuration(clips);
-  const first = sources.get(clips[0].sourceId)!;
+  const first = sources.get(mainSourceId(clips))!;
 
   const stage = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;

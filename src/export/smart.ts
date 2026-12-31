@@ -3,15 +3,23 @@ import { Unsupported, isIdr } from '../bitstream/avc';
 import { hevcRestart, isHevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
-import { groupRuns, videoMismatch } from './fastPlan';
+import { mainSourceId } from '../model/timeline';
+import { groupRuns, sameVideo, unsupportedVideo } from './fastPlan';
 
 const META = { metadataOnly: true } as const;
 /** Ennél közelebbi időpontok ugyanazt a képkockát jelentik. */
 export const SAME = 2e-3;
 
+/** Ennyi eltérő formátumú anyagot igazítunk hozzá, másodpercben. Efölött a teljes újrakódolás a gyorsabb. */
+const LONGEST_CONVERSION = 60;
+
 /** A kész videó egy darabja: a kép újrakódolandó, vagy csomagonként átmásolható. */
 export type SmartPart =
-  | { kind: 'encode'; sourceId: string; from: number; to: number; outStart: number }
+  | {
+    kind: 'encode'; sourceId: string; from: number; to: number; outStart: number;
+    /** Más formátumú felvétel (pl. intró): a méretét és a színeit is a többihez kell igazítani. */
+    convert: boolean;
+  }
   | {
     kind: 'copy'; sourceId: string; outStart: number;
     /** A kulcskocka ideje a forrásban, ahonnan másolunk. */
@@ -22,6 +30,8 @@ export type SmartPart =
 
 export interface SmartPlan {
   codec: 'avc' | 'hevc' | 'vp9';
+  /** Ennek a felvételnek a beállításaival készül a teljes videó. */
+  main: string;
   parts: SmartPart[];
   duration: number;
 }
@@ -35,7 +45,7 @@ export interface CodedFrame {
 }
 
 export interface FrameCoder {
-  encode(track: InputVideoTrack, from: number, to: number): AsyncIterable<CodedFrame>;
+  encode(track: InputVideoTrack, from: number, to: number, convert: boolean): AsyncIterable<CodedFrame>;
 }
 
 /**
@@ -44,9 +54,16 @@ export interface FrameCoder {
  * nem lehet pont ott megállni.
  */
 export async function planSmart(segments: Segment[], media: Map<string, OpenMedia>): Promise<SmartPlan> {
-  const mismatch = await videoMismatch(segments, media);
-  if (mismatch) throw new Unsupported(mismatch);
-  const firstTrack = media.get(segments[0].sourceId)!.video;
+  const main = mainSourceId(segments);
+  const firstTrack = media.get(main)!.video;
+  const unsupported = await unsupportedVideo(firstTrack);
+  if (unsupported) throw new Unsupported(unsupported);
+  const foreign = new Set<string>();
+  for (const id of new Set(segments.map((s) => s.sourceId))) {
+    if (!(await sameVideo(firstTrack, media.get(id)!.video))) foreign.add(id);
+  }
+  const converted = segments.reduce((sum, s) => sum + (foreign.has(s.sourceId) ? s.out - s.in : 0), 0);
+  if (converted > LONGEST_CONVERSION) throw new Unsupported('Túl sok az eltérő formátumú felvétel, gyorsabb egyben újrakódolni.');
   const codec = await firstTrack.getCodec();
   if (codec !== 'avc' && codec !== 'hevc' && codec !== 'vp9') throw new Unsupported('Ehhez a videóformátumhoz még nincs okos mentés.');
   const { num, den } = await firstTrack.getPixelAspectRatio();
@@ -58,8 +75,14 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
     const { sourceId, in: from } = group[0];
     const { out: to } = group[group.length - 1];
     const sink = new EncodedPacketSink(media.get(sourceId)!.video);
-    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from });
+    const convert = foreign.has(sourceId);
+    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert });
     const length = to - from;
+    if (convert) {
+      encode(from, to);
+      outStart += length;
+      continue;
+    }
 
     const before = await sink.getKeyPacket(from + SAME, META);
     const first = !before ? await sink.getFirstKeyPacket(META)
@@ -107,7 +130,7 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
     }
     outStart += length;
   }
-  return { codec, parts, duration: outStart };
+  return { codec, main, parts, duration: outStart };
 }
 
 /** A kész képsáv csomagjai, sorban. */
@@ -119,7 +142,7 @@ export async function* smartPackets(
     const at = (time: number) => part.outStart + Math.max(0, time - part.from);
     if (part.kind === 'encode') {
       if (!coder) throw new Error('Nincs kódoló.');
-      for await (const { data, type, timestamp, duration } of coder.encode(track, part.from, part.to)) {
+      for await (const { data, type, timestamp, duration } of coder.encode(track, part.from, part.to, part.convert)) {
         yield new EncodedPacket(data, type, at(timestamp), duration);
       }
       continue;

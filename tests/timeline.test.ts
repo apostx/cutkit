@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatRemaining, formatTime, formatWhen, resolutionLabel } from '../src/model/format';
 import { emptyHistory, historyReducer } from '../src/model/history';
-import { canSplit, clipStart, locate, move, remove, removeRanges, split, toSegments, totalDuration, trim } from '../src/model/timeline';
+import { append, canSplit, clipStart, locate, mainSourceId, move, remove, removeRanges, split, toSegments, totalDuration, trim } from '../src/model/timeline';
 import type { Clip } from '../src/model/types';
 import { countJumps, zoomPlan, zoomWindow } from '../src/model/zoom';
 
@@ -78,6 +78,26 @@ describe('vágások elrejtése', () => {
       expect((x - left) / size).toBeCloseTo(x);
       expect((y - top) / size).toBeCloseTo(y);
     }
+  });
+});
+
+describe('intró és outró', () => {
+  const part = (sourceId: string, length: number, fixed?: 'intro' | 'outro') => ({ id: sourceId, sourceId, in: 0, out: length, muted: false, ...(fixed && { fixed }) });
+
+  it('az új videó az outró elé kerül', () => {
+    const list = [part('i', 5, 'intro'), part('a', 10), part('o', 5, 'outro')];
+    expect(append(list, [part('b', 3)]).map((c) => c.sourceId)).toEqual(['i', 'a', 'b', 'o']);
+    expect(append([part('a', 10)], [part('b', 3)]).map((c) => c.sourceId)).toEqual(['a', 'b']);
+    expect(append([], [part('b', 3)]).map((c) => c.sourceId)).toEqual(['b']);
+  });
+
+  it('a kész videó mérete a felvételhez igazodik, nem a hosszabb intróhoz', () => {
+    expect(mainSourceId([part('i', 60, 'intro'), part('a', 10), part('b', 4)])).toBe('a');
+    expect(mainSourceId([part('i', 60, 'intro')])).toBe('i');
+  });
+
+  it('a mentéshez is átmegy, hogy melyik darab az intró', () => {
+    expect(toSegments([part('i', 5, 'intro'), part('a', 10)]).map((s) => s.fixed)).toEqual(['intro', undefined]);
   });
 });
 

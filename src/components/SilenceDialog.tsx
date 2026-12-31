@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { placeSound } from '../audio/pcm';
+import { placeSound, speechOnly } from '../audio/pcm';
 import { silencesToCut, type Range } from '../audio/silence';
 import { detectSilences } from '../export/client';
 import { formatTime } from '../model/format';
@@ -31,7 +31,7 @@ export function SilenceDialog({ clips, sources, onClose, onCut }: Props) {
   useEffect(() => dialog.current?.showModal(), []);
   useEffect(() => {
     const abort = new AbortController();
-    detectSilences(placeSound(toSegments(clips)), sources, abort.signal, setProgress)
+    detectSilences(placeSound(speechOnly(toSegments(clips))), sources, abort.signal, setProgress)
       .then(setSilences)
       .catch((problem) => { if (!abort.signal.aborted) setError((problem as Error).message); });
     return () => abort.abort();

@@ -1,8 +1,9 @@
-import { EncodedPacketSink, type InputVideoTrack } from 'mediabunny';
+import { EncodedPacketSink, VideoSampleSink, type InputVideoTrack, type Rotation } from 'mediabunny';
 import { Unsupported, mergeAvc, parseAvcConfig, type StreamMerge } from '../bitstream/avc';
 import { hevcRestart, mergeHevc } from '../bitstream/hevc';
 import { rawFrames } from '../media/frames';
 import type { OpenMedia } from '../media/open';
+import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
 import { SAME, type CodedFrame, type FrameCoder, type SmartPlan } from './smart';
 
@@ -56,7 +57,12 @@ export class BrowserCoder implements FrameCoder {
   private started = false;
   private encoderDescription: Uint8Array | null = null;
   private merge: StreamMerge | null = null;
-  private colors: VideoColorSpaceInit | null = null;
+  /** A felvétel színleírása, kiegészítve: ezt kell a kódolónak minden kockánál látnia és megtartania. */
+  colors: VideoColorSpaceInit = {};
+  /** Hiányos volt az eredeti leírás, ezért a kockákat át kell címkézni. */
+  private incomplete = false;
+  private rotation: Rotation = 0;
+  private canvas: OffscreenCanvasRenderingContext2D | null = null;
 
   private constructor(private readonly config: Config, private readonly codec: SmartPlan['codec'], private readonly original: VideoDecoderConfig) {
     this.encoder = new VideoEncoder({
@@ -74,23 +80,33 @@ export class BrowserCoder implements FrameCoder {
 
   /** Null, ha nincs mit újrakódolni. Kipróbálja a szóba jövő beállításokat, és az első jót adja. */
   static async create(plan: SmartPlan, media: Map<string, OpenMedia>): Promise<BrowserCoder | null> {
-    const part = plan.parts.find((p) => p.kind === 'encode');
-    if (!part) return null;
-    const track = media.get(part.sourceId)!.video;
+    if (!plan.parts.some((p) => p.kind === 'encode')) return null;
+    const track = media.get(plan.main)!.video;
     if (!(await track.canDecode())) throw new Unsupported('A böngésző nem tudja kicsomagolni a videót.');
     const original = (await track.getDecoderConfig())!;
+    const foreign = new Set(plan.parts.flatMap((p) => (p.kind === 'encode' && p.convert ? [p.sourceId] : [])));
+    if (foreign.size > 0 && /^h\w+\.[A-C]?2\.|^vp09\.0[23]/.test(original.codec)) {
+      throw new Unsupported('10 bites videóhoz nem igazítható más felvétel.');
+    }
+    for (const id of foreign) {
+      if (!(await media.get(id)!.video.canDecode())) throw new Unsupported('A böngésző nem tudja kicsomagolni az egyik videót.');
+    }
+    const sample = plan.parts.find((p) => p.sourceId === plan.main)!.from;
     let reason: unknown = new Unsupported('A böngésző nem tud ilyen videót kódolni.');
     for (const config of await candidates(track, plan.codec)) {
       if (!(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) continue;
       const coder = new BrowserCoder(config, plan.codec, original);
       try {
         // Próbakocka: ebből derül ki a kódoló fejléce, amire a kész fájl elején már szükség van.
-        for await (const frame of rawFrames(track, part.from, part.from + SAME)) {
+        for await (const frame of rawFrames(track, sample, sample + SAME)) {
           // Az illesztett kockák az eredeti felvétel színleírásával jelennek meg, tehát abban is kell kódolni őket.
           if (/^(RGB|BGR)/.test(frame.format ?? '')) throw new Unsupported('A dekódoló átalakítja a színeket.');
-          coder.colors = frame.colorSpace.toJSON();
-          coder.submit(frame, true);
+          const colors = frame.colorSpace.toJSON();
+          coder.colors = completeColors(colors, frame.codedWidth, frame.codedHeight);
+          coder.incomplete = !colors.matrix || !colors.primaries || !colors.transfer;
+          coder.submit(coder.incomplete ? await relabel(frame, coder.colors) : frame, true);
         }
+        coder.rotation = await track.getRotation();
         await coder.encoder.flush();
         coder.check();
         if (coder.ready.length === 0) throw new Unsupported('A vágási pont nem olvasható.');
@@ -123,7 +139,7 @@ export class BrowserCoder implements FrameCoder {
     }
     const colors = meta?.decoderConfig?.colorSpace;
     for (const key of ['fullRange', 'matrix', 'primaries', 'transfer'] as const) {
-      const [a, b] = [this.colors?.[key], colors?.[key]];
+      const [a, b] = [this.colors[key], colors?.[key]];
       if (a != null && b != null && a !== b) throw new Unsupported(`A kódoló megváltoztatja a színeket (${key}).`);
     }
     let data = new Uint8Array(chunk.byteLength);
@@ -158,19 +174,56 @@ export class BrowserCoder implements FrameCoder {
     yield* ready;
   }
 
-  async *encode(track: InputVideoTrack, from: number, to: number): AsyncGenerator<CodedFrame, void, void> {
-    let keyFrame = true;
-    for await (const original of rawFrames(track, from, to)) {
-      const time = original.timestamp / 1e6;
-      const length = (original.duration ?? 0) / 1e6;
+  /** A szakasz kockái, a széleken pontosan levágva, kódolásra készen. A hívónak kell lezárnia őket. */
+  async *frames(track: InputVideoTrack, from: number, to: number, convert: boolean): AsyncGenerator<VideoFrame, void, void> {
+    const trim = (time: number, length: number) => {
       const start = Math.max(time, from);
       const end = Math.min(time + length, to);
-      if (to - start < SAME || (length > 0 && end - start < SAME)) {
+      if (to - start < SAME || (length > 0 && end - start < SAME)) return null;
+      return { timestamp: Math.round(start * 1e6), duration: Math.round(Math.max(end - start, 0) * 1e6) };
+    };
+    if (!convert) {
+      for await (const original of rawFrames(track, from, to)) {
+        const timing = trim(original.timestamp / 1e6, (original.duration ?? 0) / 1e6);
+        const frame = timing && new VideoFrame(original, timing);
         original.close();
-        continue;
+        if (frame) yield this.incomplete ? await relabel(frame, this.colors) : frame;
       }
-      const frame = new VideoFrame(original, { timestamp: Math.round(start * 1e6), duration: Math.round(Math.max(end - start, 0) * 1e6) });
-      original.close();
+      return;
+    }
+
+    const { width, height } = this.config;
+    this.canvas ??= new OffscreenCanvas(width, height).getContext('2d', { alpha: false, willReadFrequently: true })!;
+    const context = this.canvas;
+    context.imageSmoothingQuality = 'high';
+    // A felvétel elforgatva is tárolhatja a képet (álló telefon): az intrót ugyanúgy, fektetve kell beletenni.
+    const sideways = this.rotation % 180 !== 0;
+    const [shownWidth, shownHeight] = sideways ? [height, width] : [width, height];
+    for await (const sample of new VideoSampleSink(track).samples(from, to)) {
+      try {
+        const timing = trim(sample.timestamp, sample.duration);
+        if (!timing) continue;
+        const scale = Math.min(shownWidth / sample.displayWidth, shownHeight / sample.displayHeight);
+        const [w, h] = [sample.displayWidth * scale, sample.displayHeight * scale];
+        context.resetTransform();
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, width, height);
+        context.translate(width / 2, height / 2);
+        context.rotate((-this.rotation * Math.PI) / 180);
+        sample.draw(context, -w / 2, -h / 2, w, h);
+        const { data } = context.getImageData(0, 0, width, height);
+        yield new VideoFrame(toI420(data, width, height, this.colors), {
+          format: 'I420', codedWidth: width, codedHeight: height, colorSpace: this.colors, ...timing,
+        });
+      } finally {
+        sample.close();
+      }
+    }
+  }
+
+  async *encode(track: InputVideoTrack, from: number, to: number, convert: boolean): AsyncGenerator<CodedFrame, void, void> {
+    let keyFrame = true;
+    for await (const frame of this.frames(track, from, to, convert)) {
       this.check();
       this.submit(frame, keyFrame);
       keyFrame = false;
@@ -266,17 +319,17 @@ export async function probeSmart(plan: SmartPlan, media: Map<string, OpenMedia>)
     const part = plan.parts[index < 0 ? plan.parts.findIndex((p) => p.kind === 'encode') : index];
     if (part.kind !== 'encode') return;
     const track = media.get(part.sourceId)!.video;
-    const config = (await track.getDecoderConfig())!;
+    // Az összehasonlításhoz a visszajátszott kockák is ugyanazt a színleírást kapják.
+    const config = { ...(await media.get(plan.main)!.video.getDecoderConfig())!, colorSpace: coder.colors };
     const from = Math.max(part.from, part.to - 0.15);
 
     const wanted: Uint8ClampedArray[] = [];
-    for await (const frame of rawFrames(track, from, part.to)) {
-      const time = frame.timestamp / 1e6;
-      if (part.to - Math.max(time, from) >= SAME && time + (frame.duration ?? 0) / 1e6 - from >= SAME) wanted.push(signature(frame));
+    for await (const frame of coder.frames(track, from, part.to, part.convert)) {
+      wanted.push(signature(frame));
       frame.close();
     }
     const coded: CodedFrame[] = [];
-    for await (const frame of coder.encode(track, from, part.to)) coded.push(frame);
+    for await (const frame of coder.encode(track, from, part.to, part.convert)) coded.push(frame);
     if (coded.length !== wanted.length) throw new Unsupported('A kódoló kockát hagyott ki.');
 
     const next = plan.parts[index + 1];

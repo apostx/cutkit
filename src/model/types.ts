@@ -22,6 +22,8 @@ export interface Clip {
   in: number;
   out: number;
   muted: boolean;
+  /** Állandó intró vagy outró: ezen nem keresünk csendet, és nem javítunk rajta. */
+  fixed?: 'intro' | 'outro';
 }
 
 /** Amit az export kap: ugyanaz, mint a Clip, UI-azonosító nélkül. */

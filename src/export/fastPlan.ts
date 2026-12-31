@@ -1,4 +1,4 @@
-import { EncodedPacketSink, type EncodedPacket } from 'mediabunny';
+import { EncodedPacketSink, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { PlacedSegment } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
 import { continues } from '../model/timeline';
@@ -97,24 +97,30 @@ export function groupRuns(segments: Segment[]): Segment[][] {
   return groups;
 }
 
-/** Miért nem fűzhető össze ezeknek a videóknak a képe változtatás nélkül? Null, ha összefűzhető. */
-export async function videoMismatch(segments: Segment[], media: Map<string, OpenMedia>): Promise<string | null> {
+/** Lehet-e változtatás nélkül MP4-be tenni? Null, ha igen. */
+export async function unsupportedVideo(track: InputVideoTrack): Promise<string | null> {
+  const codec = await track.getCodec();
+  return codec && MP4_VIDEO.includes(codec) ? null : 'Ezt a videóformátumot csak újrakódolva lehet MP4-be menteni.';
+}
+
+/** Ugyanazokkal a beállításokkal készült-e a két felvétel, vagyis a képük egy sávba tehető? */
+export async function sameVideo(a: InputVideoTrack, b: InputVideoTrack): Promise<boolean> {
+  if (a === b) return true;
+  const [x, y] = await Promise.all([a.getDecoderConfig(), b.getDecoderConfig()]);
+  return !!x && !!y
+    && x.codec === y.codec
+    && x.codedWidth === y.codedWidth
+    && x.codedHeight === y.codedHeight
+    && sameBytes(x.description, y.description)
+    && (await a.getRotation()) === (await b.getRotation());
+}
+
+async function videoMismatch(segments: Segment[], media: Map<string, OpenMedia>): Promise<string | null> {
   const [first, ...others] = [...new Set(segments.map((s) => s.sourceId))].map((id) => media.get(id)!.video);
-  const codec = await first.getCodec();
-  if (!codec || !MP4_VIDEO.includes(codec)) return 'Ezt a videóformátumot csak újrakódolva lehet MP4-be menteni.';
-  const config = await first.getDecoderConfig();
-  const rotation = await first.getRotation();
   for (const other of others) {
-    const c = await other.getDecoderConfig();
-    const same = c && config
-      && c.codec === config.codec
-      && c.codedWidth === config.codedWidth
-      && c.codedHeight === config.codedHeight
-      && sameBytes(c.description, config.description)
-      && (await other.getRotation()) === rotation;
-    if (!same) return 'A behozott videók felvételi beállításai eltérnek, ezért össze kell őket kódolni.';
+    if (!(await sameVideo(first, other))) return 'A behozott videók felvételi beállításai eltérnek, ezért össze kell őket kódolni.';
   }
-  return null;
+  return unsupportedVideo(first);
 }
 
 /** Megnézi, összefűzhetők-e a szakaszok újrakódolás nélkül, és mennyit csúsznak közben a vágások. */
@@ -142,7 +148,7 @@ export async function planFast(segments: Segment[], media: Map<string, OpenMedia
     group.forEach((segment, i) => {
       const start = i === 0 ? run.start : segment.in;
       const end = i === group.length - 1 ? run.end : segment.out;
-      if (end > start) sound.push({ sourceId, start, end, outStart: outStart + start - run.start, muted: segment.muted });
+      if (end > start) sound.push({ sourceId, start, end, outStart: outStart + start - run.start, muted: segment.muted, ...(segment.fixed && { fixed: true }) });
     });
     outStart += run.end - run.start;
   }

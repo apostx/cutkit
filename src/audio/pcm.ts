@@ -21,6 +21,8 @@ export interface PlacedSegment {
   end: number;
   outStart: number;
   muted: boolean;
+  /** Intró vagy outró: hangerőben igazodik, de a zajszűrés nem nyúl hozzá. */
+  fixed?: boolean;
 }
 
 export const silence = (frames: number): Pcm => [new Float32Array(frames), new Float32Array(frames)];
@@ -33,11 +35,14 @@ export const soundDuration = (sound: PlacedSegment[]) => {
 export function placeSound(segments: readonly Segment[]): PlacedSegment[] {
   let outStart = 0;
   return segments.map((s) => {
-    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted };
+    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }) };
     outStart += s.out - s.in;
     return placed;
   });
 }
+
+/** Csendek és bakik kereséséhez: az intró és az outró zenéje ne számítson bele. */
+export const speechOnly = (segments: readonly Segment[]) => segments.map((s) => (s.fixed ? { ...s, muted: true } : s));
 
 /** A hang [from, to) része, a nullától kezdve. */
 export function sliceSound(sound: PlacedSegment[], from: number, to: number, outStart = 0): PlacedSegment[] {

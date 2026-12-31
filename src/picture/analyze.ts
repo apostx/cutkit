@@ -2,7 +2,7 @@ import { CanvasSink, EncodedPacketSink, type InputVideoTrack } from 'mediabunny'
 import type { PlacedSegment } from '../audio/pcm';
 import type { AnalysisOptions } from '../audio/enhance';
 import type { OpenMedia } from '../media/open';
-import { blend, suggest, type Correction } from './correction';
+import { NEUTRAL, blend, suggest, type Correction } from './correction';
 
 /** Ennyi mintakockánál többet egy felvételből nem nézünk meg. */
 const MAX_SAMPLES = 60;
@@ -61,7 +61,7 @@ function smooth(samples: Sample[], time: number, width: number): Correction {
 export async function analyzePicture(
   sound: PlacedSegment[], media: Map<string, OpenMedia>, { onProgress, signal }: AnalysisOptions = {},
 ): Promise<(outTime: number) => Correction> {
-  const ids = [...new Set(sound.map((s) => s.sourceId))];
+  const ids = [...new Set(sound.filter((s) => !s.fixed).map((s) => s.sourceId))];
   const grids = new Map(ids.map((id) => [id, grid(sound, id)]));
   const total = [...grids.values()].reduce((sum, g) => sum + g.times.length, 0);
   let done = 0;
@@ -75,7 +75,8 @@ export async function analyzePicture(
   return (outTime) => {
     if (sound[index].outStart > outTime) index = 0;
     while (index < sound.length - 1 && sound[index + 1].outStart <= outTime + 1e-4) index++;
-    const { sourceId, start, outStart } = sound[index];
+    const { sourceId, start, outStart, fixed } = sound[index];
+    if (fixed) return NEUTRAL; // az intró színei szándékosak
     const time = start + outTime - outStart;
     // Tizedmásodpercenként elég újraszámolni.
     const bucket = Math.round(time * 10);

@@ -123,7 +123,7 @@ async function exportSmart(output: Output, options: RunOptions) {
   const plan = await planSmart(segments, media);
   const coder = await BrowserCoder.create(plan, media);
   try {
-    const track = media.get(segments[0].sourceId)!.video;
+    const track = media.get(plan.main)!.video;
     const video = new EncodedVideoPacketSource(plan.codec);
     output.addVideoTrack(video, { rotation: await track.getRotation() });
 

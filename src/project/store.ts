@@ -22,26 +22,62 @@ export interface SavedProject {
   chapters?: Chapters;
 }
 
+/** Állandó intró vagy outró: egyszer kell beállítani, utána bármelyik videóba egy gombbal bekerül. */
+export interface LibraryItem {
+  kind: 'intro' | 'outro';
+  file: File;
+  /** A fájlnak ez a része kell, másodpercben. */
+  in: number;
+  out: number;
+  /** Új videó kezdésekor magától bekerül. */
+  auto: boolean;
+}
+
 /** Ennyi félkész vágást őrzünk meg. */
 const KEEP = 5;
 /** Ekkora fájlig a videót is eltesszük, ha nem lehet hivatkozni rá. A nagyobbat újra ki kell választani. */
-const COPY_LIMIT = 200e6;
+export const COPY_LIMIT = 200e6;
+
+/** Egy másik lapon még a régi változat fut, és az nem engedi frissíteni a tárat. */
+export class OldTabOpen extends Error {
+  constructor() {
+    super('A CutKit frissült, de egy másik lapon még a régi változat van nyitva. Zárd be azt a lapot, addig itt nem működik az automatikus mentés.');
+  }
+}
 
 let database: Promise<IDBDatabase> | null = null;
+let blocked: Promise<never> | null = null;
 function open(): Promise<IDBDatabase> {
-  database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('cutkit', 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('projects', { keyPath: 'id' });
-      request.result.createObjectStore('files');
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  }).catch((error) => {
-    database = null;
-    throw error;
-  });
-  return database;
+  if (!database) {
+    let refuse = (_: Error) => {};
+    blocked = new Promise<never>((_, reject) => { refuse = reject; });
+    blocked.catch(() => {});
+    database = new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('cutkit', 2);
+      request.onupgradeneeded = ({ oldVersion }) => {
+        if (oldVersion < 1) {
+          request.result.createObjectStore('projects', { keyPath: 'id' });
+          request.result.createObjectStore('files');
+        }
+        if (oldVersion < 2) request.result.createObjectStore('library', { keyPath: 'kind' });
+      };
+      // A kérés közben él tovább, és a másik lap bezárása után magától teljesül. Újat indítani nem szabad: az is csak várna.
+      request.onblocked = () => refuse(new OldTabOpen());
+      request.onsuccess = () => {
+        request.result.onversionchange = () => {
+          request.result.close();
+          database = null;
+        };
+        resolve(request.result);
+      };
+      request.onerror = () => reject(request.error);
+    }).catch((error) => {
+      database = null;
+      throw error;
+    });
+  }
+  // Ha várakozás után mégis megnyílt, az első nyer, tehát onnantól minden megy.
+  return Promise.race([database, blocked!]);
 }
 
 const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
@@ -126,4 +162,21 @@ export function matchSource(missing: SavedSource[], file: { name: string; size: 
   return missing.find((s) => s.fileName === file.name && s.size === file.size)
     ?? missing.find((s) => s.size === file.size)
     ?? missing.find((s) => Math.abs(s.duration - duration) < 0.05);
+}
+
+export async function loadLibrary(): Promise<LibraryItem[]> {
+  return result((await open()).transaction('library').objectStore('library').getAll() as IDBRequest<LibraryItem[]>);
+}
+
+export async function saveLibraryItem(item: LibraryItem) {
+  if (item.file.size > COPY_LIMIT) throw new Error('Ez a fájl túl nagy. Az intró és az outró legfeljebb 200 MB lehet; ments ki belőle egy rövid részt, és azt válaszd.');
+  const transaction = (await open()).transaction('library', 'readwrite');
+  transaction.objectStore('library').put(item);
+  await finished(transaction);
+}
+
+export async function removeLibraryItem(kind: LibraryItem['kind']) {
+  const transaction = (await open()).transaction('library', 'readwrite');
+  transaction.objectStore('library').delete(kind);
+  await finished(transaction);
 }

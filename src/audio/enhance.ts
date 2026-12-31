@@ -75,8 +75,8 @@ export async function prepareEnhancer(
   if (enhance.denoise) {
     const profilers = new Map<string, NoiseProfiler>();
     await listen([], (block, position) => {
-      const { sourceId, muted } = segmentAt(position);
-      if (muted) return;
+      const { sourceId, muted, fixed } = segmentAt(position);
+      if (muted || fixed) return;
       let profiler = profilers.get(sourceId);
       if (!profiler) profilers.set(sourceId, profiler = new NoiseProfiler());
       profiler.add(block);

@@ -576,6 +576,113 @@ test('fejezetek: hozzáadás, elnevezés, ellenőrzés, és újratöltés után 
   await expect(list).toHaveValue('0:00 Bevezető\n0:08 Bringázás');
 });
 
+const intro = join(import.meta.dirname, '../fixtures/intro.mp4');
+const addButton = (page: Page) => page.getByRole('button', { name: 'Videó, intró vagy outró hozzáadása' }).or(page.getByTitle('Videó, intró vagy outró hozzáadása')).filter({ visible: true }).first();
+
+test('állandó intró és outró: más formátummal is gyorsan menthető, a felvétel érintetlen marad', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const film = join(import.meta.dirname, '../../public/minta.mp4');
+  await open(page, [film]);
+  await addButton(page).click();
+  for (const name of ['Intró', 'Outró']) {
+    const box = page.getByRole('region', { name });
+    await page.getByTestId(`${name}-input`).setInputFiles(intro);
+    await expect(box).toContainText('0:01,2');
+    await box.getByRole('button', { name: 'Beteszem' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await addButton(page).click();
+    await expect(box.getByRole('button', { name: 'Már benne van' })).toBeDisabled();
+  }
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await expect(page.locator('.clip')).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Gyors' })).toBeChecked({ timeout: 15_000 });
+  await expect(page.getByRole('dialog')).toContainText('A vágások képkockára pontosak.');
+  await page.keyboard.press('Escape');
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  const result = await inspect(path);
+  expect(result.count).toBe(30 + 360 + 30);
+  expect(result.height).toBe(720);
+  expect(result.duration).toBeCloseTo(14.4, 1);
+  expect(result.audioDuration!).toBeCloseTo(14.4, 1);
+
+  const md5 = (file: string, filter: string) => execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-map', '0:v', '-vf', filter, '-fps_mode', 'passthrough', '-f', 'framemd5', '-'], { encoding: 'utf8' })
+    .split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(',').pop()!.trim());
+  const original = md5(film, 'null');
+  expect(md5(path, "select='between(n,30,389)'")).toEqual(original);
+
+  // Az intró arányosan, fekete sávokkal, a felvétel színrendszerébe átszámolva.
+  const likeness = (outFrame: number, frame: number, matrix: string) => {
+    const graph = `[0:v]select=eq(n\\,${outFrame}),setpts=0[a];[1:v]select=eq(n\\,${frame}),scale=960:720:in_color_matrix=bt709:out_color_matrix=${matrix},pad=1280:720:160:0,setpts=0[b];[a][b]psnr`;
+    const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-i', path, '-i', intro, '-filter_complex', graph, '-f', 'null', '-'], { encoding: 'utf8' });
+    return Number(/PSNR.*average:([\d.]+)/.exec(stderr)![1]);
+  };
+  for (const [outFrame, frame] of [[10, 10], [400, 10]]) {
+    expect(likeness(outFrame, frame, 'bt601')).toBeGreaterThan(32);
+    expect(likeness(outFrame, frame, 'bt601')).toBeGreaterThan(likeness(outFrame, frame, 'bt709') + 3);
+  }
+});
+
+test('az állandó intró új videónál magától bekerül, és ki is kapcsolható', async ({ page }) => {
+  await open(page, [talk]);
+  await addButton(page).click();
+  await page.getByRole('region', { name: 'Outró' }).getByRole('button', { name: 'A mostani darabból' }).click();
+  await expect(page.getByRole('region', { name: 'Outró' })).toContainText('0:14,');
+  await page.getByTestId('Intró-input').setInputFiles(intro);
+  await expect(page.getByRole('region', { name: 'Intró' })).toContainText('0:01,2');
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1); // a mostani vágáshoz nem nyúl magától
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles([talk]);
+  await expect(page.locator('.clip')).toHaveCount(3);
+  // A csendkereső csak a felvételben keres: az outró ugyanaz a beszéd, de abból nem vág ki semmit.
+  await page.getByRole('button', { name: 'Csendek', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('2 szünetet veszek ki', { timeout: 15_000 });
+  await page.keyboard.press('Escape');
+  // Újabb felvétel az outró elé kerül.
+  await page.getByTestId('file-input').setInputFiles([video]);
+  await expect(page.locator('.clip')).toHaveCount(4);
+  await expect(page.locator('.clip').last()).toContainText('Outró');
+
+  await addButton(page).click();
+  for (const name of ['Intró', 'Outró']) await page.getByRole('region', { name }).getByRole('checkbox').uncheck();
+  await expect(page.getByRole('region', { name: 'Outró' }).getByRole('checkbox')).not.toBeChecked();
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles([talk]);
+  await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('ha egy másik lapon még a régi változat fut, szól, de közben is használható', async ({ page, context }) => {
+  // A régi változat 1-es verziójú tárat tart nyitva, és nem engedi el.
+  const old = await context.newPage();
+  await old.goto('/icon.svg');
+  await old.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('cutkit', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('projects', { keyPath: 'id' });
+      request.result.createObjectStore('files');
+    };
+    request.onsuccess = () => {
+      Object.assign(window, { held: request.result });
+      resolve();
+    };
+    request.onerror = () => reject(request.error);
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('másik lapon még a régi változat van nyitva');
+  await page.getByTestId('file-input').setInputFiles([video]);
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await old.close();
+  await step(page, 20);
+  await page.keyboard.press('s');
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(recent(page)).toContainText('2 darab');
+});
+
 test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {
   await open(page, [video, video]);
   await page.getByRole('button', { name: 'Lejátszás' }).click();

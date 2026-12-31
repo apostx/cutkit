@@ -188,6 +188,18 @@ button:disabled { cursor: default; }
 .compare .tag { position: absolute; bottom: 8px; padding: 2px 9px; border-radius: 6px; background: rgb(12 20 27 / 0.82); color: #fff; font-size: 0.8125rem; font-weight: 600; pointer-events: none; }
 .compare .tag.left { left: 8px; }
 .compare .tag.right { right: 8px; }
+.bookend { padding: 14px 16px 16px; border-radius: 16px; background: var(--sunken); display: flex; flex-direction: column; gap: 10px; }
+.bookend-head { display: flex; align-items: center; gap: 14px; }
+.bookend-head canvas, .bookend-head .empty { width: 96px; height: 54px; border-radius: 8px; background: var(--stage); object-fit: contain; flex: none; }
+.bookend-head .empty { display: grid; place-items: center; background: var(--ground); color: var(--muted); }
+.bookend-head > div { flex: 1; min-width: 0; }
+.bookend-head strong { display: block; font-size: 1.0625rem; }
+.bookend-head span { color: var(--muted); }
+.bookend .check { padding: 2px 0; }
+.bookend-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.bookend-tools .choice { background: var(--surface); padding: 0 12px; }
+.bookend-tools .choice.strong { background: var(--primary); color: #fff; }
+.choice:disabled { opacity: 0.5; }
 .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: stretch; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sunken); }
 .tabs button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 11px; background: none; font-weight: 600; font-size: 0.9375rem; }
 .tabs button[aria-selected='true'] { background: var(--surface); box-shadow: 0 1px 4px rgb(21 33 43 / 0.18); }

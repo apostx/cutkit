@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NEUTRAL, applyCorrection, blend, impact, suggest, type Correction } from '../src/picture/correction';
+import { completeColors, toI420 } from '../src/picture/yuv';
 
 const W = 80;
 const H = 45;
@@ -83,5 +84,37 @@ describe('automatikus képjavítás', () => {
     const a = { ...NEUTRAL, gamma: 0.8 };
     expect(blend([{ correction: a, weight: 1 }, { correction: NEUTRAL, weight: 3 }]).gamma).toBeCloseTo(0.95);
     expect(blend([])).toEqual(NEUTRAL);
+  });
+});
+
+describe('RGB-ből YUV, a felvétel színleírása szerint', () => {
+  const plain = (r: number, g: number, b: number, colors: VideoColorSpaceInit) => {
+    const out = toI420(new Uint8ClampedArray(Array.from({ length: 16 }, () => [r, g, b, 255]).flat()), 4, 4, colors);
+    expect(out).toHaveLength(16 + 4 + 4);
+    expect(new Set(out.subarray(0, 16)).size).toBe(1);
+    return [out[0], out[16], out[20]];
+  };
+  // A szabványok ismert értékei a tiszta színekre.
+  it.each([
+    ['bt709', [255, 0, 0], [63, 102, 240]],
+    ['bt709', [0, 255, 0], [173, 42, 26]],
+    ['bt709', [0, 0, 255], [32, 240, 118]],
+    ['smpte170m', [255, 0, 0], [81, 90, 240]],
+    ['smpte170m', [0, 255, 0], [145, 54, 34]],
+    ['bt470bg', [0, 0, 255], [41, 240, 110]],
+    ['bt709', [255, 255, 255], [235, 128, 128]],
+    ['bt709', [0, 0, 0], [16, 128, 128]],
+  ] as const)('%s %j → %j', (matrix, [r, g, b], wanted) => {
+    plain(r, g, b, { matrix }).forEach((v, i) => expect(Math.abs(v - wanted[i])).toBeLessThanOrEqual(1));
+  });
+  it('a hiányos színleírást úgy egészíti ki, ahogy a lejátszók értik', () => {
+    expect(completeColors({}, 1920, 1080)).toEqual({ matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false });
+    expect(completeColors({}, 640, 480)).toEqual({ matrix: 'smpte170m', primaries: 'smpte170m', transfer: 'smpte170m', fullRange: false });
+    expect(completeColors({ matrix: 'bt470bg', primaries: null, fullRange: true }, 1920, 1080))
+      .toEqual({ matrix: 'bt470bg', primaries: 'bt470bg', transfer: 'smpte170m', fullRange: true });
+  });
+  it('teljes tartományú felvételnél 0-tól 255-ig', () => {
+    expect(plain(0, 0, 0, { matrix: 'bt709', fullRange: true })).toEqual([0, 128, 128]);
+    expect(plain(255, 255, 255, { matrix: 'bt709', fullRange: true })).toEqual([255, 128, 128]);
   });
 });

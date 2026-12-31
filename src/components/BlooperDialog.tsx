@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { blooperRange, type Blooper } from '../audio/bloopers';
 import { RATE } from '../audio/loudness';
-import { placeSound, sliceSound, soundDuration } from '../audio/pcm';
+import { placeSound, sliceSound, soundDuration, speechOnly } from '../audio/pcm';
 import type { Range } from '../audio/silence';
 import { detectBloopers, previewSound } from '../export/client';
 import { formatTime } from '../model/format';
@@ -45,7 +45,7 @@ export function BlooperDialog({ clips, sources, onClose, onCut }: Props) {
   useEffect(() => stop, []);
   useEffect(() => {
     const abort = new AbortController();
-    detectBloopers(placeSound(toSegments(clips)), sources, abort.signal, setProgress)
+    detectBloopers(placeSound(speechOnly(toSegments(clips))), sources, abort.signal, setProgress)
       // Előre csak azt jelöljük ki, ahol az újrakezdett mondat is egyezik; a többit a felhasználó dönti el.
       .then((found) => setItems(found.map((b) => ({ ...b, keep: !b.matched, suggested: b.start }))))
       .catch((problem) => { if (!abort.signal.aborted) setError((problem as Error).message); });

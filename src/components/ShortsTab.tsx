@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatBytes, formatTime } from '../model/format';
 import { LONGEST_SHORT, cropAround, cropWindow, shortSize } from '../model/shorts';
-import { removeRanges, toSegments, totalDuration } from '../model/timeline';
+import { mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { countJumps } from '../model/zoom';
 import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps, SaveSettings } from './SaveDialog';
@@ -16,7 +16,7 @@ export function ShortsTab({ clips, sources, time, zoom, canEncode, canPicture, e
 
   const part = removeRanges(clips, [{ from: 0, to: from }, { from: to, to: total }]);
   const length = Math.max(0, to - from);
-  const first = sources.get((part[0] ?? clips[0]).sourceId)!;
+  const first = sources.get(mainSourceId(part.length ? part : clips))!;
   const window = cropWindow(first.width, first.height);
   const position = cropAround(x, window.width);
   const size = shortSize(first);
