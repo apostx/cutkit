@@ -1,5 +1,6 @@
 import type { Enhance } from '../audio/enhance';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
+import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
 import type { Segment, Source } from '../model/types';
 import type { PreciseSettings } from './run';
@@ -31,7 +32,8 @@ export interface PreviewJob {
 }
 
 export interface SilenceJob {
-  type: 'silence';
+  /** Szünetek, vagy tapssal megjelölt bakik keresése. */
+  type: 'silence' | 'bloopers';
   sound: PlacedSegment[];
   files: { id: string; file: File }[];
 }
@@ -45,6 +47,7 @@ export type WorkerMessage =
   | { type: 'analysis'; step?: 'picture' | 'sound'; ratio: number }
   | { type: 'preview'; preview: SoundPreview }
   | { type: 'silence'; silences: Range[] }
+  | { type: 'bloopers'; bloopers: Blooper[] }
   | { type: 'progress'; done: number; total: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
@@ -128,6 +131,14 @@ export const detectSilences = (
   sound: PlacedSegment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void,
 ) => ask<Range[]>({ type: 'silence', sound, files: filesOf(sound, sources) }, signal, (message, resolve) => {
   if (message.type === 'silence') resolve(message.silences);
+  else if (message.type === 'analysis') onProgress(message.ratio);
+});
+
+/** A tapssal megjelölt bakik az idősávon. */
+export const detectBloopers = (
+  sound: PlacedSegment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void,
+) => ask<Blooper[]>({ type: 'bloopers', sound, files: filesOf(sound, sources) }, signal, (message, resolve) => {
+  if (message.type === 'bloopers') resolve(message.bloopers);
   else if (message.type === 'analysis') onProgress(message.ratio);
 });
 

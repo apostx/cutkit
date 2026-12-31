@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ExportDialog } from './components/ExportDialog';
+import { BlooperDialog } from './components/BlooperDialog';
 import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
 import { Timeline, type TimelineHandle } from './components/Timeline';
@@ -33,7 +34,7 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'export' | 'silence' | null>(null);
+  const [dialog, setDialog] = useState<'export' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -433,6 +434,8 @@ export function App() {
           title="Az aktuális darab hangja" onClick={actions.mute} disabled={!currentClip || !sources.get(currentClip.sourceId)!.hasAudio} />
         <Tool icon="silence" long="Csendek" title="Szünetek keresése és kivágása" onClick={() => { pause(); setDialog('silence'); }}
           disabled={!clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio)} />
+        <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
+          disabled={!clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio)} />
         {phone && <Tool icon="plus" long="Videó" title="Videó hozzáadása" onClick={pick} disabled={busy} />}
       </div>
 
@@ -448,6 +451,13 @@ export function App() {
 
       {notice}
       {dialog === 'export' && <ExportDialog clips={clips} sources={sources} time={time} onClose={() => setDialog(null)} />}
+      {dialog === 'bloopers' && (
+        <BlooperDialog clips={clips} sources={sources} onClose={() => setDialog(null)}
+          onCut={(ranges) => {
+            commit(removeRanges(clips, ranges), ranges[0].from);
+            setMessage(`${ranges.length} bakit kivágtam. A visszavonás gomb egy lépésben visszahozza.`);
+          }} />
+      )}
       {dialog === 'silence' && (
         <SilenceDialog clips={clips} sources={sources} onClose={() => setDialog(null)}
           onCut={(ranges) => {

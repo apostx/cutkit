@@ -1,8 +1,11 @@
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
+import { findBloopers } from '../audio/bloopers';
+import { ClapListener, findHits, findSignals } from '../audio/claps';
 import { prepareEnhancer, through } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
 import { renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
 import { findSilences, isNoisy, silenceMeter } from '../audio/silence';
+import { VoicePrint } from '../audio/voiceprint';
 import { openMedia } from '../media/open';
 import type { Destination, ExportJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { runExport } from './run';
@@ -21,8 +24,8 @@ const abort = new AbortController();
 self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
-  else if (data.type === 'silence') void silences(data);
-  else void start(data);
+  else if (data.type === 'export') void start(data);
+  else void listen(data);
 };
 
 interface OpenDestination {
@@ -90,7 +93,7 @@ async function preview({ sound, seconds, files, enhance }: PreviewJob) {
   }
 }
 
-async function silences({ sound, files }: SilenceJob) {
+async function listen({ type, sound, files }: SilenceJob) {
   try {
     const media = await openAll(files);
     for (const { audio } of media.values()) {
@@ -99,28 +102,32 @@ async function silences({ sound, files }: SilenceJob) {
     const total = soundDuration(sound) * RATE;
     let pass = 0;
     const passed = (ratio: number) => rarely({ type: 'analysis', ratio: 1 - 0.5 ** pass * (1 - 0.5 * Math.min(1, ratio)) });
-    const measure = async (stages: Stage[]) => {
+    const measure = async (stages: Stage[], ...others: { add(block: Pcm): void }[]) => {
       const meter = silenceMeter();
       let position = 0;
       for await (const block of through(renderPcm(sound, media, RATE), stages)) {
         meter.add(block);
+        others.forEach((o) => o.add(block));
         position += block[0].length;
         passed(position / total);
       }
       pass++;
       return meter.energies;
     };
-    let energies = await measure([]);
+    const claps = new ClapListener();
+    const voice = new VoicePrint();
+    let energies = await measure([], ...(type === 'bloopers' ? [claps, voice] : []));
     if (isNoisy(energies)) {
       const cleaner = await prepareEnhancer(sound, media, { level: false, denoise: true }, { onProgress: passed });
       pass++;
       energies = await measure(cleaner.stages());
     }
     const audible = sound.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
-    send({
-      type: 'silence',
-      silences: findSilences(energies, (t) => audible.some((s) => t >= s.outStart && t < s.outStart + s.end - s.start)),
-    });
+    const isAudible = (t: number) => audible.some((s) => t >= s.outStart && t < s.outStart + s.end - s.start);
+    const silences = findSilences(energies, isAudible);
+    if (type === 'silence') return send({ type, silences });
+    const signals = findSignals(findHits(claps.highs));
+    send({ type, bloopers: findBloopers(signals, silences, soundDuration(sound), (x, y) => voice.distance(x, y)) });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
   }

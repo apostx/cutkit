@@ -298,6 +298,42 @@ test('csendek kivágása: rövidebb lesz, és egy lépésben visszavonható', as
   await expect(page.locator('.time span')).toHaveText(/0:14,[56]/);
 });
 
+test('tapssal jelölt baki: a rossz mondat elejétől az új kezdetéig vág', async ({ page }) => {
+  // „Today I will show you how to cut” 3,61-nél indul, 5,84-nél megakad, taps 7,75-nél, újra 9,28-tól.
+  await open(page, [join(import.meta.dirname, '../fixtures/bakik.mp4')]);
+  await page.getByRole('button', { name: 'Bakik', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const item = dialog.getByRole('listitem');
+  await expect(item).toHaveCount(1, { timeout: 15_000 });
+  await expect(item).toContainText('az újrakezdett mondat elejétől');
+  await expect(item.getByRole('checkbox')).toBeChecked();
+  const range = async () => (await item.locator('strong').innerText()).split(' – ').map((t) => Number(t.replace('0:', '').replace(',', '.')));
+  const [from, to] = await range();
+  expect(from).toBeGreaterThan(2.7); // az előző mondat vége
+  expect(from).toBeLessThan(3.6);
+  expect(to).toBeGreaterThan(8.7);
+  expect(to).toBeLessThan(9.3);
+
+  await item.getByRole('button', { name: 'Későbbről' }).click();
+  expect((await range())[0]).toBeGreaterThan(5.2); // a megakadástól
+  await item.getByRole('button', { name: 'Korábbról' }).click();
+  expect((await range())[0]).toBe(from);
+  await item.getByRole('button', { name: 'Próba' }).click();
+  await expect(item.getByRole('button', { name: 'Próba' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(item.getByRole('button', { name: 'Próba' })).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+
+  await dialog.getByRole('button', { name: 'Kivágom' }).click();
+  await expect(page.getByRole('alert')).toContainText('1 bakit kivágtam');
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await expect(page.locator('.time span')).toHaveText(/0:0[89]/);
+});
+
+test('ha nincs taps, elmondja, hogyan kell használni', async ({ page }) => {
+  await open(page, [talk]);
+  await page.getByRole('button', { name: 'Bakik', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('tapsolj kettőt', { timeout: 15_000 });
+});
+
 const recent = (page: Page) => page.getByRole('region', { name: 'Félbehagyott vágások' }).getByRole('button', { name: /darab/ });
 
 test('újratöltés után folytatható a félkész vágás', async ({ page }) => {
