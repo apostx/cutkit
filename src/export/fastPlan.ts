@@ -1,7 +1,7 @@
 import { EncodedPacketSink, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { PlacedSegment } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
-import { continues } from '../model/timeline';
+import { continues, speedOf } from '../model/timeline';
 import type { Segment } from '../model/types';
 
 const META = { metadataOnly: true } as const;
@@ -127,6 +127,7 @@ async function videoMismatch(segments: Segment[], media: Map<string, OpenMedia>)
 export async function planFast(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastResult> {
   const mismatch = await videoMismatch(segments, media);
   if (mismatch) return { ok: false, reason: mismatch };
+  if (segments.some((s) => speedOf(s) !== 1)) return { ok: false, reason: 'A felgyorsított részt újra kell kódolni.' };
 
   const groups = groupRuns(segments);
   const runs: FastRun[] = [];
@@ -158,7 +159,7 @@ export async function planFast(segments: Segment[], media: Map<string, OpenMedia
 export async function planAudio(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastPlan['audio']> {
   const audible = segments.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
   if (audible.length === 0) return 'none';
-  if (audible.length < segments.length) return 'encode';
+  if (audible.length < segments.length || audible.some((s) => speedOf(s) !== 1)) return 'encode';
   const tracks = [...new Set(audible.map((s) => media.get(s.sourceId)!.audio!))];
   const codec = await tracks[0].getCodec();
   if (!codec || !MP4_AUDIO.includes(codec)) return 'encode';

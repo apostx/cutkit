@@ -100,9 +100,9 @@ button:disabled { cursor: default; }
 .round.main { width: 60px; height: 60px; background: var(--ink); color: #fff; }
 .zoom { display: flex; justify-content: flex-end; align-items: center; }
 
-.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .tool {
-  display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 17px 0 13px;
+  display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 13px 0 10px;
   border: 0; border-radius: var(--radius); background: var(--surface); font-weight: 600; font-size: 0.9375rem; white-space: nowrap;
 }
 .tool.accent { background: var(--cut); color: #fff; font-weight: 700; }
@@ -128,6 +128,11 @@ button:disabled { cursor: default; }
 }
 .clip-name { overflow: hidden; text-overflow: ellipsis; }
 .clip.current .clip-label { left: 28px; max-width: calc(100% - 56px); }
+.clip-speed {
+  position: absolute; top: 7px; left: 8px; display: flex; align-items: center; gap: 3px; padding: 1px 7px 1px 5px; border-radius: 6px;
+  background: var(--cut); color: #fff; font-size: 0.8125rem; font-weight: 700; pointer-events: none;
+}
+.clip.current .clip-speed { left: 30px; }
 .handle {
   position: absolute; top: -4px; bottom: -4px; width: 22px; display: grid; place-items: center;
   background: var(--primary); color: #fff; cursor: ew-resize; touch-action: none;
@@ -222,7 +227,7 @@ button:disabled { cursor: default; }
   width: 100%; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; border-radius: var(--radius); background: var(--sunken); color: var(--ink); font: 400 1rem/1.5 var(--text);
 }
 .field input::placeholder, .chapters input::placeholder { color: var(--muted); }
-.sheet > .choice { flex: none; }
+.sheet > * { flex: none; } /* alacsony képernyőn görög, nem csúszik egymásra */
 .chapters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .chapters li { display: flex; align-items: center; gap: 10px; }
 .chapters .mini-time { min-width: 3.2em; text-align: right; }
@@ -263,6 +268,14 @@ progress::-moz-progress-bar { background: var(--primary); }
   padding: 8px 8px 8px 18px; border-radius: 16px; background: var(--ink); color: #fff;
 }
 
+/* Keskenyebb ablak: a gombok ikonja fent, hogy egy sorban elférjenek */
+@media (max-width: 1240px) {
+  .tools { flex-wrap: nowrap; }
+  .tool { flex: 1 1 0; min-width: 0; max-width: 116px; flex-direction: column; gap: 4px; min-height: 62px; padding: 4px 2px; font-size: 0.875rem; }
+  .tool-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tool-short { display: inline; }
+}
+
 /* Telefon */
 @media (max-width: 720px), (max-height: 520px) and (pointer: coarse) {
   .desktop-only { display: none; }
@@ -276,7 +289,11 @@ progress::-moz-progress-bar { background: var(--primary); }
   .bar .btn { min-height: 44px; padding: 0 16px 0 12px; }
   .summary { visibility: hidden; }
   .stage { border-radius: 0; }
-  .transport { padding: 10px 8px 10px 16px; }
+  .transport { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding: 10px 4px 10px 12px; }
+  .play { gap: 4px; }
+  .time { font-size: 1.0625rem; line-height: 1.3; }
+  .time strong { display: block; }
+  .time span { font-size: 0.9375rem; }
   .time { font-size: 1rem; }
   .round { background: none; }
   .round.main { width: 56px; height: 56px; }
@@ -288,11 +305,9 @@ progress::-moz-progress-bar { background: var(--primary); }
   .timeline.centered .playhead { left: calc(50% - 1.5px); }
   .handle { width: 26px; }
   .clip.current .clip-label { left: 32px; max-width: calc(100% - 64px); }
-  .tools { order: 5; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; padding: 12px 10px; }
+  .tools { order: 5; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 12px 10px; }
   .timeline { order: 4; }
-  .tool { flex-direction: column; gap: 5px; min-height: 66px; padding: 4px 2px; font-size: 0.8125rem; border-radius: 14px; }
-  .tool-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .tool-short { display: inline; }
+  .tool { max-width: none; gap: 5px; min-height: 66px; font-size: min(0.8125rem, 3.1vw); border-radius: 14px; }
   .start-actions { flex-direction: column; align-self: stretch; }
   .sheet {
     width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 24px 24px 0 0;
@@ -302,6 +317,16 @@ progress::-moz-progress-bar { background: var(--primary); }
     bottom: calc(-24px - env(safe-area-inset-bottom)); margin: 0 -20px calc(-24px - env(safe-area-inset-bottom));
     padding: 12px 20px calc(24px + env(safe-area-inset-bottom));
   }
+}
+
+@media (max-width: 350px) {
+  .round { width: 42px; height: 44px; }
+  .round.main { width: 54px; height: 54px; }
+  .zoom .icon-btn { width: 38px; }
+  .bar { padding-inline: 12px 8px; }
+  .bar .logo { font-size: 1.25rem; }
+  .bar .icon-btn { width: 42px; }
+  .bar .btn { margin-left: 4px; }
 }
 
 /* Fektetett telefon: a kép balra, a gombok jobbra */
@@ -320,7 +345,7 @@ progress::-moz-progress-bar { background: var(--primary); }
   .transport { grid-column: 2; padding: 2px 8px; }
   .zoom { display: none; }
   .tools { grid-column: 2; grid-row: 2; align-content: center; gap: 6px; padding: 6px 10px; }
-  .tool { min-height: 50px; font-size: 0.75rem; gap: 2px; }
+  .tool { min-height: 50px; font-size: 0.6875rem; gap: 2px; }
   .timeline { grid-column: 1 / -1; }
 }
 

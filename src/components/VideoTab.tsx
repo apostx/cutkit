@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { checkFast, type FastCheck } from '../export/check';
 import { formatBytes, resolutionLabel } from '../model/format';
-import { mainSourceId, toSegments, totalDuration } from '../model/timeline';
+import { clipLength, mainSourceId, toSegments, totalDuration } from '../model/timeline';
 import type { Source } from '../model/types';
 import { countJumps } from '../model/zoom';
 import { PictureOptions } from './PictureOptions';
@@ -67,7 +67,7 @@ export function VideoTab({
   const estimate = mode === 'fast'
     ? segments.reduce((sum, s) => {
       const source = sources.get(s.sourceId)!;
-      return sum + (source.file.size * (s.out - s.in)) / source.duration;
+      return sum + (source.file.size * clipLength(s)) / source.duration;
     }, 0)
     : ((bitrate + 192_000) * duration) / 8;
 

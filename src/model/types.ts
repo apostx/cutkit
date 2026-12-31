@@ -24,6 +24,8 @@ export interface Clip {
   muted: boolean;
   /** Állandó intró vagy outró: ezen nem keresünk csendet, és nem javítunk rajta. */
   fixed?: 'intro' | 'outro';
+  /** Hányszoros sebességgel megy; ha nincs megadva, eredeti. */
+  speed?: number;
 }
 
 /** Amit az export kap: ugyanaz, mint a Clip, UI-azonosító nélkül. */

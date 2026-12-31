@@ -1,5 +1,5 @@
 import { formatTime } from './format';
-import { clipLength, locate, newId } from './timeline';
+import { clipLength, locate, newId, speedOf } from './timeline';
 import type { Clip } from './types';
 
 /** Fejezet kezdete. A felvétel idejéhez kötjük, így későbbi vágások után is a helyén marad. */
@@ -40,7 +40,7 @@ function place(clips: readonly Clip[], chapter: Chapter): number | null {
   let next: { at: number; distance: number } | null = null;
   for (const clip of clips) {
     if (clip.sourceId === chapter.sourceId) {
-      if (chapter.time >= clip.in - 1e-3 && chapter.time < clip.out) return start + Math.max(0, chapter.time - clip.in);
+      if (chapter.time >= clip.in - 1e-3 && chapter.time < clip.out) return start + Math.max(0, chapter.time - clip.in) / speedOf(clip);
       const distance = clip.in - chapter.time;
       if (distance > 0 && (!next || distance < next.distance)) next = { at: start, distance };
     }

@@ -4,6 +4,7 @@ import { isPhone } from '../device';
 import { ExportCanceled, clearStoredExports, startExport, type Destination, type RunningExport } from '../export/client';
 import type { PreciseSettings } from '../export/run';
 import { formatBytes } from '../model/format';
+import { clipLength } from '../model/timeline';
 import type { Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 
@@ -84,7 +85,7 @@ export function useExport() {
     const destination = await chooseDestination(request);
     if (!destination) return;
     const { picture, enhance, segments } = request;
-    const total = segments.reduce((sum, s) => sum + s.out - s.in, 0);
+    const total = segments.reduce((sum, s) => sum + clipLength(s), 0);
     const startedAt = performance.now();
     let videoStartedAt: number | null = null;
     setStage({ name: 'running', step: picture ? 'picture' : enhance ? 'sound' : 'video', done: 0, total, startedAt });

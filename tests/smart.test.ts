@@ -9,7 +9,7 @@ import { mergeAvc, nalUnits, parseAvcConfig } from '../src/bitstream/avc';
 import { mergeHevc, parseHevcConfig } from '../src/bitstream/hevc';
 import { BitReader, BitWriter, escape, unescape } from '../src/bitstream/bits';
 import { hevcNames } from '../src/export/coder';
-import { planSmart, smartPackets, type CodedFrame, type FrameCoder, type SmartPart } from '../src/export/smart';
+import { planSmart, smartPackets, type CodedFrame, type EncodePart, type FrameCoder, type SmartPart } from '../src/export/smart';
 import { snapSegments } from '../src/export/snap';
 import { openMedia, type OpenMedia } from '../src/media/open';
 import type { Segment } from '../src/model/types';
@@ -53,7 +53,7 @@ const secondDecoder = async (file: string, codec: keyof typeof SECOND) => {
 /** Böngésző híján az „újrakódolt” kockák egy másik beállítással készült, előre elkészített fájlból jönnek. */
 class FileCoder implements FrameCoder {
   constructor(private readonly media: OpenMedia, private readonly rewrite: (data: Uint8Array) => Uint8Array) {}
-  async *encode(_: InputVideoTrack, from: number, to: number): AsyncGenerator<CodedFrame> {
+  async *encode(_: InputVideoTrack, { from, to }: EncodePart): AsyncGenerator<CodedFrame> {
     const sink = new EncodedPacketSink(this.media.video);
     const start = (await sink.getKeyPacket(from + 1e-3))!;
     if (Math.abs(start.timestamp - from) > 1e-3) throw new Error('A próbafájlban itt nincs kulcskocka.');
@@ -143,6 +143,13 @@ describe('okos mentés terve', () => {
     expect(result.duration).toBeCloseTo(3.4);
     // Ha az intró a hosszabb, akkor is a felvétel számít.
     expect((await planSmart([intro, seg(30, 60)], media)).main).toBe('a');
+  });
+  it('a felgyorsított részt egészben, a környezetét csak a következő kulcskockáig', async () => {
+    const fast = { ...seg(30, 90), speed: 2, muted: true };
+    const { parts, duration } = await plan(seg(0, 30), fast, seg(90, 120));
+    expect(shape(parts)).toEqual(['copy 0', 'encode 30', 'copy 90']);
+    expect(parts.map((p) => p.outStart * 30)).toEqual([0, 30, 60].map((v) => expect.closeTo(v)));
+    expect(duration).toBeCloseTo(3);
   });
   it('kulcskocka nélküli rövid darabot egészben', async () => {
     const { parts, duration } = await plan(seg(5, 20), seg(35, 45));

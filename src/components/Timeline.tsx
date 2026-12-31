@@ -3,8 +3,8 @@ import {
   type PointerEvent as ReactPointerEvent, type Ref,
 } from 'react';
 import type { ThumbStore } from '../media/ThumbStore';
-import { formatTime } from '../model/format';
-import { MIN_CLIP, clipLength, clipStart, totalDuration } from '../model/timeline';
+import { formatSpeed, formatTime } from '../model/format';
+import { MIN_CLIP, clipLength, clipStart, isMuted, speedOf, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { Icon } from './icons';
 
@@ -195,12 +195,13 @@ export function Timeline(props: Props) {
     const clip = clips[index];
     const limit = sources.get(clip.sourceId)!.duration;
     const x0 = event.clientX;
+    const speed = speedOf(clip);
     let value = clip[edge];
     const moveTo = (e: PointerEvent) => {
-      const raw = clip[edge] + (e.clientX - x0) / pps;
+      const raw = clip[edge] + ((e.clientX - x0) / pps) * speed;
       value = edge === 'in'
-        ? Math.min(Math.max(raw, 0), clip.out - MIN_CLIP)
-        : Math.max(Math.min(raw, limit), clip.in + MIN_CLIP);
+        ? Math.min(Math.max(raw, 0), clip.out - MIN_CLIP * speed)
+        : Math.max(Math.min(raw, limit), clip.in + MIN_CLIP * speed);
       setDrag({ index, edge, value });
       onTrimPreview(index, edge, value);
     };
@@ -236,7 +237,7 @@ export function Timeline(props: Props) {
               let x = pad + clipStart(clips, i) * pps;
               let shown = clip;
               if (drag) {
-                const delta = (drag.value - clips[drag.index][drag.edge]) * pps;
+                const delta = ((drag.value - clips[drag.index][drag.edge]) * pps) / speedOf(clips[drag.index]);
                 if (i === drag.index) {
                   shown = { ...clip, [drag.edge]: drag.value };
                   if (drag.edge === 'in') x += delta;
@@ -279,11 +280,13 @@ interface ClipViewProps {
 
 function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, label, onTrimStart }: ClipViewProps) {
   const width = clipLength(clip) * pps;
-  const step = TILE / pps;
+  /** Képpont a felvétel egy másodpercére; gyorsított darabnál sűrűbben követik egymást a képek. */
+  const scale = pps / speedOf(clip);
+  const step = TILE / scale;
   const tiles: number[] = [];
   // A képek a forrás idejéhez vannak rögzítve, így vágás közben nem ugrálnak.
-  const from = Math.max(clip.in, clip.in + (viewFrom - x) / pps);
-  const to = Math.min(clip.out, clip.in + (viewTo - x) / pps);
+  const from = Math.max(clip.in, clip.in + (viewFrom - x) / scale);
+  const to = Math.min(clip.out, clip.in + (viewTo - x) / scale);
   for (let k = Math.floor(from / step); k * step < to; k++) tiles.push(k);
 
   const narrow = current && width < 84;
@@ -291,13 +294,14 @@ function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, lab
     <div className={`clip${current ? ' current' : ''}${narrow ? ' narrow' : ''}`} style={{ transform: `translateX(${x}px)`, width: Math.max(width - 3, 2) }}>
       <div className="clip-film">
         {tiles.map((k) => (
-          <Tile key={k} left={(k * step - clip.in) * pps} source={source} thumbs={thumbs}
+          <Tile key={k} left={(k * step - clip.in) * scale} source={source} thumbs={thumbs}
             time={Math.min((k + 0.5) * step, source.duration)} step={step} />
         ))}
       </div>
+      {clip.speed && width > (current ? 96 : 40) && <span className="clip-speed"><Icon name="speed" size={14} />{formatSpeed(clip.speed)}</span>}
       {width > (current ? 130 : 64) && (
         <span className="clip-label">
-          {clip.muted && <Icon name="mute" size={15} />}
+          {isMuted(clip) && <Icon name="mute" size={15} />}
           <span className="clip-name">{label}</span>
           <span>{formatTime(clipLength(clip))}</span>
         </span>

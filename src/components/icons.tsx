@@ -6,6 +6,7 @@ const paths = {
   bookend: <><path d="M4 5v14M20 5v14" /><path d="M8 8h8v8H8z" /></>,
   silence: <><path d="M3 10v4M7 5v14M17 5v14M21 10v4" /><path d="M10.5 12h3" strokeDasharray="0.5 2.5" /></>,
   clap: <path d="m13.5 8.5-3.7-3.7a1.4 1.4 0 0 0-2 2l5 5M11 9 7.3 5.3M9.5 10.5 6 7a1.4 1.4 0 0 0-2 2l6.5 6.5M8 13l-2-2a1.4 1.4 0 0 0-2 2l5 5a6 6 0 0 0 8.5 0 6 6 0 0 0 1.5-6l-1.2-4a1.4 1.4 0 0 0-2.7.8l.4 2.7M16 2.5v2M19.5 4l-1.3 1.5M21.5 7.5l-2 .5" />,
+  speed: <path d="M4 6v12l8-6zM12.5 6v12l8-6z" />,
   mute: <><path d="M4 9.5h4L13 5v14l-5-4.5H4z" /><path d="m17 9.5 5 5m0-5-5 5" /></>,
   sound: <><path d="M4 9.5h4L13 5v14l-5-4.5H4z" /><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></>,
   left: <path d="M19 12H5m6-6-6 6 6 6" />,

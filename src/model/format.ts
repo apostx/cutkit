@@ -41,3 +41,5 @@ export function resolutionLabel(width: number, height: number): string {
   if (short >= 2100) return '4K';
   return `${short}p`;
 }
+
+export const formatSpeed = (speed: number) => `${speed.toLocaleString('hu')}×`;

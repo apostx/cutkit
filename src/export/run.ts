@@ -14,6 +14,7 @@ import { PictureRenderer, WHOLE } from '../picture/renderer';
 import { cropWindow, type Crop } from '../model/shorts';
 import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
+import { frameRateOf, frameTiming } from './retime';
 import { BrowserCoder } from './coder';
 import { planSmart, smartPackets } from './smart';
 import { snapSegments } from './snap';
@@ -225,18 +226,17 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
 
   const follow = audioFollower(audio);
   for (const segment of placed) {
-    const outEnd = segment.outStart + segment.end - segment.start;
-    const sink = new VideoSampleSink(media.get(segment.sourceId)!.video);
+    const track = media.get(segment.sourceId)!.video;
+    const sink = new VideoSampleSink(track);
+    const place = frameTiming(segment, segment.speed ? await frameRateOf(track) : 0);
     for await (const sample of sink.samples(segment.start, segment.end)) {
       try {
         signal?.throwIfAborted();
-        const from = Math.max(sample.timestamp, segment.start);
-        const to = Math.min(sample.timestamp + sample.duration, segment.end);
-        const timestamp = segment.outStart + from - segment.start;
-        // Kerekítés miatt a szakasz szélén maradhat egy ezredmásodpercnyi kocka: az nem kell.
-        if (outEnd - timestamp < 2e-3 || (sample.duration > 0 && to - from < 2e-3)) continue;
+        const timing = place(sample.timestamp, sample.duration);
+        if (!timing) continue;
+        const timestamp = segment.outStart + timing.offset;
         sample.setTimestamp(timestamp);
-        sample.setDuration(Math.max(to - from, 0));
+        sample.setDuration(timing.duration);
         await follow(timestamp + AUDIO_LEAD);
         await video.add(sample);
         onProgress?.(timestamp, duration);

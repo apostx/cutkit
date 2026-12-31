@@ -7,7 +7,15 @@ const EPS = 1e-6;
 let counter = 0;
 export const newId = () => `c${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-export const clipLength = (c: Pick<Clip, 'in' | 'out'>) => c.out - c.in;
+/** Választható sebességek. */
+export const SPEEDS = [1, 1.5, 2, 4, 8];
+/** Eddig érthető a felgyorsított beszéd; e fölött a darab néma. */
+const FASTEST_SOUND = 2;
+
+export const speedOf = (c: { speed?: number }) => c.speed ?? 1;
+export const isMuted = (c: Pick<Clip, 'muted' | 'speed'>) => c.muted || speedOf(c) > FASTEST_SOUND;
+/** A darab hossza a kész videóban. */
+export const clipLength = (c: Pick<Clip, 'in' | 'out' | 'speed'>) => (c.out - c.in) / speedOf(c);
 export const totalDuration = (clips: readonly Clip[]) => clips.reduce((sum, c) => sum + clipLength(c), 0);
 
 export function clipStart(clips: readonly Clip[], index: number): number {
@@ -33,7 +41,7 @@ export function locate(clips: readonly Clip[], time: number): Position | null {
     const last = i === clips.length - 1;
     if (time < start + length - EPS || last) {
       const offset = Math.min(Math.max(time - start, 0), length);
-      return { index: i, start, sourceTime: clips[i].in + offset };
+      return { index: i, start, sourceTime: clips[i].in + offset * speedOf(clips[i]) };
     }
     start += length;
   }
@@ -45,7 +53,8 @@ export function canSplit(clips: readonly Clip[], time: number): boolean {
   const pos = locate(clips, time);
   if (!pos) return false;
   const c = clips[pos.index];
-  return pos.sourceTime - c.in >= MIN_CLIP - EPS && c.out - pos.sourceTime >= MIN_CLIP - EPS;
+  const shortest = MIN_CLIP * speedOf(c) - EPS;
+  return pos.sourceTime - c.in >= shortest && c.out - pos.sourceTime >= shortest;
 }
 
 export function split(clips: readonly Clip[], time: number): Clip[] {
@@ -63,9 +72,20 @@ export function split(clips: readonly Clip[], time: number): Clip[] {
 export function trim(clips: readonly Clip[], index: number, edge: 'in' | 'out', value: number, sourceDuration: number): Clip[] {
   return clips.map((c, i) => {
     if (i !== index) return c;
+    const shortest = MIN_CLIP * speedOf(c);
     return edge === 'in'
-      ? { ...c, in: Math.min(Math.max(value, 0), c.out - MIN_CLIP) }
-      : { ...c, out: Math.max(Math.min(value, sourceDuration), c.in + MIN_CLIP) };
+      ? { ...c, in: Math.min(Math.max(value, 0), c.out - shortest) }
+      : { ...c, out: Math.max(Math.min(value, sourceDuration), c.in + shortest) };
+  });
+}
+
+export const canSpeed = (clip: Clip, speed: number) => (clip.out - clip.in) / speed >= MIN_CLIP - EPS;
+
+export function setSpeed(clips: readonly Clip[], index: number, speed: number): Clip[] {
+  return clips.map((clip, i) => {
+    if (i !== index) return clip;
+    const { speed: _, ...rest } = clip;
+    return speed === 1 ? rest : { ...rest, speed };
   });
 }
 
@@ -81,7 +101,7 @@ export function removeRanges(clips: readonly Clip[], ranges: readonly { from: nu
     let first = true;
     const keep = (to: number) => {
       if (to - at < MIN_CLIP) return;
-      out.push({ ...clip, id: first ? clip.id : newId(), in: clip.in + at - start, out: clip.in + to - start });
+      out.push({ ...clip, id: first ? clip.id : newId(), in: clip.in + (at - start) * speedOf(clip), out: clip.in + (to - start) * speedOf(clip) });
       first = false;
     };
     for (const { from, to } of ranges) {
@@ -116,8 +136,8 @@ export function append(clips: readonly Clip[], added: readonly Clip[]): Clip[] {
   return [...clips.slice(0, end), ...added, ...clips.slice(end)];
 }
 
-/** Összeér-e a két darab a forrásban is, vagyis folytatódik-e köztük a felvétel? */
-export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS;
+/** Összeér-e a két darab a forrásban is, vagyis ugyanúgy folytatódik-e köztük a felvétel? */
+export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS && speedOf(a) === speedOf(b);
 
 /**
  * Az egymás után következő, a forrásban is összeérő darabokat egybeolvasztja.
@@ -127,8 +147,9 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
   const out: Segment[] = [];
   for (const c of clips) {
     const prev = out[out.length - 1];
-    if (prev && prev.muted === c.muted && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted: c.muted, ...(c.fixed && { fixed: c.fixed }) });
+    const muted = isMuted(c);
+    if (prev && prev.muted === muted && continues(prev, c)) prev.out = c.out;
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }) });
   }
   return out;
 }

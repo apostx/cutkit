@@ -1,6 +1,8 @@
 import { AudioSampleSink } from 'mediabunny';
 import type { OpenMedia } from '../media/open';
+import { clipLength, speedOf } from '../model/timeline';
 import type { Segment } from '../model/types';
+import { stretch } from './stretch';
 
 /** Sztereó hangdarab: bal és jobb csatorna, egyforma hosszú. */
 export type Pcm = [left: Float32Array<ArrayBuffer>, right: Float32Array<ArrayBuffer>];
@@ -23,35 +25,41 @@ export interface PlacedSegment {
   muted: boolean;
   /** Intró vagy outró: hangerőben igazodik, de a zajszűrés nem nyúl hozzá. */
   fixed?: boolean;
+  /** Hányszoros sebességgel szól. */
+  speed?: number;
 }
+
+/** Ennyi ideig tart a kész videóban. */
+export const placedLength = (s: PlacedSegment) => (s.end - s.start) / speedOf(s);
+/** A kész videó egy pontjához tartozó idő a felvételben. */
+export const sourceTimeAt = (s: PlacedSegment, outTime: number) => s.start + (outTime - s.outStart) * speedOf(s);
 
 export const silence = (frames: number): Pcm => [new Float32Array(frames), new Float32Array(frames)];
 export const soundDuration = (sound: PlacedSegment[]) => {
   const last = sound[sound.length - 1];
-  return last ? last.outStart + last.end - last.start : 0;
+  return last ? last.outStart + placedLength(last) : 0;
 };
 
 /** A szakaszok egymás után rakva, pontosan ott vágva, ahol kérték. */
 export function placeSound(segments: readonly Segment[]): PlacedSegment[] {
   let outStart = 0;
   return segments.map((s) => {
-    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }) };
-    outStart += s.out - s.in;
+    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }) };
+    outStart += clipLength(s);
     return placed;
   });
 }
 
-/** Csendek és bakik kereséséhez: az intró és az outró zenéje ne számítson bele. */
-export const speechOnly = (segments: readonly Segment[]) => segments.map((s) => (s.fixed ? { ...s, muted: true } : s));
+/** Csendek és bakik kereséséhez: az intró és az outró zenéje, meg a szándékosan felgyorsított részek ne számítsanak bele. */
+export const speechOnly = (segments: readonly Segment[]) => segments.map((s) => (s.fixed || s.speed ? { ...s, muted: true } : s));
 
 /** A hang [from, to) része, a nullától kezdve. */
 export function sliceSound(sound: PlacedSegment[], from: number, to: number, outStart = 0): PlacedSegment[] {
   return sound.flatMap((s) => {
     const a = Math.max(from, s.outStart);
-    const b = Math.min(to, s.outStart + s.end - s.start);
+    const b = Math.min(to, s.outStart + placedLength(s));
     if (b - a < 1e-4) return [];
-    const start = s.start + a - s.outStart;
-    return [{ ...s, start, end: start + b - a, outStart: outStart + a - from }];
+    return [{ ...s, start: sourceTimeAt(s, a), end: sourceTimeAt(s, b), outStart: outStart + a - from }];
   });
 }
 
@@ -65,14 +73,25 @@ export async function* renderPcm(
   for (const [index, segment] of segments.entries()) {
     // Ahol a hang megszakad, egy hajszálnyi átúsztatás kell, különben a vágás kattanna.
     const joins = (a?: PlacedSegment, b?: PlacedSegment) =>
-      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && Math.abs(a.end - b.start) < 1e-3;
+      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && a.speed === b.speed && Math.abs(a.end - b.start) < 1e-3;
     const fade = Math.round(FADE * sampleRate);
     const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
-    const target = Math.round((segment.outStart + segment.end - segment.start) * sampleRate);
+    const target = Math.round((segment.outStart + placedLength(segment)) * sampleRate);
     const fadeTo = index < segments.length - 1 && !joins(segment, segments[index + 1]) ? target : Infinity;
     const audio = media.get(segment.sourceId)!.audio;
+    const volume = (frame: number) => {
+      const edge = Math.min(frame - fadeFrom, fadeTo - 1 - frame);
+      return edge < fade ? edge / fade : 1;
+    };
 
-    if (!segment.muted && audio) {
+    if (!segment.muted && audio && segment.speed) {
+      const { speed, ...original } = segment;
+      for await (const block of stretch(renderPcm([{ ...original, outStart: 0 }], media, sampleRate), speed, sampleRate, target - written)) {
+        for (const channel of block) for (let i = 0; i < channel.length; i++) channel[i] *= volume(written + i);
+        written += block[0].length;
+        yield block;
+      }
+    } else if (!segment.muted && audio) {
       const base = Math.round(segment.outStart * sampleRate);
       const channels = await audio.getNumberOfChannels();
       let carry: number[] | null = null; // az előző blokk utolsó mintái, az átmenethez
@@ -106,8 +125,7 @@ export async function* renderPcm(
               const f = Math.max(0, x - k);
               const a = k < 0 ? before : plane[Math.min(k, n - 1)];
               const b = plane[Math.min(Math.max(k + 1, 0), n - 1)];
-              const edge = Math.min(from + i - fadeFrom, fadeTo - 1 - from - i);
-              out[ch][i] = (a + (b - a) * f) * (edge < fade ? edge / fade : 1);
+              out[ch][i] = (a + (b - a) * f) * volume(from + i);
             }
           }
           written += count;

@@ -1,5 +1,5 @@
 import { CanvasSink, type InputVideoTrack } from 'mediabunny';
-import type { PlacedSegment } from '../audio/pcm';
+import { sourceTimeAt, type PlacedSegment } from '../audio/pcm';
 import { openMedia } from '../media/open';
 import type { Source } from '../model/types';
 import { correctionAt } from './analyze';
@@ -32,7 +32,7 @@ export async function previewPicture(
   const own = sound.filter((s) => !s.fixed);
   const list = own.length ? own : sound;
   const segment = list.filter((s) => s.outStart <= outTime + 1e-4).pop() ?? list[0];
-  const time = Math.min(segment.start + Math.max(0, outTime - segment.outStart), segment.end - 0.01);
+  const time = Math.min(Math.max(segment.start, sourceTimeAt(segment, outTime)), segment.end - 0.01);
   const media = await openMedia(sources.get(segment.sourceId)!.file);
   try {
     const before = await grabFrame(media.video, time, 960);

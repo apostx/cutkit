@@ -3,13 +3,11 @@ import { Unsupported, isIdr } from '../bitstream/avc';
 import { hevcRestart, isHevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
-import { mainSourceId } from '../model/timeline';
+import { clipLength, mainSourceId, speedOf } from '../model/timeline';
+import { SAME } from './retime';
 import { groupRuns, sameVideo, unsupportedVideo } from './fastPlan';
 
 const META = { metadataOnly: true } as const;
-/** Ennél közelebbi időpontok ugyanazt a képkockát jelentik. */
-export const SAME = 2e-3;
-
 /** Ennyi eltérő formátumú anyagot igazítunk hozzá, másodpercben. Efölött a teljes újrakódolás a gyorsabb. */
 const LONGEST_CONVERSION = 60;
 
@@ -19,6 +17,7 @@ export type SmartPart =
     kind: 'encode'; sourceId: string; from: number; to: number; outStart: number;
     /** Más formátumú felvétel (pl. intró): a méretét és a színeit is a többihez kell igazítani. */
     convert: boolean;
+    speed: number;
   }
   | {
     kind: 'copy'; sourceId: string; outStart: number;
@@ -28,6 +27,8 @@ export type SmartPart =
     stop: number;
   };
 
+export type EncodePart = Extract<SmartPart, { kind: 'encode' }>;
+
 export interface SmartPlan {
   codec: 'avc' | 'hevc' | 'vp9';
   /** Ennek a felvételnek a beállításaival készül a teljes videó. */
@@ -36,7 +37,7 @@ export interface SmartPlan {
   duration: number;
 }
 
-/** Az újrakódolt kocka, a forrás idejében. */
+/** Az újrakódolt kocka. Az ideje a rész kezdetétől a kész videó ütemében halad. */
 export interface CodedFrame {
   data: Uint8Array;
   type: 'key' | 'delta';
@@ -45,7 +46,7 @@ export interface CodedFrame {
 }
 
 export interface FrameCoder {
-  encode(track: InputVideoTrack, from: number, to: number, convert: boolean): AsyncIterable<CodedFrame>;
+  encode(track: InputVideoTrack, part: EncodePart): AsyncIterable<CodedFrame>;
 }
 
 /**
@@ -62,7 +63,7 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
   for (const id of new Set(segments.map((s) => s.sourceId))) {
     if (!(await sameVideo(firstTrack, media.get(id)!.video))) foreign.add(id);
   }
-  const converted = segments.reduce((sum, s) => sum + (foreign.has(s.sourceId) ? s.out - s.in : 0), 0);
+  const converted = segments.reduce((sum, s) => sum + (foreign.has(s.sourceId) ? clipLength(s) : 0), 0);
   if (converted > LONGEST_CONVERSION) throw new Unsupported('Túl sok az eltérő formátumú felvétel, gyorsabb egyben újrakódolni.');
   const codec = await firstTrack.getCodec();
   if (codec !== 'avc' && codec !== 'hevc' && codec !== 'vp9') throw new Unsupported('Ehhez a videóformátumhoz még nincs okos mentés.');
@@ -76,9 +77,10 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
     const { out: to } = group[group.length - 1];
     const sink = new EncodedPacketSink(media.get(sourceId)!.video);
     const convert = foreign.has(sourceId);
-    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert });
-    const length = to - from;
-    if (convert) {
+    const speed = speedOf(group[0]);
+    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert, speed });
+    const length = (to - from) / speed;
+    if (convert || speed !== 1) {
       encode(from, to);
       outStart += length;
       continue;
@@ -142,7 +144,7 @@ export async function* smartPackets(
     const at = (time: number) => part.outStart + Math.max(0, time - part.from);
     if (part.kind === 'encode') {
       if (!coder) throw new Error('Nincs kódoló.');
-      for await (const { data, type, timestamp, duration } of coder.encode(track, part.from, part.to, part.convert)) {
+      for await (const { data, type, timestamp, duration } of coder.encode(track, part)) {
         yield new EncodedPacket(data, type, at(timestamp), duration);
       }
       continue;

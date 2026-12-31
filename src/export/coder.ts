@@ -5,7 +5,8 @@ import { rawFrames } from '../media/frames';
 import type { OpenMedia } from '../media/open';
 import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
-import { SAME, type CodedFrame, type FrameCoder, type SmartPlan } from './smart';
+import { SAME, frameRateOf, frameTiming } from './retime';
+import type { CodedFrame, EncodePart, FrameCoder, SmartPlan } from './smart';
 
 const toBytes = (x: AllowSharedBufferSource) =>
   ArrayBuffer.isView(x) ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : new Uint8Array(x);
@@ -175,16 +176,15 @@ export class BrowserCoder implements FrameCoder {
   }
 
   /** A szakasz kockái, a széleken pontosan levágva, kódolásra készen. A hívónak kell lezárnia őket. */
-  async *frames(track: InputVideoTrack, from: number, to: number, convert: boolean): AsyncGenerator<VideoFrame, void, void> {
-    const trim = (time: number, length: number) => {
-      const start = Math.max(time, from);
-      const end = Math.min(time + length, to);
-      if (to - start < SAME || (length > 0 && end - start < SAME)) return null;
-      return { timestamp: Math.round(start * 1e6), duration: Math.round(Math.max(end - start, 0) * 1e6) };
+  async *frames(track: InputVideoTrack, { from, to, convert, speed }: EncodePart): AsyncGenerator<VideoFrame, void, void> {
+    const place = frameTiming({ start: from, end: to, speed }, speed === 1 ? 0 : await frameRateOf(track));
+    const timingOf = (time: number, length: number) => {
+      const timing = place(time, length);
+      return timing && { timestamp: Math.round((from + timing.offset) * 1e6), duration: Math.round(timing.duration * 1e6) };
     };
     if (!convert) {
       for await (const original of rawFrames(track, from, to)) {
-        const timing = trim(original.timestamp / 1e6, (original.duration ?? 0) / 1e6);
+        const timing = timingOf(original.timestamp / 1e6, (original.duration ?? 0) / 1e6);
         const frame = timing && new VideoFrame(original, timing);
         original.close();
         if (frame) yield this.incomplete ? await relabel(frame, this.colors) : frame;
@@ -201,7 +201,7 @@ export class BrowserCoder implements FrameCoder {
     const [shownWidth, shownHeight] = sideways ? [height, width] : [width, height];
     for await (const sample of new VideoSampleSink(track).samples(from, to)) {
       try {
-        const timing = trim(sample.timestamp, sample.duration);
+        const timing = timingOf(sample.timestamp, sample.duration);
         if (!timing) continue;
         const scale = Math.min(shownWidth / sample.displayWidth, shownHeight / sample.displayHeight);
         const [w, h] = [sample.displayWidth * scale, sample.displayHeight * scale];
@@ -221,9 +221,9 @@ export class BrowserCoder implements FrameCoder {
     }
   }
 
-  async *encode(track: InputVideoTrack, from: number, to: number, convert: boolean): AsyncGenerator<CodedFrame, void, void> {
+  async *encode(track: InputVideoTrack, part: EncodePart): AsyncGenerator<CodedFrame, void, void> {
     let keyFrame = true;
-    for await (const frame of this.frames(track, from, to, convert)) {
+    for await (const frame of this.frames(track, part)) {
       this.check();
       this.submit(frame, keyFrame);
       keyFrame = false;
@@ -321,15 +321,15 @@ export async function probeSmart(plan: SmartPlan, media: Map<string, OpenMedia>)
     const track = media.get(part.sourceId)!.video;
     // Az összehasonlításhoz a visszajátszott kockák is ugyanazt a színleírást kapják.
     const config = { ...(await media.get(plan.main)!.video.getDecoderConfig())!, colorSpace: coder.colors };
-    const from = Math.max(part.from, part.to - 0.15);
+    const end = { ...part, from: Math.max(part.from, part.to - 0.15 * part.speed) };
 
     const wanted: Uint8ClampedArray[] = [];
-    for await (const frame of coder.frames(track, from, part.to, part.convert)) {
+    for await (const frame of coder.frames(track, end)) {
       wanted.push(signature(frame));
       frame.close();
     }
     const coded: CodedFrame[] = [];
-    for await (const frame of coder.encode(track, from, part.to, part.convert)) coded.push(frame);
+    for await (const frame of coder.encode(track, end)) coded.push(frame);
     if (coded.length !== wanted.length) throw new Unsupported('A kódoló kockát hagyott ki.');
 
     const next = plan.parts[index + 1];

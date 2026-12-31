@@ -3,6 +3,7 @@ import { isEnhancing, type Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
 import type { Chapters } from '../model/chapters';
 import { formatBytes, formatRemaining } from '../model/format';
+import { isMuted } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import { PictureRenderer } from '../picture/renderer';
@@ -72,7 +73,7 @@ export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
 
   useEffect(() => dialog.current?.showModal(), []);
 
-  const audible = clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio);
+  const audible = clips.some((c) => !isMuted(c) && sources.get(c.sourceId)!.hasAudio);
   const canEncode = canVideo && (canSound || !audible);
   const settings: SaveSettings = {
     audible, canVideo, canSound, canEncode, canPicture, wanted,

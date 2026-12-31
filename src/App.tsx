@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { AddDialog } from './components/AddDialog';
 import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
+import { SpeedDialog } from './components/SpeedDialog';
 import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
 import { Timeline, type TimelineHandle } from './components/Timeline';
@@ -12,7 +13,7 @@ import { ThumbStore } from './media/ThumbStore';
 import { probe } from './media/probe';
 import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer } from './model/history';
-import { MIN_CLIP, append, canSplit, clipStart, locate, mainSourceId, move, newId, remove, removeRanges, split, totalDuration, trim } from './model/timeline';
+import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
 import { NO_CHAPTERS, type Chapters } from './model/chapters';
 import { NO_ZOOM, type Zoom } from './model/zoom';
@@ -43,7 +44,7 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -351,6 +352,10 @@ export function App() {
         const { clips, pos, time } = now();
         if (pos) commit(clips.map((c, i) => (i === pos.index ? { ...c, muted: !c.muted } : c)), time);
       },
+      speed(value: number) {
+        const { clips, pos } = now();
+        if (pos) commit(setSpeed(clips, pos.index, value), pos.start);
+      },
       move(delta: -1 | 1) {
         const { clips, pos } = now();
         if (!pos) return;
@@ -363,6 +368,10 @@ export function App() {
         if (!pos) return;
         const clip = clips[pos.index];
         const fps = sources.get(clip.sourceId)?.frameRate ?? 30;
+        if (clip.speed) {
+          seek(timeRef.current + direction / fps);
+          return;
+        }
         // A kockák határára igazítunk, egy hajszállal utána, hogy biztosan az új kocka látsszon.
         const frame = Math.floor(pos.sourceTime * fps + 0.01) + direction;
         seek(pos.start + frame / fps + 0.001 - clip.in);
@@ -477,18 +486,19 @@ export function App() {
       </div>
 
       <div className="tools" role="toolbar" aria-label="Vágás">
-        <Tool icon="trimStart" long="Eleje le" title="A darab eleje a lejátszófejig lekerül" onClick={actions.trimStart} disabled={atStart || currentClip!.out - position!.sourceTime < MIN_CLIP} />
+        <Tool icon="trimStart" long="Eleje le" title="A darab eleje a lejátszófejig lekerül" onClick={actions.trimStart} disabled={atStart || currentClip!.out - position!.sourceTime < MIN_CLIP * speedOf(currentClip!)} />
         <Tool icon="split" long="Kettévágás itt" short="Kettévág" accent title="Kettévágás a lejátszófejnél (S)" onClick={actions.split} disabled={!canSplit(clips, time)} />
-        <Tool icon="trimEnd" long="Vége le" title="A darab vége a lejátszófejtől lekerül" onClick={actions.trimEnd} disabled={atEnd || position!.sourceTime - currentClip!.in < MIN_CLIP} />
+        <Tool icon="trimEnd" long="Vége le" title="A darab vége a lejátszófejtől lekerül" onClick={actions.trimEnd} disabled={atEnd || position!.sourceTime - currentClip!.in < MIN_CLIP * speedOf(currentClip!)} />
         <Tool icon="trash" long="Törlés" title="Az aktuális darab törlése (Delete)" onClick={actions.remove} disabled={!currentClip} />
         <Tool icon="left" long="Előrébb" title="A darab előrébb kerül a sorban" onClick={() => actions.move(-1)} disabled={current <= 0} />
         <Tool icon="right" long="Hátrébb" title="A darab hátrébb kerül a sorban" onClick={() => actions.move(1)} disabled={current < 0 || current >= clips.length - 1} />
         <Tool icon={currentClip?.muted ? 'sound' : 'mute'} long={currentClip?.muted ? 'Hang vissza' : 'Némítás'} short={currentClip?.muted ? 'Hang' : 'Némít'}
-          title="Az aktuális darab hangja" onClick={actions.mute} disabled={!currentClip || !sources.get(currentClip.sourceId)!.hasAudio} />
+          title="Az aktuális darab hangja" onClick={actions.mute} disabled={!currentClip || !sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false })} />
+        <Tool icon="speed" long="Gyorsítás" short="Gyorsít" title="Az aktuális darab sebessége" onClick={() => { pause(); setDialog('speed'); }} disabled={!currentClip || !!currentClip.fixed} />
         <Tool icon="silence" long="Csendek" title="Szünetek keresése és kivágása" onClick={() => { pause(); setDialog('silence'); }}
-          disabled={!clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio)} />
+          disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
         <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
-          disabled={!clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio)} />
+          disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
         {phone && <Tool icon="plus" long="Videó" title="Videó, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />}
       </div>
 
@@ -504,8 +514,12 @@ export function App() {
 
       {notice}
       {dialog === 'add' && (
-        <AddDialog clips={clips} current={currentClip && !currentClip.fixed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
+        <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
           onPick={() => { setDialog(null); pick(); }} onAdd={addBookend} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'speed' && currentClip && (
+        <SpeedDialog clip={currentClip} name={`${current + 1}. ${sources.get(currentClip.sourceId)!.name}`} hasAudio={sources.get(currentClip.sourceId)!.hasAudio}
+          onSpeed={actions.speed} onClose={() => setDialog(null)} />
       )}
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={setZoom} chapters={chapters} onChapters={setChapters}

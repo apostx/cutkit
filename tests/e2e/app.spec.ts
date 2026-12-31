@@ -654,6 +654,99 @@ test('az állandó intró új videónál magától bekerül, és ki is kapcsolha
   await expect(page.locator('.clip')).toHaveCount(1);
 });
 
+for (const mode of ['Gyors', 'Újrakódolás'] as const) {
+  test(`gyorsítás (${mode}): csak a kijelölt darab megy gyorsabban, és minden kocka a helyén van`, async ({ page }, info) => {
+    test.skip(!hasFfmpeg);
+    await open(page);
+    await step(page, 20);
+    await page.keyboard.press('s');
+    await step(page, 60);
+    await page.keyboard.press('s');
+    await page.keyboard.press('ArrowLeft');
+    await page.getByTitle('Az aktuális darab sebessége').click();
+    await page.getByRole('button', { name: '4×' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('0:02,0');
+    await expect(dialog).toContainText('0:00,5');
+    await expect(dialog).toContainText('néma lesz');
+    await page.getByRole('button', { name: 'Gyorsítom' }).click();
+    await expect(page.locator('.time span')).toHaveText(/0:01,8/);
+
+    const path = await save(page, info, mode);
+    const got = frames(path);
+    const wanted = [...range(0, 20), ...range(0, 15).map((i) => 20 + 4 * i), ...range(80, 100)];
+    expect(got).toHaveLength(wanted.length);
+    got.forEach((f, i) => expect(Math.abs(f - wanted[i])).toBeLessThanOrEqual(1));
+    const result = await inspect(path);
+    expect(result.duration).toBeCloseTo(55 / 30, 2);
+    expect(result.audioDuration!).toBeCloseTo(55 / 30, 1);
+
+    await page.getByRole('button', { name: 'Bezárás' }).click();
+    await page.getByRole('button', { name: 'Visszavonás' }).click();
+    await expect(page.locator('.time span')).toHaveText(/0:03,3/);
+  });
+}
+
+test('gyorsítás 2×: a lejátszó is gyorsít, és a beszéd a képpel együtt marad', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page, [talk]);
+  await page.getByTitle('Az aktuális darab sebessége').click();
+  await page.getByRole('button', { name: '2×' }).click();
+  await expect(page.getByRole('dialog')).toContainText('hangmagassága megmarad');
+  await page.getByRole('button', { name: 'Gyorsítom' }).click();
+  await expect(page.locator('.time span')).toHaveText(/0:07,2/);
+  await expect(page.locator('.clip-speed')).toHaveText('2×');
+  const rates = await page.locator('.stage video').evaluateAll((all) => all.map((el) => (el as HTMLVideoElement).playbackRate));
+  expect(rates).toContain(2);
+  await page.getByRole('button', { name: 'Lejátszás' }).click();
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Szünet' }).click();
+  const reached = Number((await page.locator('.time strong').innerText()).replace('0:', '').replace(',', '.'));
+  expect(reached).toBeGreaterThan(0.8);
+  expect(reached).toBeLessThan(2.2);
+
+  // Az ffmpeg saját gyorsításához hasonlítva: a hangerő menete ugyanott emelkedik és esik.
+  const path = await save(page, info, 'Gyors', 'beszed-zajos-vagott.mp4');
+  const reference = info.outputPath('ffmpeg.wav');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', talk, '-vn', '-af', 'atempo=2', reference]);
+  const outline = (x: Float32Array) => Array.from({ length: Math.floor(x.length / 480) }, (_, i) =>
+    Math.log10(1e-6 + x.subarray(i * 480, (i + 1) * 480).reduce((s, v) => s + v * v, 0)));
+  const [a, b] = [outline(sound(path)), outline(sound(reference))];
+  const alike = (lag: number) => {
+    const pairs = a.slice(20, 700).map((v, i) => [v, b[i + 20 + lag]]);
+    const mean = (k: number) => pairs.reduce((s, p) => s + p[k], 0) / pairs.length;
+    const [ma, mb] = [mean(0), mean(1)];
+    const sum = (f: (p: number[]) => number) => pairs.reduce((s, p) => s + f(p), 0);
+    return sum(([x, y]) => (x - ma) * (y - mb)) / Math.sqrt(sum(([x]) => (x - ma) ** 2) * sum(([, y]) => (y - mb) ** 2));
+  };
+  const best = range(-10, 11).reduce((top, lag) => (alike(lag) > alike(top) ? lag : top), 0);
+  expect(Math.abs(best)).toBeLessThanOrEqual(3); // 30 ms-on belül
+  expect(alike(best)).toBeGreaterThan(0.9);
+});
+
+test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
+  test.skip(info.project.name !== 'telefon');
+  await open(page);
+  for (const [width, height] of [[320, 568], [360, 640], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    // Kétórás videó időkijelzése, anélkül hogy ekkora fájl kellene.
+    await page.locator('.time').evaluate((el) => {
+      el.querySelector('strong')!.textContent = '1:42:34,5';
+      el.querySelector('span')!.textContent = ' / 2:02:34,5';
+    });
+    const sizes = await page.evaluate(() => {
+      const wide = (el: Element) => el.scrollWidth - el.clientWidth;
+      return { page: wide(document.documentElement), tools: [...document.querySelectorAll('.tool')].map(wide), time: wide(document.querySelector('.time')!), layout: innerWidth };
+    });
+    expect(sizes.layout).toBe(width);
+    expect(Math.max(sizes.page, sizes.time, ...sizes.tools)).toBeLessThanOrEqual(0);
+    await page.getByTitle('Az aktuális darab sebessége').click();
+    await page.getByRole('button', { name: '1,5×' }).click();
+    await expect(page.getByRole('button', { name: 'Gyorsítom' })).toBeInViewport({ ratio: 0.5 });
+    await page.getByRole('button', { name: 'Bezárás' }).click();
+  }
+});
+
 test('ha egy másik lapon még a régi változat fut, szól, de közben is használható', async ({ page, context }) => {
   // A régi változat 1-es verziójú tárat tart nyitva, és nem engedi el.
   const old = await context.newPage();

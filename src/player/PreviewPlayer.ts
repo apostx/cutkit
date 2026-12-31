@@ -1,4 +1,4 @@
-import { clipStart, locate, totalDuration } from '../model/timeline';
+import { clipStart, isMuted, locate, speedOf, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 
@@ -105,8 +105,7 @@ export class PreviewPlayer {
     this.waiting = false;
     const clip = this.clips[pos.index];
     this.show(clip.sourceId, Math.min(pos.sourceTime, clip.out - 0.001));
-    this.slots[this.active].el.muted = clip.muted;
-    this.setZoom(this.slots[this.active], pos.index);
+    this.dress(this.slots[this.active], pos.index);
     this.prepareNext();
     if (this.playing) this.start(this.slots[this.active]);
     this.onTime(this.time);
@@ -168,8 +167,9 @@ export class PreviewPlayer {
     if (slot.want !== null || slot.el.seeking) return;
 
     const local = slot.el.currentTime;
-    if (local < clip.out - 0.008 && !slot.el.ended) {
-      this.time = clipStart(this.clips, this.index) + Math.max(0, local - clip.in);
+    const speed = speedOf(clip);
+    if (local < clip.out - 0.008 * speed && !slot.el.ended) {
+      this.time = clipStart(this.clips, this.index) + Math.max(0, local - clip.in) / speed;
       this.onTime(this.time);
       return;
     }
@@ -190,8 +190,7 @@ export class PreviewPlayer {
     this.index = index;
     this.time = clipStart(this.clips, index);
     const slot = this.slots[this.active];
-    slot.el.muted = this.clips[index].muted;
-    this.setZoom(slot, index);
+    this.dress(slot, index);
     this.reveal(slot);
     if (slot.el.paused) this.start(slot);
     this.prepareNext();
@@ -204,8 +203,7 @@ export class PreviewPlayer {
     if (!next || (next.sourceId === clip.sourceId && Math.abs(next.in - clip.out) < 0.001)) return;
     const slot = this.slots[1 - this.active];
     slot.el.pause();
-    slot.el.muted = next.muted;
-    this.setZoom(slot, this.index + 1);
+    this.dress(slot, this.index + 1);
     this.load(slot, next.sourceId, next.in);
   }
 
@@ -242,7 +240,13 @@ export class PreviewPlayer {
     this.reveal(slot);
   }
 
-  private setZoom(slot: Slot, index: number) {
+  /** A darab hangja, sebessége és ráközelítése. */
+  private dress(slot: Slot, index: number) {
+    const clip = this.clips[index];
+    slot.el.muted = isMuted(clip);
+    // Új videó betöltésekor a böngésző az alapértékre áll vissza, ezért azt is állítjuk.
+    slot.el.defaultPlaybackRate = speedOf(clip);
+    slot.el.playbackRate = speedOf(clip);
     slot.zoomed = this.plan[index] ?? false;
     this.frame(slot);
   }
