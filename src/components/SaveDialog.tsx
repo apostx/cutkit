@@ -5,6 +5,7 @@ import type { MusicTrack } from '../export/audio';
 import type { Chapters } from '../model/chapters';
 import { formatBytes, formatRemaining } from '../model/format';
 import { isMuted } from '../model/timeline';
+import type { PlacedTitle } from '../model/titles';
 import type { Clip, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import { PictureRenderer } from '../picture/renderer';
@@ -23,6 +24,7 @@ export interface SaveProps {
   zoom: Zoom;
   onZoom: (zoom: Zoom) => void;
   music: MusicTrack | null;
+  titles: PlacedTitle[];
 }
 
 /** Amit minden mentés közösen használ: mit tud a böngésző, és mit kért a felhasználó. */

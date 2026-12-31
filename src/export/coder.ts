@@ -3,6 +3,8 @@ import { Unsupported, mergeAvc, parseAvcConfig, type StreamMerge } from '../bits
 import { hevcRestart, mergeHevc } from '../bitstream/hevc';
 import { rawFrames } from '../media/frames';
 import type { OpenMedia } from '../media/open';
+import { TitleBurner, canBurn } from '../picture/burn';
+import type { TitleRaster } from '../picture/titles';
 import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
 import { SAME, frameRateOf, frameTiming } from './retime';
@@ -63,6 +65,8 @@ export class BrowserCoder implements FrameCoder {
   /** Hiányos volt az eredeti leírás, ezért a kockákat át kell címkézni. */
   private incomplete = false;
   private rotation: Rotation = 0;
+  private burner: TitleBurner | null = null;
+  private visible = { width: 0, height: 0 };
   private canvas: OffscreenCanvasRenderingContext2D | null = null;
 
   private constructor(private readonly config: Config, private readonly codec: SmartPlan['codec'], private readonly original: VideoDecoderConfig) {
@@ -80,7 +84,7 @@ export class BrowserCoder implements FrameCoder {
   }
 
   /** Null, ha nincs mit újrakódolni. Kipróbálja a szóba jövő beállításokat, és az első jót adja. */
-  static async create(plan: SmartPlan, media: Map<string, OpenMedia>): Promise<BrowserCoder | null> {
+  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = []): Promise<BrowserCoder | null> {
     if (!plan.parts.some((p) => p.kind === 'encode')) return null;
     const track = media.get(plan.main)!.video;
     if (!(await track.canDecode())) throw new Unsupported('A böngésző nem tudja kicsomagolni a videót.');
@@ -102,12 +106,16 @@ export class BrowserCoder implements FrameCoder {
         for await (const frame of rawFrames(track, sample, sample + SAME)) {
           // Az illesztett kockák az eredeti felvétel színleírásával jelennek meg, tehát abban is kell kódolni őket.
           if (/^(RGB|BGR)/.test(frame.format ?? '')) throw new Unsupported('A dekódoló átalakítja a színeket.');
+          if (plan.painted && !canBurn(frame.format)) throw new Unsupported('Ennek a felvételnek a képére itt nem lehet közvetlenül rajzolni.');
+          const { width, height } = frame.visibleRect!;
+          coder.visible = { width, height };
           const colors = frame.colorSpace.toJSON();
           coder.colors = completeColors(colors, frame.codedWidth, frame.codedHeight);
           coder.incomplete = !colors.matrix || !colors.primaries || !colors.transfer;
           coder.submit(coder.incomplete ? await relabel(frame, coder.colors) : frame, true);
         }
         coder.rotation = await track.getRotation();
+        if (titles.length) coder.burner = new TitleBurner(titles, coder.colors, coder.visible.width, coder.visible.height, coder.rotation);
         await coder.encoder.flush();
         coder.check();
         if (coder.ready.length === 0) throw new Unsupported('A vágási pont nem olvasható.');
@@ -176,7 +184,13 @@ export class BrowserCoder implements FrameCoder {
   }
 
   /** A szakasz kockái, a széleken pontosan levágva, kódolásra készen. A hívónak kell lezárnia őket. */
-  async *frames(track: InputVideoTrack, { from, to, convert, speed }: EncodePart): AsyncGenerator<VideoFrame, void, void> {
+  async *frames(track: InputVideoTrack, part: EncodePart): AsyncGenerator<VideoFrame, void, void> {
+    for await (const frame of this.plainFrames(track, part)) {
+      yield this.burner ? await this.burner.apply(frame, part.outStart + frame.timestamp / 1e6 - part.from) : frame;
+    }
+  }
+
+  private async *plainFrames(track: InputVideoTrack, { from, to, convert, speed }: EncodePart): AsyncGenerator<VideoFrame, void, void> {
     const place = frameTiming({ start: from, end: to, speed }, speed === 1 ? 0 : await frameRateOf(track));
     const timingOf = (time: number, length: number) => {
       const timing = place(time, length);

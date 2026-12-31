@@ -87,8 +87,8 @@ export function sameBytes(a: AllowSharedBufferSource | undefined, b: AllowShared
 }
 
 /** Ami a forrásban is folytatódik, az a kép szempontjából egy szakasz, akkor is, ha a hang némára vált. */
-export function groupRuns(segments: Segment[]): Segment[][] {
-  const groups: Segment[][] = [];
+export function groupRuns<T extends Segment>(segments: T[]): T[][] {
+  const groups: T[][] = [];
   for (const segment of segments) {
     const group = groups[groups.length - 1];
     if (group && continues(group[group.length - 1], segment)) group.push(segment);

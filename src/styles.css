@@ -89,6 +89,7 @@ button:disabled { cursor: default; }
 
 .stage { position: relative; flex: 1; min-height: 120px; background: var(--stage); border-radius: 18px; overflow: hidden; }
 .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
+.stage .titles { position: absolute; pointer-events: none; }
 .stage-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #fff; background: var(--stage); }
 .stage-note p { max-width: 46ch; }
 
@@ -116,6 +117,15 @@ button:disabled { cursor: default; }
 .tl-ruler span { position: absolute; top: 9px; transform: translateX(-50%); font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tl-ruler span:first-child { transform: none; }
 .tl-clips { position: absolute; top: 40px; left: 0; height: 84px; }
+.tl-track.titled { height: 174px; }
+.titled .tl-clips { top: 72px; }
+.tl-titles button {
+  position: absolute; top: 34px; height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 7px; border: 0; border-radius: 7px;
+  background: var(--ink); color: #fff; font-weight: 600; font-size: 0.8125rem; overflow: hidden; white-space: nowrap;
+}
+.tl-titles button::after { content: ''; position: absolute; inset: -6px 0; }
+.tl-titles span { overflow: hidden; text-overflow: ellipsis; }
+.tl-titles .icon { flex: none; }
 .clip { position: absolute; top: 0; left: 0; height: 84px; }
 .clip-film { position: absolute; inset: 0; overflow: hidden; border-radius: 9px; background: #7f97a3; }
 .tile { position: absolute; top: 0; height: 84px; display: block; }
@@ -205,6 +215,16 @@ button:disabled { cursor: default; }
 .bookend-tools .choice { background: var(--surface); padding: 0 12px; }
 .bookend-tools .choice.strong { background: var(--primary); color: #fff; }
 .choice:disabled { opacity: 0.5; }
+.title-preview { align-self: center; border-radius: 14px; background: var(--stage); }
+.title-form { display: flex; flex-direction: column; gap: 16px; }
+.title-row { display: flex; flex-wrap: wrap; gap: 16px 20px; }
+.title-row .sizes { flex: 1 1 200px; }
+.swatches { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.swatches legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.swatches button { width: 44px; height: 48px; padding: 0; border: 2px solid rgb(21 33 43 / 0.25); border-radius: 12px; }
+.swatches button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--ink); }
+.title-actions { display: flex; gap: 10px; }
+.title-actions .btn { flex: 1; }
 .song { display: flex; align-items: center; gap: 14px; padding: 12px 8px 12px 16px; border-radius: 16px; background: var(--sunken); }
 .song > div { flex: 1; min-width: 0; }
 .song strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -308,6 +328,9 @@ progress::-moz-progress-bar { background: var(--primary); }
   .tl-scroll::-webkit-scrollbar { display: none; }
   .tl-track { height: 124px; }
   .tl-clips { top: 36px; }
+  .tl-track.titled { height: 154px; }
+  .titled .tl-clips { top: 66px; }
+  .tl-titles button { top: 30px; }
   .timeline.centered .playhead { left: calc(50% - 1.5px); }
   .handle { width: 26px; }
   .clip.current .clip-label { left: 32px; max-width: calc(100% - 64px); }

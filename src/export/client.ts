@@ -5,6 +5,7 @@ import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
 import type { Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
+import type { TitleRaster } from '../picture/titles';
 import type { MusicTrack } from './audio';
 import type { PreciseSettings } from './run';
 
@@ -25,6 +26,7 @@ export interface ExportJob {
   picture: boolean;
   zoom: Zoom | null;
   music: MusicTrack | null;
+  titles: TitleRaster[];
 }
 
 export interface PreviewJob {
@@ -87,11 +89,12 @@ export interface ExportSettings {
   picture: boolean;
   zoom: Zoom | null;
   music: MusicTrack | null;
+  titles: TitleRaster[];
   onProgress: (done: number, total: number) => void;
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, music, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, music, titles, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -116,7 +119,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom, music } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom, music, titles } satisfies ExportJob);
   return { result, cancel };
 }
 

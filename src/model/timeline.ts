@@ -48,6 +48,24 @@ export function locate(clips: readonly Clip[], time: number): Position | null {
   return null;
 }
 
+/**
+ * Hol van most az idősávon a felvétel egy pontja? Ha pont azt a részt kivágták, a következő megmaradt darab elején;
+ * a `missed` mondja meg, a felvételben mennyivel későbbi ez.
+ */
+export function anchor(clips: readonly Clip[], point: { sourceId: string; time: number }): { at: number; missed: number } | null {
+  let start = 0;
+  let next: { at: number; missed: number } | null = null;
+  for (const clip of clips) {
+    if (clip.sourceId === point.sourceId) {
+      if (point.time >= clip.in - 1e-3 && point.time < clip.out) return { at: start + Math.max(0, point.time - clip.in) / speedOf(clip), missed: 0 };
+      const missed = clip.in - point.time;
+      if (missed > 0 && (!next || missed < next.missed)) next = { at: start, missed };
+    }
+    start += clipLength(clip);
+  }
+  return next;
+}
+
 /** Vágható-e itt úgy, hogy mindkét fél elérje a minimális hosszt? */
 export function canSplit(clips: readonly Clip[], time: number): boolean {
   const pos = locate(clips, time);

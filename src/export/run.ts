@@ -12,6 +12,8 @@ import { analyzePicture } from '../picture/analyze';
 import { NEUTRAL } from '../picture/correction';
 import { PictureRenderer, WHOLE } from '../picture/renderer';
 import { cropWindow, type Crop } from '../model/shorts';
+import { splitPainted } from '../model/titles';
+import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
 import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { frameRateOf, frameTiming } from './retime';
@@ -37,6 +39,8 @@ export interface RunOptions {
   smart?: boolean;
   enhance?: Enhance | null;
   music?: MusicTrack | null;
+  /** Címek képei a kimenet méretében. */
+  titles?: TitleRaster[];
   /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
   picture?: boolean;
   /** Vágások elrejtése váltakozó ráközelítéssel; ez is újrakódolással jár. */
@@ -126,8 +130,10 @@ async function exportFast(output: Output, options: RunOptions) {
 
 async function exportSmart(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;
-  const plan = await planSmart(segments, media);
-  const coder = await BrowserCoder.create(plan, media);
+  const titles = options.titles ?? [];
+  // A hang az eredeti szakaszokkal megy: a címek határán nincs benne vágás.
+  const plan = await planSmart(await snapSegments(splitPainted(segments, titles), media), media);
+  const coder = await BrowserCoder.create(plan, media, titles);
   try {
     const track = media.get(plan.main)!.video;
     const video = new EncodedVideoPacketSource(plan.codec);
@@ -191,8 +197,10 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const portrait = crop ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   if (portrait) portrait.imageSmoothingQuality = 'high';
   const renderer = correction || (view && !portrait) ? new PictureRenderer(width, height) : null;
+  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, image: toImage(raster) }));
+  const paper = titles.length ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
-  const process = (sample: VideoSample) => {
+  const picturize = (sample: VideoSample): OffscreenCanvas => {
     while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
     if (portrait) {
       const { displayWidth: w, displayHeight: h } = sample;
@@ -212,12 +220,21 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       frame.close();
     }
   };
+  /** A címek a kész képre kerülnek, hogy se a közelítés, se a képjavítás ne érje őket. */
+  const process = (sample: VideoSample) => {
+    if (!paper) return picturize(sample);
+    if (renderer || portrait) paper.drawImage(picturize(sample), 0, 0);
+    else sample.draw(paper, 0, 0, width, height);
+    drawTitles(paper, titles, sample.timestamp, width, height);
+    return paper.canvas as OffscreenCanvas;
+  };
+  const redraw = !!(renderer || portrait || paper);
   const video = new VideoSampleSource({
     codec,
     quality,
     keyFrameInterval: 2,
-    ...((transform || renderer || portrait) && {
-      transform: { ...(transform && !portrait && { width, height, fit: 'contain' as const, force: true }), ...((renderer || portrait) && { process }) },
+    ...((transform || redraw) && {
+      transform: { ...(transform && !portrait && { width, height, fit: 'contain' as const, force: true }), ...(redraw && { process }) },
     }),
   });
   output.addVideoTrack(video);

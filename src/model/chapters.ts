@@ -1,5 +1,5 @@
 import { formatTime } from './format';
-import { clipLength, locate, newId, speedOf } from './timeline';
+import { anchor, locate, newId } from './timeline';
 import type { Clip } from './types';
 
 /** Fejezet kezdete. A felvétel idejéhez kötjük, így későbbi vágások után is a helyén marad. */
@@ -34,26 +34,11 @@ export function chapterAt(clips: readonly Clip[], time: number, title = ''): Cha
   return position && { id: newId(), sourceId: clips[position.index].sourceId, time: position.sourceTime, title };
 }
 
-/** Hol van most a fejezet eleje? Ha pont azt a részt kivágták, a következő megmaradt darab elején. */
-function place(clips: readonly Clip[], chapter: Chapter): number | null {
-  let start = 0;
-  let next: { at: number; distance: number } | null = null;
-  for (const clip of clips) {
-    if (clip.sourceId === chapter.sourceId) {
-      if (chapter.time >= clip.in - 1e-3 && chapter.time < clip.out) return start + Math.max(0, chapter.time - clip.in) / speedOf(clip);
-      const distance = clip.in - chapter.time;
-      if (distance > 0 && (!next || distance < next.distance)) next = { at: start, distance };
-    }
-    start += clipLength(clip);
-  }
-  return next?.at ?? null;
-}
-
 export function placeChapters({ intro, items }: Chapters, clips: readonly Clip[]): PlacedChapter[] {
   const placed = items
     .flatMap((chapter): PlacedChapter[] => {
-      const at = place(clips, chapter);
-      return at === null ? [] : [{ id: chapter.id, at, title: chapter.title }];
+      const found = anchor(clips, chapter);
+      return found ? [{ id: chapter.id, at: found.at, title: chapter.title }] : [];
     })
     .sort((a, b) => a.at - b.at);
   return [{ id: null, at: 0, title: intro }, ...placed];

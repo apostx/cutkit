@@ -5,6 +5,7 @@ import {
 import type { ThumbStore } from '../media/ThumbStore';
 import { formatSpeed, formatTime } from '../model/format';
 import { MIN_CLIP, clipLength, clipStart, isMuted, speedOf, totalDuration } from '../model/timeline';
+import type { PlacedTitle } from '../model/titles';
 import type { Clip, Source } from '../model/types';
 import { Icon } from './icons';
 
@@ -28,6 +29,8 @@ interface Props {
   onTrimPreview: (index: number, edge: 'in' | 'out', value: number) => void;
   onTrim: (index: number, edge: 'in' | 'out', value: number) => void;
   onAdd: () => void;
+  titles: readonly PlacedTitle[];
+  onTitle: (id: string) => void;
 }
 
 const TILE = 104;
@@ -42,7 +45,7 @@ interface TrimDrag {
 }
 
 export function Timeline(props: Props) {
-  const { ref, clips, sources, current, thumbs, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd } = props;
+  const { ref, clips, sources, current, thumbs, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd, titles, onTitle } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
   const time = useRef(0);
@@ -228,10 +231,20 @@ export function Timeline(props: Props) {
   return (
     <section className={`timeline${centered ? ' centered' : ''}`} aria-label="Idősáv">
       <div className="tl-scroll" ref={scroller} onScroll={onScroll}>
-        <div className="tl-track" style={{ width: total * pps + 2 * pad + addWidth }} onPointerDown={scrub}>
+        <div className={`tl-track${titles.length ? ' titled' : ''}`} style={{ width: total * pps + 2 * pad + addWidth }} onPointerDown={scrub}>
           <div className="tl-ruler" aria-hidden="true">
             {ticks.map((t) => <span key={t} style={{ left: pad + t * pps }}>{formatTime(t, tick < 1)}</span>)}
           </div>
+          {titles.length > 0 && (
+            <div className="tl-titles">
+              {titles.map(({ from, to, title }) => (
+                <button type="button" key={title.id} style={{ left: pad + from * pps, width: Math.max((to - from) * pps - 3, 30) }}
+                  aria-label={`Cím módosítása: ${title.text}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => onTitle(title.id)}>
+                  <Icon name="title" size={15} /><span>{title.text}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="tl-clips">
             {clips.map((clip, i) => {
               let x = pad + clipStart(clips, i) * pps;
@@ -253,7 +266,7 @@ export function Timeline(props: Props) {
               );
             })}
             {!centered && clips.length > 0 && (
-              <button type="button" className="tl-add" aria-label="Videó, intró vagy outró hozzáadása" style={{ left: pad + total * pps + 10 }}
+              <button type="button" className="tl-add" aria-label="Videó, zene, intró vagy outró hozzáadása" style={{ left: pad + total * pps + 10 }}
                 onPointerDown={(e) => e.stopPropagation()} onClick={onAdd}><Icon name="plus" size={26} /></button>
             )}
           </div>

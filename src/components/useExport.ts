@@ -5,9 +5,11 @@ import { ExportCanceled, clearStoredExports, startExport, type Destination, type
 import type { MusicTrack } from '../export/audio';
 import type { PreciseSettings } from '../export/run';
 import { formatBytes } from '../model/format';
-import { clipLength } from '../model/timeline';
+import { clipLength, mainSourceId } from '../model/timeline';
 import type { Segment, Source } from '../model/types';
+import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
+import { renderTitles } from '../picture/titles';
 
 export type Stage =
   | { name: 'setup'; error?: string }
@@ -26,6 +28,7 @@ export interface ExportRequest {
   picture: boolean;
   zoom: Zoom | null;
   music: MusicTrack | null;
+  titles: PlacedTitle[];
 }
 
 interface SaveFilePicker {
@@ -94,8 +97,12 @@ export function useExport() {
     // Ne aludjon el a képernyő mentés közben: telefonon az leállítaná.
     const lock = await navigator.wakeLock?.request('screen').catch(() => null);
     try {
+      // A szöveg képe itt készül, mert a betűtípusok a munkaszálban nem érhetők el.
+      const size = request.precise ?? request.sources.get(mainSourceId(segments))!;
+      const titles = await renderTitles(request.titles, size.width, size.height);
       const job = startExport({
         ...request,
+        titles,
         destination,
         onAnalysis: (step, ratio) => setStage({ name: 'running', step, done: ratio, total: 1, startedAt }),
         onProgress: (done, all) => {

@@ -2,7 +2,7 @@ import { EncodedPacket, EncodedPacketSink, type InputVideoTrack } from 'mediabun
 import { Unsupported, isIdr } from '../bitstream/avc';
 import { hevcRestart, isHevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
-import type { Segment } from '../model/types';
+import type { PaintedSegment } from '../model/titles';
 import { clipLength, mainSourceId, speedOf } from '../model/timeline';
 import { SAME } from './retime';
 import { groupRuns, sameVideo, unsupportedVideo } from './fastPlan';
@@ -34,6 +34,8 @@ export interface SmartPlan {
   /** Ennek a felvételnek a beállításaival készül a teljes videó. */
   main: string;
   parts: SmartPart[];
+  /** Van benne cím alatti rész, amire rajzolni is kell. */
+  painted: boolean;
   duration: number;
 }
 
@@ -54,7 +56,7 @@ export interface FrameCoder {
  * ezért a szakasz elejétől az első kulcskockáig kódolunk; a végén csak akkor, ha a kockák sorrendje miatt
  * nem lehet pont ott megállni.
  */
-export async function planSmart(segments: Segment[], media: Map<string, OpenMedia>): Promise<SmartPlan> {
+export async function planSmart(segments: PaintedSegment[], media: Map<string, OpenMedia>): Promise<SmartPlan> {
   const main = mainSourceId(segments);
   const firstTrack = media.get(main)!.video;
   const unsupported = await unsupportedVideo(firstTrack);
@@ -72,7 +74,7 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
 
   const parts: SmartPart[] = [];
   let outStart = 0;
-  for (const group of groupRuns(segments)) {
+  for (const group of groupRuns(segments).flatMap(byPaint)) {
     const { sourceId, in: from } = group[0];
     const { out: to } = group[group.length - 1];
     const sink = new EncodedPacketSink(media.get(sourceId)!.video);
@@ -80,7 +82,7 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
     const speed = speedOf(group[0]);
     const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert, speed });
     const length = (to - from) / speed;
-    if (convert || speed !== 1) {
+    if (convert || speed !== 1 || group[0].painted) {
       encode(from, to);
       outStart += length;
       continue;
@@ -132,7 +134,18 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
     }
     outStart += length;
   }
-  return { codec, main, parts, duration: outStart };
+  return { codec, main, parts, painted: segments.some((s) => s.painted), duration: outStart };
+}
+
+/** Egy folyamatos felvétel felbontása cím alatti és címtelen részekre. */
+function byPaint(group: PaintedSegment[]): PaintedSegment[][] {
+  const out: PaintedSegment[][] = [];
+  for (const segment of group) {
+    const last = out[out.length - 1];
+    if (last && !last[0].painted === !segment.painted) last.push(segment);
+    else out.push([segment]);
+  }
+  return out;
 }
 
 /** A kész képsáv csomagjai, sorban. */

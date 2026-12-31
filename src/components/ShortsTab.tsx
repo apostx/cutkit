@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { formatBytes, formatTime } from '../model/format';
 import { LONGEST_SHORT, cropAround, cropWindow, shortSize } from '../model/shorts';
 import { mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
+import { sliceTitles } from '../model/titles';
 import { countJumps } from '../model/zoom';
 import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -23,6 +24,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, canEncode, canPic
   const used = [...new Set(part.map((c) => sources.get(c.sourceId)!))];
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
   const segments = toSegments(part);
+  const shownTitles = sliceTitles(titles, from, to);
   const zooming = zoom.on && countJumps(segments) > 0;
   const estimate = ((bitrate + 192_000) * length) / 8;
   const problem = length < 1 ? 'A vége az eleje után legyen, legalább 1 másodperccel.'
@@ -54,7 +56,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, canEncode, canPic
         </p>
         <button type="button" className="btn primary big" disabled={!canEncode || problem !== null || segments.length === 0}
           onClick={() => start({
-            segments, sources, estimate, enhance, music, picture: picture && canPicture, smart: false,
+            segments, sources, estimate, enhance, music, titles: shownTitles, picture: picture && canPicture, smart: false,
             fileName: `${first.name}-shorts.mp4`,
             zoom: zooming ? zoom : null,
             precise: { ...size, bitrate, crop: { x: position } },

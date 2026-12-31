@@ -3,6 +3,7 @@ import { AddDialog } from './components/AddDialog';
 import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
+import { TitleDialog } from './components/TitleDialog';
 import { SpeedDialog } from './components/SpeedDialog';
 import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
@@ -19,9 +20,11 @@ import { emptyHistory, historyReducer } from './model/history';
 import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
 import type { Clip, Music, Source } from './model/types';
 import { NO_CHAPTERS, type Chapters } from './model/chapters';
+import { placeTitles, titleAt, type Title } from './model/titles';
 import { NO_ZOOM, type Zoom } from './model/zoom';
 import { MusicPlayer } from './player/MusicPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
+import { TitleLayer } from './player/TitleLayer';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
 import { OldTabOpen, deleteProject, findFiles, findSong, listProjects, loadLibrary, matchSource, saveProject, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
 
@@ -48,12 +51,15 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const [chapters, setChapters] = useState<Chapters>(NO_CHAPTERS);
+  const [titles, setTitles] = useState<Title[]>([]);
+  /** A megnyitott cím azonosítója; null, ha újat ír. */
+  const [editedTitle, setEditedTitle] = useState<string | null>(null);
   const [music, setMusic] = useState<Music | null>(null);
   /** Felvételenként: mikor beszélnek benne. Csak háttérzenéhez kell, ezért csak akkor keressük meg. */
   const [speech, setSpeech] = useState<ReadonlyMap<string, Speech>>(() => new Map());
@@ -90,6 +96,9 @@ export function App() {
   const musicRef = useRef(music);
   musicRef.current = music;
   const musicPlayer = useRef<MusicPlayer | null>(null);
+  const titlesRef = useRef(titles);
+  titlesRef.current = titles;
+  const titleLayer = useRef<TitleLayer | null>(null);
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -129,7 +138,7 @@ export function App() {
     if (!projectId.current || clipsRef.current.length === 0) return;
     const clipsNow = clipsRef.current;
     try {
-      await saveProject(projectId.current, clipsNow, sourcesRef.current, musicRef.current, { time: timeRef.current, zoom: zoomRef.current, chapters: chaptersRef.current });
+      await saveProject(projectId.current, clipsNow, sourcesRef.current, musicRef.current, { time: timeRef.current, zoom: zoomRef.current, chapters: chaptersRef.current, titles: titlesRef.current });
       if (clipsRef.current === clipsNow) unsaved.current = false;
       setSaved(true);
     } catch (error) {
@@ -141,7 +150,7 @@ export function App() {
     if (!projectId.current || clips.length === 0) return;
     const timer = setTimeout(save, 300);
     return () => clearTimeout(timer);
-  }, [clips, sources, zoom, chapters, music, save]);
+  }, [clips, sources, zoom, chapters, music, titles, save]);
   useEffect(() => {
     const leave = () => { if (document.hidden) void save(); };
     document.addEventListener('visibilitychange', leave);
@@ -158,6 +167,7 @@ export function App() {
     setTime(Math.min(project.time, totalDuration(project.clips)));
     setZoom(project.zoom ?? NO_ZOOM);
     setChapters(project.chapters ?? NO_CHAPTERS);
+    setTitles(project.titles ?? []);
     setMusic(song);
     if (project.music && !song) setMessage('A háttérzene fájlja nem maradt meg, válaszd ki újra.');
     dispatch({ type: 'open', clips: project.clips });
@@ -175,6 +185,7 @@ export function App() {
     setSaved(false);
     setZoom(NO_ZOOM);
     setChapters(NO_CHAPTERS);
+    setTitles([]);
     setMusic(null);
     setSpeech(new Map());
     setTime(0);
@@ -307,6 +318,7 @@ export function App() {
     const p = new PreviewPlayer(a, b);
     p.onTime = (t) => {
       musicPlayer.current?.sync(t);
+      titleLayer.current?.draw(t);
       timeline.current?.setTime(t);
       // Tizedmásodpercnél sűrűbben nem kell újrarajzolni a felületet.
       if (!p.isPlaying || Math.floor(t * 10) !== Math.floor(timeRef.current * 10)) setTime(t);
@@ -318,12 +330,16 @@ export function App() {
       if (value) m.play(timeRef.current);
       else m.pause();
     };
+    const layer = new TitleLayer(node.querySelector('canvas')!);
+    titleLayer.current = layer;
     p.onSourceError = (id) => setNoPreview((old) => new Set(old).add(id));
     player.current = p;
     return () => {
       p.destroy();
       m.destroy();
       musicPlayer.current = null;
+      layer.destroy();
+      titleLayer.current = null;
       player.current = null;
     };
   }, []);
@@ -348,6 +364,12 @@ export function App() {
   useEffect(() => {
     musicPlayer.current?.set(music, music && planMusic(placeSound(toSegments(clips)), speech, music, music.volume, false));
   }, [music, clips, speech]);
+
+  const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
+  const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
+  useEffect(() => {
+    titleLayer.current?.set(placedTitles, mainSource ? mainSource.width / mainSource.height : 16 / 9);
+  }, [placedTitles, mainSource]);
 
   const pickMusic = async (file: File) => {
     pause();
@@ -491,6 +513,7 @@ export function App() {
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
   const atEnd = !position || currentClip!.out - position.sourceTime < 0.001;
+  const edited = placedTitles.find(({ title }) => title.id === editedTitle);
   const track = music && { file: music.file, duration: music.duration, loudness: music.loudness, volume: music.volume, speech: new Map(speech) };
   const mainId = clips.length ? mainSourceId(clips) : null;
   const usedSources = [...new Set(clips.map((c) => c.sourceId))].sort((a, b) => Number(b === mainId) - Number(a === mainId)).map((id) => sources.get(id)!);
@@ -513,6 +536,7 @@ export function App() {
       <div className="stage" ref={stage}>
         <video muted />
         <video muted />
+        <canvas className="titles" />
         {clips.length === 0 && (
           <div className="stage-note"><p>Minden darabot töröltél.</p><button type="button" className="btn" onClick={pick}><Icon name="plus" />Videó hozzáadása</button></div>
         )}
@@ -549,12 +573,14 @@ export function App() {
           disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
         <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
           disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
-        <Tool icon="music" long="Zene" title="Háttérzene, ami beszéd alatt lehalkul" onClick={() => { pause(); setDialog('music'); }} disabled={clips.length === 0} />
-        {phone && <Tool icon="plus" long="Videó" title="Videó, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />}
+        <Tool icon="title" long="Cím" title="Szöveg a képen a lejátszófejtől" onClick={() => { pause(); setEditedTitle(null); setDialog('title'); }} disabled={!currentClip} />
+        {!phone && <Tool icon="music" long="Zene" title="Háttérzene, ami beszéd alatt lehalkul" onClick={() => { pause(); setDialog('music'); }} disabled={clips.length === 0} />}
+        {phone && <Tool icon="plus" long="Hozzáad" title="Videó, zene, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />}
       </div>
 
       <Timeline ref={timeline} clips={clips} sources={sources} current={current} thumbs={thumbs} centered={phone}
         onScrub={seek} onScrubStart={pause} onAdd={() => { pause(); setDialog('add'); }}
+        titles={placedTitles} onTitle={(id) => { pause(); setEditedTitle(id); setDialog('title'); }}
         onTrimPreview={(i, edge, value) => player.current?.peek(clips[i].sourceId, edge === 'in' ? value : value - 0.01)}
         onTrim={(i, edge, value) => {
           const next = trim(clips, i, edge, value, sources.get(clips[i].sourceId)!.duration);
@@ -566,7 +592,20 @@ export function App() {
       {notice}
       {dialog === 'add' && (
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
-          onPick={() => { setDialog(null); pick(); }} onAdd={addBookend} onClose={() => setDialog(null)} />
+          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onAdd={addBookend} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'title' && currentClip && mainSource && (
+        <TitleDialog value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
+          frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onSave={(draft) => {
+            if (edited) {
+              setTitles((old) => old.map((t) => (t.id === edited.title.id ? { ...t, ...draft } : t)));
+              return;
+            }
+            const title = titleAt(clips, time, draft, draft.length);
+            if (title) setTitles((old) => [...old, title]);
+          }}
+          onRemove={() => setTitles((old) => old.filter((t) => t.id !== editedTitle))} onClose={() => setDialog(null)} />
       )}
       {dialog === 'music' && (
         <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={pickMusic} onToggle={toggle}
@@ -579,7 +618,7 @@ export function App() {
       )}
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={setZoom} chapters={chapters} onChapters={setChapters}
-          music={track}
+          music={track} titles={placedTitles}
           onClose={() => setDialog(null)} />
       )}
       {dialog === 'bloopers' && (

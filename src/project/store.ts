@@ -1,5 +1,6 @@
 import type { Clip, Music, Source } from '../model/types';
 import type { Chapters } from '../model/chapters';
+import type { Title } from '../model/titles';
 import type { Zoom } from '../model/zoom';
 import { reopen } from './files';
 
@@ -20,6 +21,7 @@ export interface SavedProject {
   sources: SavedSource[];
   zoom?: Zoom;
   chapters?: Chapters;
+  titles?: Title[];
   /** A zenefájl külön, a videók mellett van eltéve. */
   music?: Omit<Music, 'file'> | null;
 }
@@ -92,7 +94,7 @@ const finished = (transaction: IDBTransaction) => new Promise<void>((resolve, re
 });
 
 export async function saveProject(
-  id: string, clips: readonly Clip[], sources: Map<string, Source>, song: Music | null, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters'>,
+  id: string, clips: readonly Clip[], sources: Map<string, Source>, song: Music | null, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters' | 'titles'>,
 ) {
   const db = await open();
   // A visszavonással még visszahozható forrásokat is megtartjuk, ezért nem csak a használtakat mentjük.

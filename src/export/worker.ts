@@ -160,6 +160,7 @@ async function start(job: ExportJob) {
       picture: job.picture,
       zoom: job.zoom,
       music: job.music,
+      titles: job.titles,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
       onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),
     });

@@ -1,0 +1,111 @@
+import { titleMotion } from '../model/titles';
+import { dropPixels, type TitleRaster } from './titles';
+import { toI420 } from './yuv';
+
+export const canBurn = (format: string | null) => format === 'I420' || format === 'NV12';
+
+interface Layer {
+  from: number;
+  to: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  yuv: Uint8Array;
+  alpha: Uint8Array;
+  /** Az átlátszóság a színek kétképpontos rácsán. */
+  softAlpha: Uint8Array;
+}
+
+/** A felvétel elforgatva is tárolhatja a képet: a szöveget is úgy kell elforgatni, `turn` = a lejátszáskori forgatás. */
+export function turnRaster(raster: TitleRaster, turn: number, width: number, height: number): TitleRaster {
+  if (turn === 0) return raster;
+  const { width: w, height: h, x, y, data } = raster;
+  const from = new Uint32Array(data.buffer, data.byteOffset, w * h);
+  const sideways = turn % 180 !== 0;
+  const [tw, th] = sideways ? [h, w] : [w, h];
+  const out = new Uint32Array(w * h);
+  for (let v = 0; v < h; v++) {
+    for (let u = 0; u < w; u++) {
+      const at = turn === 90 ? (w - 1 - u) * tw + v : turn === 180 ? (h - 1 - v) * tw + (w - 1 - u) : u * tw + (h - 1 - v);
+      out[at] = from[v * w + u];
+    }
+  }
+  const [tx, ty] = turn === 90 ? [y, height - x - w] : turn === 180 ? [width - x - w, height - y - h] : [width - y - h, x];
+  return { ...raster, x: tx, y: ty, width: tw, height: th, data: new Uint8ClampedArray(out.buffer) };
+}
+
+/**
+ * Címek közvetlenül a videó saját színformátumában. A szövegen kívül egyetlen képpont sem változik,
+ * így az újrakódolt rész színe nem ugrik meg az eredetihez képest.
+ */
+export class TitleBurner {
+  private readonly layers: Layer[];
+
+  /** A méret a tárolt képé, forgatás előtt. */
+  constructor(rasters: readonly TitleRaster[], private readonly colors: VideoColorSpaceInit, private readonly width: number, private readonly height: number, private readonly turn: number) {
+    this.layers = rasters.map((raster) => {
+      const { from, to, x, y, width: w, height: h, data } = turnRaster(raster, turn, width, height);
+      const alpha = Uint8Array.from({ length: w * h }, (_, i) => data[i * 4 + 3]);
+      const softAlpha = new Uint8Array((w * h) / 4);
+      for (let v = 0; v < h; v += 2) {
+        for (let u = 0; u < w; u += 2) {
+          const at = v * w + u;
+          softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
+        }
+      }
+      return { from, to, x, y, width: w, height: h, yuv: toI420(data, w, h, colors), alpha, softAlpha };
+    });
+  }
+
+  /** Rárajzolja az épp látszó címeket. Az eredeti kockát lezárja, ha újat ad helyette. */
+  async apply(frame: VideoFrame, time: number): Promise<VideoFrame> {
+    const shown = this.layers.flatMap((layer) => {
+      const motion = titleMotion(layer, time);
+      return motion ? [{ layer, motion }] : [];
+    });
+    if (shown.length === 0) return frame;
+    try {
+      const data = new Uint8Array(frame.allocationSize());
+      const layout = await frame.copyTo(data);
+      const drop = (amount: number) => dropPixels(amount, this.width, this.height);
+      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha, drop(motion.drop));
+      const { width, height } = frame.visibleRect!;
+      return new VideoFrame(data, {
+        format: frame.format!, codedWidth: width, codedHeight: height, layout, colorSpace: this.colors,
+        timestamp: frame.timestamp, duration: frame.duration ?? undefined,
+      });
+    } finally {
+      frame.close();
+    }
+  }
+
+  blend(data: Uint8Array, layout: PlaneLayout[], format: string, layer: Layer, opacity: number, drop: number) {
+    const [dx, dy] = this.turn === 90 ? [drop, 0] : this.turn === 180 ? [0, -drop] : this.turn === 270 ? [-drop, 0] : [0, drop];
+    const { x, y, width: w, height: h, yuv, alpha, softAlpha } = layer;
+    const strength = Math.round(opacity * 256);
+    /** Egy színsík: `scale` = 1 a fényerőnél, 2 a kétképpontos színeknél. */
+    const plane = ({ offset, stride }: PlaneLayout, shift: number, pixel: number, scale: number, ink: Uint8Array, mask: Uint8Array) => {
+      const [left, top, across, tall] = [(x + dx) / scale, (y + dy) / scale, w / scale, h / scale];
+      const [right, bottom] = [this.width / scale, this.height / scale];
+      for (let v = Math.max(0, -top); v < Math.min(tall, bottom - top); v++) {
+        for (let u = Math.max(0, -left); u < Math.min(across, right - left); u++) {
+          const a = mask[v * across + u] * strength;
+          if (a === 0) continue;
+          const at = offset + (top + v) * stride + (left + u) * pixel + shift;
+          data[at] += Math.round(((ink[v * across + u] - data[at]) * a) / 65280);
+        }
+      }
+    };
+    const size = w * h;
+    const [inkU, inkV] = [yuv.subarray(size, size * 1.25), yuv.subarray(size * 1.25)];
+    plane(layout[0], 0, 1, 1, yuv, alpha);
+    if (format === 'NV12') {
+      plane(layout[1], 0, 2, 2, inkU, softAlpha);
+      plane(layout[1], 1, 2, 2, inkV, softAlpha);
+    } else {
+      plane(layout[1], 0, 1, 2, inkU, softAlpha);
+      plane(layout[2], 0, 1, 2, inkV, softAlpha);
+    }
+  }
+}
