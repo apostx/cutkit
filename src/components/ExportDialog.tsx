@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isEnhancing, type Enhance } from '../audio/enhance';
 import { ExportCanceled, clearStoredExports, startExport, type Destination, type RunningExport } from '../export/client';
 import { planFast, type FastResult } from '../export/fastPlan';
 import { openMedia } from '../media/open';
 import { formatBytes, formatRemaining, resolutionLabel } from '../model/format';
 import { toSegments, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
+import { SoundOptions } from './SoundOptions';
 import { Icon } from './icons';
 
 interface Props {
   clips: readonly Clip[];
   sources: Map<string, Source>;
+  /** A lejátszófej helye: a hang innen hallgatható meg. */
+  time: number;
   onClose: () => void;
   onSaved: () => void;
 }
 
 type Stage =
   | { name: 'setup'; error?: string }
-  | { name: 'running'; done: number; total: number; startedAt: number }
+  | { name: 'running'; step: 'sound' | 'video'; done: number; total: number; startedAt: number }
   | { name: 'saved'; file: File | null; fileName: string };
 
 interface SaveFilePicker {
@@ -24,7 +28,19 @@ interface SaveFilePicker {
 }
 
 const isPhone = () => matchMedia('(pointer: coarse)').matches;
-const canEncode = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
+const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
+/** Hangot kódolni WASM-mal is tudunk, kicsomagolni viszont a böngészőnek kell (iPhone-on iOS 26-tól). */
+const canSound = typeof AudioDecoder !== 'undefined';
+
+const SOUND_KEY = 'cutkit-hang';
+function savedEnhance(): Enhance {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOUND_KEY) ?? '{}') as Partial<Enhance>;
+    return { level: saved.level === true, denoise: saved.denoise === true };
+  } catch {
+    return { level: false, denoise: false };
+  }
+}
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 /** Kimeneti méretek: az eredeti, és az annál kisebb szokásosak. A rövidebb oldal számít, így álló videónál is jó. */
@@ -47,13 +63,14 @@ function bitrateFor(width: number, height: number, frameRate: number, sources: S
   return Math.round(Math.min(Math.max(wanted, 1.5e6), Math.max(original * 2, 2e6)));
 }
 
-export function ExportDialog({ clips, sources, onClose, onSaved }: Props) {
+export function ExportDialog({ clips, sources, time, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef<RunningExport | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'setup' });
   const [fast, setFast] = useState<FastResult | null>(null);
   const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
   const [sizeIndex, setSizeIndex] = useState(0);
+  const [wanted, setWanted] = useState(savedEnhance);
 
   const segments = useMemo(() => toSegments(clips), [clips]);
   const used = useMemo(() => [...new Set(clips.map((c) => c.sourceId))].map((id) => sources.get(id)!), [clips, sources]);
@@ -76,8 +93,19 @@ export function ExportDialog({ clips, sources, onClose, onSaved }: Props) {
     return () => { stale = true; };
   }, [segments, used]);
 
-  const needsEncoder = !fast?.ok || fast.plan.audio === 'encode';
-  const fastOk = fast?.ok === true && (!needsEncoder || canEncode);
+  const audible = clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio);
+  const enhance = audible && canSound && isEnhancing(wanted) ? wanted : null;
+  const changeEnhance = (next: Enhance) => {
+    setWanted(next);
+    try {
+      localStorage.setItem(SOUND_KEY, JSON.stringify(next)); // legközelebb is ez legyen
+    } catch {
+      // Privát ablakban nem baj, ha nem jegyzi meg.
+    }
+  };
+
+  const canEncode = canVideo && (canSound || !audible);
+  const fastOk = fast?.ok === true && (fast.plan.audio !== 'encode' || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
@@ -129,12 +157,20 @@ export function ExportDialog({ clips, sources, onClose, onSaved }: Props) {
     }
 
     const startedAt = performance.now();
-    setStage({ name: 'running', done: 0, total: duration, startedAt });
+    let videoStartedAt: number | null = null;
+    setStage({ name: 'running', step: enhance ? 'sound' : 'video', done: 0, total: duration, startedAt });
     // Ne aludjon el a képernyő mentés közben: telefonon az leállítaná.
     const lock = await navigator.wakeLock?.request('screen').catch(() => null);
     try {
-      const job = startExport(segments, sources, destination, mode === 'precise' ? { ...size, bitrate } : null,
-        (done, total) => setStage({ name: 'running', done, total, startedAt }));
+      const job = startExport({
+        segments, sources, destination, enhance,
+        precise: mode === 'precise' ? { ...size, bitrate } : null,
+        onAnalysis: (ratio) => setStage({ name: 'running', step: 'sound', done: ratio, total: 1, startedAt }),
+        onProgress: (done, total) => {
+          videoStartedAt ??= performance.now();
+          setStage({ name: 'running', step: 'video', done, total, startedAt: videoStartedAt });
+        },
+      });
       running.current = job;
       const file = await job.result;
       setStage({ name: 'saved', file, fileName: destination.kind === 'file' ? destination.handle.name : name });
@@ -168,7 +204,7 @@ export function ExportDialog({ clips, sources, onClose, onSaved }: Props) {
               <input type="radio" name="mode" checked={mode === 'fast'} disabled={!fastOk} onChange={() => setChoice('fast')} />
               <span>
                 <strong>Gyors</strong>
-                <span>{fastText(fast, fastOk)}</span>
+                <span>{fastText(fast, fastOk, enhance !== null)}</span>
               </span>
             </label>
             <label className={`option${mode === 'precise' ? ' on' : ''}${canEncode ? '' : ' off'}`}>
@@ -177,7 +213,9 @@ export function ExportDialog({ clips, sources, onClose, onSaved }: Props) {
                 <strong>Pontos</strong>
                 <span>{canEncode
                   ? 'Képkockára pontos vágás, választható felbontás. Újra kell kódolni a videót, ez tovább tart.'
-                  : 'Ez a böngésző nem tud videót kódolni. Frissítsd, vagy próbáld Chrome-mal.'}</span>
+                  : canVideo
+                    ? 'Ez a böngésző még nem tudja feldolgozni a videó hangját. Frissítsd (iPhone-on iOS 26 kell), vagy némítsd el a videót.'
+                    : 'Ez a böngésző nem tud videót kódolni. Frissítsd, vagy próbáld Chrome-mal.'}</span>
               </span>
             </label>
           </div>
@@ -188,6 +226,9 @@ export function ExportDialog({ clips, sources, onClose, onSaved }: Props) {
                 <button type="button" key={s.label} aria-pressed={i === sizeIndex} onClick={() => setSizeIndex(i)}>{s.label}</button>
               ))}
             </fieldset>
+          )}
+          {audible && canSound && (
+            <SoundOptions segments={segments} sources={sources} time={time} value={wanted} onChange={changeEnhance} />
           )}
           {stage.error && <p className="error" role="alert">{stage.error}</p>}
           <p className="note">Várható méret: kb. {formatBytes(estimate)}. Hagyd nyitva az oldalt, amíg elkészül.</p>
@@ -210,17 +251,17 @@ async function isSameFile(handle: FileSystemFileHandle, file: File) {
   return existing.size > 0 && existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified;
 }
 
-function fastText(fast: FastResult | null, ok: boolean) {
+function fastText(fast: FastResult | null, ok: boolean, enhanced: boolean) {
   if (!fast) return 'Ellenőrzöm a vágási pontokat…';
   if (!fast.ok) return `Most nem választható. ${fast.reason}`;
   if (!ok) return 'Most nem választható: a némításhoz a hangot újra kellene kódolni, és ezt ez a böngésző nem tudja.';
-  const base = 'Eredeti minőség és felbontás, gyorsan kész.';
+  const base = enhanced ? 'A kép az eredeti marad, csak a hang készül újra.' : 'Eredeti minőség és felbontás, gyorsan kész.';
   const { maxDrift } = fast.plan;
   if (maxDrift < 0.05) return `${base} A vágások a helyükön maradnak.`;
   return `${base} A vágások legfeljebb ${maxDrift.toLocaleString('hu', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} másodperccel csúszhatnak el.`;
 }
 
-function Progress({ done, total, startedAt, onCancel }: { done: number; total: number; startedAt: number; onCancel: () => void }) {
+function Progress({ step, done, total, startedAt, onCancel }: Extract<Stage, { name: 'running' }> & { onCancel: () => void }) {
   const ratio = Math.min(1, done / total);
   const elapsed = (performance.now() - startedAt) / 1000;
   const remaining = ratio > 0.02 && elapsed > 2 ? (elapsed / ratio) * (1 - ratio) : null;
@@ -228,7 +269,11 @@ function Progress({ done, total, startedAt, onCancel }: { done: number; total: n
     <>
       <div className="percent" aria-live="off">{Math.floor(ratio * 100)}%</div>
       <progress max={1} value={ratio} aria-label="Mentés állapota" />
-      <p className="note">{remaining === null ? 'Hátralévő idő becslése…' : `Még ${formatRemaining(remaining)}.`} Ne válts másik alkalmazásra, amíg el nem készül.</p>
+      <p className="note">
+        {step === 'sound' ? 'Most a hangot elemzem, utána jön a videó.'
+          : remaining === null ? 'Hátralévő idő becslése…' : `Még ${formatRemaining(remaining)}.`}
+        {' '}Ne válts másik alkalmazásra, amíg el nem készül.
+      </p>
       <button type="button" className="btn big" onClick={onCancel}>Megszakítás</button>
     </>
   );

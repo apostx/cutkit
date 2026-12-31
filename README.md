@@ -5,6 +5,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - Több videó behozása, kettévágás, a széle levágása, törlés, sorrend, némítás, visszavonás
 - **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. A vágás a legközelebbi megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés.
 - **Pontos mentés:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
+- **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - Telefonon külön elrendezés, telepíthető az asztalra, net nélkül is elindul
 
 ## Fejlesztés
@@ -33,6 +34,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/model` | Idősáv-műveletek és visszavonás, tiszta függvények |
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
+| `src/audio` | Hangjavítás: zajtanulás és -szűrés, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
 | `src/export` | Mentés Web Workerben: `fastPlan` + másolás, vagy újrakódolás; a kimenet közvetlenül lemezre megy |
 
 A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást a böngésző WebCodecs API-ja végzi.

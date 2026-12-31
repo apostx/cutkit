@@ -120,6 +120,76 @@ test('pontos mentés: a méret a becslés közelében van', async ({ page }, inf
   expect(size).toBeLessThan(estimate * 1.5);
 });
 
+/** A fájl hangja monóban, a lejátszók időzítésével, független dekódolóból. */
+function sound(path: string): Float32Array {
+  const args = ['-v', 'error', '-i', path, '-af', 'aresample=48000:async=1:first_pts=0', '-ac', '1', '-f', 'f32le', '-'];
+  return new Float32Array(new Uint8Array(execFileSync('ffmpeg', args, { maxBuffer: 1e8 })).buffer);
+}
+
+function lufs(path: string): number {
+  const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', path, '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' });
+  return Number(/Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS/.exec(stderr)![1]);
+}
+
+/** Hány mintával van elcsúszva b az a-hoz képest? */
+function offset(a: Float32Array, b: Float32Array): number {
+  let best = 0;
+  let top = -Infinity;
+  for (let lag = -3000; lag <= 3000; lag += 4) {
+    let sum = 0;
+    for (let i = 48000 * 2; i < 48000 * 6; i += 7) sum += a[i] * b[i + lag];
+    if (sum > top) [top, best] = [sum, lag];
+  }
+  return best;
+}
+
+for (const mode of ['Gyors', 'Pontos'] as const) {
+  test(`hangjavítás, ${mode.toLowerCase()} mentés: jó hangerő, kevesebb zaj, nincs csúszás`, async ({ page }, info) => {
+    test.skip(!hasFfmpeg);
+    const talk = join(import.meta.dirname, '../fixtures/beszed-zajos.mp4');
+    await open(page, [talk]);
+    await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+    await page.getByRole('checkbox', { name: /Egyenletes hangerő/ }).check();
+    await page.getByRole('checkbox', { name: /Háttérzaj/ }).check();
+    await page.keyboard.press('Escape');
+    const path = await save(page, info, mode, 'beszed-zajos-vagott.mp4');
+
+    expect(lufs(talk)).toBeLessThan(-26);
+    expect(Math.abs(lufs(path) + 14)).toBeLessThan(1);
+    const before = sound(talk);
+    const after = sound(path);
+    expect(Math.abs(offset(before, after))).toBeLessThanOrEqual(240); // 5 ms
+    expect(Math.abs(after.length - before.length)).toBeLessThan(4800);
+
+    if (mode === 'Gyors') {
+      // A képhez egy bájtnyit sem nyúltunk.
+      const packets = async (file: string) => {
+        const media = await openMedia(new Blob([readFileSync(file)]));
+        const list: string[] = [];
+        for await (const p of new EncodedPacketSink(media.video).packets()) list.push(Buffer.from(p.data).toString('base64'));
+        return list;
+      };
+      expect(await packets(path)).toEqual(await packets(talk));
+    }
+  });
+}
+
+test('a javított hang mentés előtt meghallgatható, és a beállítást megjegyzi', async ({ page }) => {
+  await open(page, [join(import.meta.dirname, '../fixtures/beszed-zajos.mp4')]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Meghallgatom' })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /Egyenletes hangerő/ }).check();
+  await page.getByRole('button', { name: 'Meghallgatom' }).click();
+  await expect(page.getByRole('button', { name: 'Javított' })).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Eredeti' }).click();
+  await expect(page.getByRole('button', { name: 'Eredeti' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Meghallgatás leállítása' }).click();
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: /Egyenletes hangerő/ })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /Háttérzaj/ })).not.toBeChecked();
+});
+
 test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {
   await open(page, [video, video]);
   await page.getByRole('button', { name: 'Lejátszás' }).click();

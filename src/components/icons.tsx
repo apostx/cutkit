@@ -13,6 +13,7 @@ const paths = {
   save: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   share: <path d="M12 15V4m-4.5 4L12 3.5 16.5 8M6 12H5v8.5h14V12h-1" />,
   play: <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />,
+  stop: <path d="M7 7h10v10H7z" fill="currentColor" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth={3.5} />,
   stepBack: <path d="m15 6-6 6 6 6" />,
   stepForward: <path d="m9 6 6 6-6 6" />,

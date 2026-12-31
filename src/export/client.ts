@@ -1,3 +1,5 @@
+import type { Enhance } from '../audio/enhance';
+import type { Pcm, PlacedSegment } from '../audio/pcm';
 import type { Segment, Source } from '../model/types';
 import type { PreciseSettings } from './run';
 
@@ -8,13 +10,31 @@ export type Destination =
   | { kind: 'storage'; name: string };
 
 export interface ExportJob {
+  type: 'export';
   segments: Segment[];
   files: { id: string; file: File }[];
   destination: Destination;
   precise: PreciseSettings | null;
+  enhance: Enhance | null;
+}
+
+export interface PreviewJob {
+  type: 'preview';
+  /** Az első `seconds` másodpercet kell meghallgathatóvá tenni; a többi csak a méréshez kell. */
+  sound: PlacedSegment[];
+  seconds: number;
+  files: { id: string; file: File }[];
+  enhance: Enhance;
+}
+
+export interface SoundPreview {
+  before: Pcm;
+  after: Pcm;
 }
 
 export type WorkerMessage =
+  | { type: 'analysis'; ratio: number }
+  | { type: 'preview'; preview: SoundPreview }
   | { type: 'progress'; done: number; total: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
@@ -27,14 +47,22 @@ export interface RunningExport {
 
 export class ExportCanceled extends Error {}
 
-export function startExport(
-  segments: Segment[],
-  sources: Map<string, Source>,
-  destination: Destination,
-  precise: PreciseSettings | null,
-  onProgress: (done: number, total: number) => void,
-): RunningExport {
-  const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const startWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const filesOf = (used: { sourceId: string }[], sources: Map<string, Source>) =>
+  [...new Set(used.map((s) => s.sourceId))].map((id) => ({ id, file: sources.get(id)!.file }));
+
+export interface ExportSettings {
+  segments: Segment[];
+  sources: Map<string, Source>;
+  destination: Destination;
+  precise: PreciseSettings | null;
+  enhance: Enhance | null;
+  onProgress: (done: number, total: number) => void;
+  onAnalysis: (ratio: number) => void;
+}
+
+export function startExport({ segments, sources, destination, precise, enhance, onProgress, onAnalysis }: ExportSettings): RunningExport {
+  const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
     let canceled = false;
@@ -44,6 +72,7 @@ export function startExport(
     };
     worker.onmessage = async ({ data }: MessageEvent<WorkerMessage>) => {
       if (data.type === 'progress') return onProgress(data.done, data.total);
+      if (data.type === 'analysis') return onAnalysis(data.ratio);
       worker.terminate();
       if (data.type === 'error') return reject(canceled ? new ExportCanceled() : new Error(data.message));
       if (destination.kind === 'file') return resolve(null);
@@ -56,10 +85,25 @@ export function startExport(
       reject(new Error(event.message || 'A mentés váratlanul leállt.'));
     };
   });
-  const ids = new Set(segments.map((s) => s.sourceId));
-  const files = [...ids].map((id) => ({ id, file: sources.get(id)!.file }));
-  worker.postMessage({ segments, files, destination, precise } satisfies ExportJob);
+  const files = filesOf(segments, sources);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, enhance } satisfies ExportJob);
   return { result, cancel };
+}
+
+/** Rövid részlet az eredeti és a javított hangból, ugyanazzal a feldolgozással, mint a mentés. */
+export function previewSound(
+  sound: PlacedSegment[], seconds: number, sources: Map<string, Source>, enhance: Enhance, signal: AbortSignal,
+): Promise<SoundPreview> {
+  const worker = startWorker();
+  return new Promise<SoundPreview>((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason));
+    worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
+      if (data.type === 'preview') resolve(data.preview);
+      else if (data.type === 'error') reject(new Error(data.message));
+    };
+    worker.onerror = (event) => reject(new Error(event.message || 'A hang feldolgozása leállt.'));
+    worker.postMessage({ type: 'preview', sound, seconds, files: filesOf(sound, sources), enhance } satisfies PreviewJob);
+  }).finally(() => worker.terminate());
 }
 
 /** A korábbi, már nem kellő exportok törlése a böngésző tárhelyéről. */

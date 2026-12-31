@@ -1,8 +1,8 @@
 import { EncodedPacketSink, type EncodedPacket } from 'mediabunny';
+import type { PlacedSegment } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
 import { continues } from '../model/timeline';
 import type { Segment } from '../model/types';
-import type { PlacedSegment } from './audio';
 
 const META = { metadataOnly: true } as const;
 const EPS = 1e-4;

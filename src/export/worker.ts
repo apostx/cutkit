@@ -1,13 +1,17 @@
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
+import { prepareEnhancer, through } from '../audio/enhance';
+import { RATE } from '../audio/loudness';
+import { renderPcm, silence, sliceSound, type Pcm } from '../audio/pcm';
 import { openMedia } from '../media/open';
-import type { Destination, ExportJob, WorkerMessage } from './client';
+import type { Destination, ExportJob, PreviewJob, WorkerMessage } from './client';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
+  else if (data.type === 'preview') void preview(data);
   else void start(data);
 };
 
@@ -50,24 +54,53 @@ async function openDestination(destination: Destination): Promise<OpenDestinatio
   };
 }
 
+const openAll = async (files: ExportJob['files']) =>
+  new Map(await Promise.all(files.map(async ({ id, file }) => [id, await openMedia(file)] as const)));
+
+async function preview({ sound, seconds, files, enhance }: PreviewJob) {
+  try {
+    const media = await openAll(files);
+    const enhancer = await prepareEnhancer(sound, media, enhance);
+    const part = sliceSound(sound, 0, seconds);
+    const collect = async (blocks: AsyncIterable<Pcm>) => {
+      const out = silence(Math.round(seconds * RATE));
+      let at = 0;
+      for await (const block of blocks) {
+        const count = Math.min(block[0].length, out[0].length - at);
+        for (let ch = 0; ch < 2; ch++) out[ch].set(block[ch].subarray(0, count), at);
+        at += count;
+      }
+      return out;
+    };
+    const before = await collect(renderPcm(part, media, RATE));
+    const after = await collect(through(renderPcm(part, media, RATE), enhancer.stages()));
+    send({ type: 'preview', preview: { before, after } });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
 async function start(job: ExportJob) {
   let destination: OpenDestination | null = null;
   try {
-    const media = new Map(await Promise.all(job.files.map(async ({ id, file }) => [id, await openMedia(file)] as const)));
+    const media = await openAll(job.files);
     destination = await openDestination(job.destination);
     let last = 0;
+    const rarely = (message: WorkerMessage) => {
+      const now = performance.now();
+      if (now - last < 100) return;
+      last = now;
+      send(message);
+    };
     await runExport({
       segments: job.segments,
       media,
       target: new StreamTarget(destination.writable, { chunked: true }),
       precise: job.precise,
       signal: abort.signal,
-      onProgress: (done, total) => {
-        const now = performance.now();
-        if (now - last < 100) return;
-        last = now;
-        send({ type: 'progress', done, total });
-      },
+      enhance: job.enhance,
+      onProgress: (done, total) => rarely({ type: 'progress', done, total }),
+      onAnalysis: (ratio) => rarely({ type: 'analysis', ratio }),
     });
     await destination.commit();
     send({ type: 'done' });

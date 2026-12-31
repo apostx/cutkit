@@ -2,9 +2,11 @@ import {
   EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, Output, Quality, VideoSampleSink, VideoSampleSource,
   getFirstEncodableVideoCodec, type Target,
 } from 'mediabunny';
+import { isEnhancing, type Enhance } from '../audio/enhance';
+import { placeSound, soundDuration } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
-import { copyAudio, encodeAudio, type AudioOutput, type PlacedSegment } from './audio';
+import { copyAudio, encodeAudio, type AudioOutput } from './audio';
 import { planFast } from './fastPlan';
 
 export interface PreciseSettings {
@@ -19,7 +21,10 @@ export interface RunOptions {
   target: Target;
   /** null = gyors mód (csomagmásolás), különben újrakódolás. */
   precise: PreciseSettings | null;
+  enhance?: Enhance | null;
   onProgress?: (done: number, total: number) => void;
+  /** A hang elemzése a mentés előtt, 0 és 1 között. */
+  onAnalysis?: (ratio: number) => void;
   signal?: AbortSignal;
 }
 
@@ -56,7 +61,8 @@ function audioFollower(audio: AudioOutput | null) {
   };
 }
 
-async function exportFast(output: Output, { segments, media, onProgress, signal }: RunOptions) {
+async function exportFast(output: Output, options: RunOptions) {
+  const { segments, media, onProgress, signal } = options;
   const result = await planFast(segments, media);
   if (!result.ok) throw new Error(result.reason);
   const { plan } = result;
@@ -65,7 +71,8 @@ async function exportFast(output: Output, { segments, media, onProgress, signal 
   const video = new EncodedVideoPacketSource((await first.getCodec())!);
   output.addVideoTrack(video, { rotation: await first.getRotation() });
   const audio = plan.audio === 'none' ? null
-    : plan.audio === 'copy' ? await copyAudio(plan.sound, media) : await encodeAudio(plan.sound, media);
+    : plan.audio === 'copy' && !isEnhancing(options.enhance) ? await copyAudio(plan.sound, media)
+      : await encodeAudio(plan.sound, media, options.enhance, { onProgress: options.onAnalysis, signal });
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 
@@ -90,13 +97,10 @@ async function exportFast(output: Output, { segments, media, onProgress, signal 
   await follow(Infinity);
 }
 
-async function exportPrecise(output: Output, { segments, media, onProgress, signal }: RunOptions, settings: PreciseSettings) {
-  let duration = 0;
-  const placed = segments.map((s): PlacedSegment => {
-    const outStart = duration;
-    duration += s.out - s.in;
-    return { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted };
-  });
+async function exportPrecise(output: Output, options: RunOptions, settings: PreciseSettings) {
+  const { segments, media, onProgress, signal } = options;
+  const placed = placeSound(segments);
+  const duration = soundDuration(placed);
   const { width, height, bitrate } = settings;
 
   // Ha minden forrás pont akkora, mint a kimenet, a kockák érintetlenül mehetnek a kódolóba.
@@ -124,7 +128,8 @@ async function exportPrecise(output: Output, { segments, media, onProgress, sign
   output.addVideoTrack(video);
 
   const audible = placed.some((s) => !s.muted && media.get(s.sourceId)!.audio);
-  const audio = audible ? await encodeAudio(placed, media) : null;
+  const audio = audible
+    ? await encodeAudio(placed, media, options.enhance, { onProgress: options.onAnalysis, signal }) : null;
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 

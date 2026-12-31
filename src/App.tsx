@@ -321,7 +321,7 @@ export function App() {
 
       {notice}
       {exporting && (
-        <ExportDialog clips={clips} sources={sources} onClose={() => setExporting(false)} onSaved={() => { unsaved.current = false; }} />
+        <ExportDialog clips={clips} sources={sources} time={time} onClose={() => setExporting(false)} onSaved={() => { unsaved.current = false; }} />
       )}
     </div>
   );
