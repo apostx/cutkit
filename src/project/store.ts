@@ -22,6 +22,7 @@ export interface SavedProject {
   zoom?: Zoom;
   chapters?: Chapters;
   titles?: Title[];
+  captions?: Title[];
   /** A zenefájl külön, a videók mellett van eltéve. */
   music?: Omit<Music, 'file'> | null;
 }
@@ -94,7 +95,7 @@ const finished = (transaction: IDBTransaction) => new Promise<void>((resolve, re
 });
 
 export async function saveProject(
-  id: string, clips: readonly Clip[], sources: Map<string, Source>, song: Music | null, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters' | 'titles'>,
+  id: string, clips: readonly Clip[], sources: Map<string, Source>, song: Music | null, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters' | 'titles' | 'captions'>,
 ) {
   const db = await open();
   // A visszavonással még visszahozható forrásokat is megtartjuk, ezért nem csak a használtakat mentjük.

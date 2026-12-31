@@ -215,6 +215,19 @@ button:disabled { cursor: default; }
 .bookend-tools .choice { background: var(--surface); padding: 0 12px; }
 .bookend-tools .choice.strong { background: var(--primary); color: #fff; }
 .choice:disabled { opacity: 0.5; }
+.mini-stage .crop canvas { position: absolute; }
+.captions { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; border-radius: 16px; background: var(--sunken); }
+.captions h3 { margin: 0; font-size: 1.0625rem; font-weight: 700; }
+.captions .choice { background: var(--surface); }
+.captions .small { font-size: 0.8125rem; }
+.captions .link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+.caption-lines { list-style: none; margin: 0; padding: 4px; max-height: 38dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.caption-lines li { display: flex; align-items: center; gap: 8px; border-radius: var(--radius); background: var(--surface); }
+.caption-lines li.unsure { box-shadow: inset 5px 0 0 #e0a100; }
+.caption-lines li.now { outline: 2px solid var(--primary); }
+.caption-lines button { flex: none; width: 74px; min-height: 44px; padding: 0 4px 0 12px; border: 0; background: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.caption-lines input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; color: var(--ink); font: 400 1rem/1.4 var(--text); }
+.caption-tools { display: flex; gap: 8px; }
 .title-preview { align-self: center; border-radius: 14px; background: var(--stage); }
 .title-form { display: flex; flex-direction: column; gap: 16px; }
 .title-row { display: flex; flex-wrap: wrap; gap: 16px 20px; }

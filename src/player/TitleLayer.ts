@@ -4,7 +4,7 @@ import { drawTitles, loadTitleFonts, paintTitle, type TitleImage } from '../pict
 /** A címek a lejátszó képe fölött, ugyanazzal a rajzolással, mint a kész videóban. */
 export class TitleLayer {
   private placed: readonly PlacedTitle[] = [];
-  private images: { from: number; to: number; image: TitleImage }[] = [];
+  private images: { from: number; to: number; still: boolean; image: TitleImage }[] = [];
   private ratio = 16 / 9;
   private time = 0;
   private empty = true;
@@ -36,7 +36,7 @@ export class TitleLayer {
     const scale = Math.min(2, devicePixelRatio || 1);
     this.canvas.width = Math.max(2, Math.round((width * scale) / 2) * 2);
     this.canvas.height = Math.max(2, Math.round((height * scale) / 2) * 2);
-    this.images = this.placed.map(({ from, to, title }) => ({ from, to, image: paintTitle(title, this.canvas.width, this.canvas.height) }));
+    this.images = this.placed.map(({ from, to, title }) => ({ from, to, still: title.style === 'caption', image: paintTitle(title, this.canvas.width, this.canvas.height) }));
     this.empty = false;
     this.draw(this.time);
   }

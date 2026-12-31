@@ -197,7 +197,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const portrait = crop ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   if (portrait) portrait.imageSmoothingQuality = 'high';
   const renderer = correction || (view && !portrait) ? new PictureRenderer(width, height) : null;
-  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, image: toImage(raster) }));
+  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, image: toImage(raster) }));
   const paper = titles.length ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
   const picturize = (sample: VideoSample): OffscreenCanvas => {

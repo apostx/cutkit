@@ -74,7 +74,7 @@ describe('csak a cím alatti rész kódolódik újra', () => {
 describe('szöveg a videó színformátumában', () => {
   const [W, H] = [64, 48];
   /** 8×4-es piros téglalap, a bal felső képpontja fehér, a jobb fele félig átlátszó. */
-  const raster: TitleRaster = { from: 0, to: 10, x: 10, y: 20, width: 8, height: 4, data: new Uint8ClampedArray(8 * 4 * 4) };
+  const raster: TitleRaster = { from: 0, to: 10, still: false, x: 10, y: 20, width: 8, height: 4, data: new Uint8ClampedArray(8 * 4 * 4) };
   for (let i = 0; i < 32; i++) raster.data.set([255, 0, 0, i % 8 < 4 ? 255 : 128], i * 4);
   raster.data.set([255, 255, 255, 255], 0);
   const colors = { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false } as const;

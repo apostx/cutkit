@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { formatTime } from '../model/format';
 import { mainSourceId, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
@@ -6,7 +6,12 @@ import { NO_ZOOM } from '../model/zoom';
 import { PreviewPlayer } from '../player/PreviewPlayer';
 import { Icon } from './icons';
 
+export interface MiniPlayerHandle {
+  seek(time: number): void;
+}
+
 interface Props {
+  ref?: Ref<MiniPlayerHandle>;
   clips: readonly Clip[];
   sources: Map<string, Source>;
   time: number;
@@ -18,7 +23,7 @@ interface Props {
 }
 
 /** Kis lejátszó a mentőlapon: ezzel lehet képkockát vagy szakaszt választani. */
-export function MiniPlayer({ clips, sources, time, onTime, onPlaying, onPoint, children }: Props) {
+export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, children }: Props) {
   const player = useRef<PreviewPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const callbacks = useRef({ onTime, onPlaying });
@@ -42,6 +47,12 @@ export function MiniPlayer({ clips, sources, time, onTime, onPlaying, onPoint, c
       player.current = null;
     };
   }, []);
+  useImperativeHandle(ref, () => ({
+    seek: (t) => {
+      player.current?.pause();
+      player.current?.seek(t);
+    },
+  }), []);
   useEffect(() => player.current?.setTimeline(clips, sources, start.current, NO_ZOOM), [clips, sources]);
 
   return (

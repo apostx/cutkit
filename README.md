@@ -16,6 +16,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Állandó intró és outró:** egyszer kell beállítani, utána új videónál magától bekerül (kikapcsolható). Ha más a formátuma, mint a felvételé, H.264, HEVC és VP9 esetén gyors mentésnél csak az intró kódolódik újra, a felvétel érintetlen marad. Legfeljebb 200 MB; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **YouTube-hoz** (a Mentés ablak fülein):
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc
+  - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet; egyszer 660 MB-ot tölt le, és kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
   - *Bélyegkép:* teljes felbontású JPEG egy képkockából, felirattal és élénkítéssel, 2 MB alatt
   - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak
 - **Automatikus mentés:** az utolsó öt félkész vágás a kezdőlapról folytatható. Gépen, Chrome-ban a videó magától megnyílik; máshol a 200 MB-nál nagyobb fájlt újra ki kell választani
@@ -63,6 +64,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/model` | Idősáv-műveletek és visszavonás, tiszta függvények |
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
+| `src/speech` | Beszédfelismerés a Shorts feliratához: letöltés, dekódolás, tördelés |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
 | `src/picture` | Képjavítás: elemzés mintakockákon, javítás WebGL-lel |
 | `src/bitstream` | H.264 és HEVC fejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
@@ -81,3 +83,7 @@ A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást
 | Firefox (gép) | igen | igen, ha a videó formátumát ismeri |
 
 Kipróbálva: Chrome, gépen és Android-méretű nézetben. A Safari és a Firefox sora a böngészők dokumentált képességein alapul, valódi eszközön még nincs tesztelve. A HEVC okos mentést önálló dekódolók igazolják, böngészőben még nem futott: a tesztkörnyezet Chrome-ja nem kezel HEVC-t.
+
+## Felhasznált beszédfelismerő
+
+A Shorts felirata az [NVIDIA Parakeet TDT 0.6b v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) modellel készül ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [istupakov ONNX-változatában](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx), ONNX Runtime Web-bel (MIT). A modell nem része ennek a tárolónak: a böngésző a Hugging Face-ről tölti le, rögzített kiadásból, ujjlenyomat-ellenőrzéssel.

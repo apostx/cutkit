@@ -881,6 +881,60 @@ test('cím a képen: a lejátszóban és mindkét mentésben, a videó többi r�
   await expect(page.getByRole('button', { name: /Cím módosítása/ })).toHaveCount(0);
 });
 
+test('Shorts felirata: javítás után a képre kerül, és megmarad a projekttel', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  // A valódi felismerő 660 MB: itt a munkaszál helyett kész sorok jönnek, minden más valódi.
+  await page.addInitScript(() => {
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      postMessage(message: unknown, ...rest: []) {
+        if (typeof message !== 'object' || !message || !('sound' in message) || 'type' in message) return super.postMessage(message, ...rest);
+        const answer = (data: unknown) => this.onmessage?.(new MessageEvent('message', { data }));
+        setTimeout(() => answer({ type: 'step', step: 'download', ratio: 0.5 }), 50);
+        setTimeout(() => answer({ type: 'done', lines: [{ from: 0.5, to: 1.5, text: 'Szép napot', unsure: false }, { from: 1.5, to: 2.5, text: 'mindenkinet', unsure: true }] }), 1200);
+      }
+    };
+  });
+  await open(page, [join(import.meta.dirname, '../fixtures/sotet.mp4')]); // sötét kép: a fehér felirat egyértelműen kimérhető
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  if (info.project.name === 'telefon') {
+    await expect(page.getByRole('dialog')).toContainText('felirat csak gépen készíthető');
+    return;
+  }
+  await slide(page, 'Hely a videóban', 0.2);
+  await page.getByRole('button', { name: 'Innen induljon' }).click();
+  const box = page.getByRole('region', { name: 'Felirat' });
+  await expect(box).toContainText('A hangod nem hagyja el a gépedet');
+  await box.getByRole('button', { name: 'Felirat készítése' }).click();
+  await expect(box).toContainText('330 MB / 660 MB');
+  await expect(page.getByRole('button', { name: 'Shorts elkészítése' })).toBeDisabled();
+  await expect(box).toContainText('1 sort sárgával megjelöltem');
+  await box.getByRole('textbox', { name: 'Felirat 0:01,7, ellenőrizd' }).fill('mindenkinek');
+  await expect(box.locator('.unsure')).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Hely a videóban' })).toHaveValue(/^1\.7/);
+  await page.getByRole('button', { name: 'Shorts elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 25_000 });
+  const path = await collect(page, info, 'sotet-shorts.mp4');
+  /** Hány tiszta fehér képpont van a felirat sávjában. */
+  const white = (frame: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', `select=eq(n\\,${frame}),crop=720:140:0:700,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'])].filter((v) => v > 245).length;
+  const [before, first, second, after] = [8, 30, 60, 80].map(white);
+  expect(Math.max(before, after)).toBeLessThan(50);
+  expect(Math.min(first, second)).toBeGreaterThan(1500);
+  expect(Math.abs(first - second)).toBeGreaterThan(300); // más szöveg
+
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  await expect(box.getByRole('textbox')).toHaveCount(2);
+  await expect(box.getByRole('textbox').last()).toHaveValue('mindenkinek');
+  await box.getByRole('button', { name: 'Felirat törlése' }).click();
+  await expect(box.getByRole('button', { name: 'Felirat készítése' })).toBeVisible();
+});
+
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
   test.skip(info.project.name !== 'telefon');
   await open(page);

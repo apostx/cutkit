@@ -1,9 +1,10 @@
 import type { Range } from '../audio/silence';
+import type { Line } from '../speech/lines';
 import { anchor, clipLength, locate, newId, speedOf, totalDuration } from './timeline';
 import type { Clip, Segment } from './types';
 
-/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. */
-export type TitleStyle = 'name' | 'big';
+/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi, pár szavanként. */
+export type TitleStyle = 'name' | 'big' | 'caption';
 
 export interface TitleLook {
   style: TitleStyle;
@@ -20,6 +21,8 @@ export interface Title extends TitleLook {
   time: number;
   /** Ennyi ideig látszik a kész videóban. */
   length: number;
+  /** Feliratnál: a felismerő nem volt biztos benne, és még nem nézte át senki. */
+  unsure?: boolean;
 }
 
 export interface PlacedTitle {
@@ -29,7 +32,7 @@ export interface PlacedTitle {
 }
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
-export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff' };
+export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff' };
 export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */
@@ -59,6 +62,12 @@ export function placeTitles(titles: readonly Title[], clips: readonly Clip[]): P
   return placed.filter((item) => item.to - item.from >= SHORTEST);
 }
 
+/** Mint a placeTitles, de a szerkesztés közben kiürített sorok is benne maradnak. */
+export const placeDrafts = (titles: readonly Title[], clips: readonly Clip[]): PlacedTitle[] => {
+  const originals = new Map(titles.map((t) => [t.id, t]));
+  return placeTitles(titles.map((t) => ({ ...t, text: '…' })), clips).map((item) => ({ ...item, title: originals.get(item.title.id)! }));
+};
+
 /** A kész videó [from, to) részére eső címek, a rész elejétől számolva. */
 export const sliceTitles = (placed: readonly PlacedTitle[], from: number, to: number): PlacedTitle[] => placed
   .filter((item) => Math.min(item.to, to) - Math.max(item.from, from) >= SHORTEST)
@@ -70,11 +79,24 @@ const smooth = (x: number) => {
 };
 
 /** Megjelenés és eltűnés: átlátszóság 0–1, és hogy a kép rövidebb oldalához mérve mennyivel van lejjebb a helyénél. */
-export function titleMotion({ from, to }: Range, time: number): { alpha: number; drop: number } | null {
+export function titleMotion({ from, to, still }: Range & { still?: boolean }, time: number): { alpha: number; drop: number } | null {
   if (time < from || time >= to) return null;
+  if (still) return { alpha: 1, drop: 0 }; // a felirat együtt vált a beszéddel, nem úszik
   const shown = smooth((time - from) / FADE_IN);
   const alpha = Math.min(shown, smooth((to - time) / FADE_OUT));
   return alpha > 0.002 ? { alpha, drop: (1 - shown) * 0.03 } : null;
+}
+
+/** A felismert sorok a felvételhez kötve; `start` = hol kezdődik a részlet a kész videóban. */
+export function captionsFrom(lines: readonly Line[], clips: readonly Clip[], start: number): Title[] {
+  return lines.flatMap(({ from, to, text, unsure }): Title[] => {
+    const position = locate(clips, start + from);
+    if (!position) return [];
+    return [{
+      id: newId(), sourceId: clips[position.index].sourceId, time: position.sourceTime, length: to - from,
+      style: 'caption', text, sub: '', color: DEFAULT_COLOR.caption, ...(unsure && { unsure }),
+    }];
+  });
 }
 
 export type PaintedSegment = Segment & { painted?: boolean };

@@ -7,6 +7,7 @@ export const canBurn = (format: string | null) => format === 'I420' || format ==
 interface Layer {
   from: number;
   to: number;
+  still: boolean;
   x: number;
   y: number;
   width: number;
@@ -54,7 +55,7 @@ export class TitleBurner {
           softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
         }
       }
-      return { from, to, x, y, width: w, height: h, yuv: toI420(data, w, h, colors), alpha, softAlpha };
+      return { from, to, still: raster.still, x, y, width: w, height: h, yuv: toI420(data, w, h, colors), alpha, softAlpha };
     });
   }
 

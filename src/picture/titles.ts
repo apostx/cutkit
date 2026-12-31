@@ -9,6 +9,8 @@ const INK = '#0d151b';
 export interface TitleRaster {
   from: number;
   to: number;
+  /** Nem úszik be, hanem egyszerre jelenik meg. */
+  still: boolean;
   x: number;
   y: number;
   width: number;
@@ -47,6 +49,31 @@ export function paintTitle({ style, text, sub, color }: TitleLook, width: number
     ruler.font = font;
     return ruler.measureText(line).width;
   };
+
+  if (style === 'caption') {
+    const font = (size: number) => `800 ${size}px ${DISPLAY}`;
+    // Mindig egyforma betű, hogy sorról sorra ne ugráljon; csak a nagyon hosszú szó miatt kisebb.
+    const words = text.trim().split(/\s+/);
+    const normal = unit * 0.078;
+    const size = normal * Math.min(1, (width * 0.84) / Math.max(...words.map((word) => measure(word, font(normal)))));
+    const { lines } = fitText(text, width * 0.84, size * 5, (line) => measure(line, font(size)));
+    const step = size * 1.12;
+    const wide = Math.max(...lines.map((line) => measure(line, font(size))));
+    const edge = size * 0.22;
+    // Az alja áll egy helyben: álló videónál a névtábla fölött, fekvőnél lent.
+    const bottom = height * (portrait ? 0.645 : 0.9);
+    const top = bottom - step * lines.length;
+    const { image, context } = sheet((width - wide) / 2 - edge, top - edge, (width + wide) / 2 + edge, bottom + edge, width, height);
+    context.font = font(size);
+    context.textAlign = 'center';
+    context.lineJoin = 'round';
+    context.lineWidth = size * 0.24;
+    context.strokeStyle = INK;
+    context.fillStyle = color;
+    lines.forEach((line, i) => context.strokeText(line, width / 2, top + i * step + size * 0.84));
+    lines.forEach((line, i) => context.fillText(line, width / 2, top + i * step + size * 0.84));
+    return image;
+  }
 
   if (style === 'big') {
     const font = (size: number) => `800 ${size}px ${DISPLAY}`;
@@ -103,7 +130,7 @@ export async function renderTitles(placed: readonly PlacedTitle[], width: number
   return placed.map(({ from, to, title }) => {
     const { canvas, x, y } = paintTitle(title, width, height);
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    return { from, to, x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
+    return { from, to, still: title.style === 'caption', x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
   });
 }
 
@@ -113,7 +140,7 @@ export const dropPixels = (drop: number, width: number, height: number) => 2 * M
 /** Az adott pillanatban látszó címek egy vászonra. */
 export function drawTitles(
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  items: readonly { from: number; to: number; image: TitleImage }[], time: number, width: number, height: number,
+  items: readonly { from: number; to: number; still?: boolean; image: TitleImage }[], time: number, width: number, height: number,
 ) {
   for (const item of items) {
     const motion = titleMotion(item, time);

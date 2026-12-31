@@ -58,6 +58,7 @@ export function App() {
   const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const [chapters, setChapters] = useState<Chapters>(NO_CHAPTERS);
   const [titles, setTitles] = useState<Title[]>([]);
+  const [captions, setCaptions] = useState<Title[]>([]);
   /** A megnyitott cím azonosítója; null, ha újat ír. */
   const [editedTitle, setEditedTitle] = useState<string | null>(null);
   const [music, setMusic] = useState<Music | null>(null);
@@ -98,6 +99,8 @@ export function App() {
   const musicPlayer = useRef<MusicPlayer | null>(null);
   const titlesRef = useRef(titles);
   titlesRef.current = titles;
+  const captionsRef = useRef(captions);
+  captionsRef.current = captions;
   const titleLayer = useRef<TitleLayer | null>(null);
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
@@ -138,7 +141,7 @@ export function App() {
     if (!projectId.current || clipsRef.current.length === 0) return;
     const clipsNow = clipsRef.current;
     try {
-      await saveProject(projectId.current, clipsNow, sourcesRef.current, musicRef.current, { time: timeRef.current, zoom: zoomRef.current, chapters: chaptersRef.current, titles: titlesRef.current });
+      await saveProject(projectId.current, clipsNow, sourcesRef.current, musicRef.current, { time: timeRef.current, zoom: zoomRef.current, chapters: chaptersRef.current, titles: titlesRef.current, captions: captionsRef.current });
       if (clipsRef.current === clipsNow) unsaved.current = false;
       setSaved(true);
     } catch (error) {
@@ -150,7 +153,7 @@ export function App() {
     if (!projectId.current || clips.length === 0) return;
     const timer = setTimeout(save, 300);
     return () => clearTimeout(timer);
-  }, [clips, sources, zoom, chapters, music, titles, save]);
+  }, [clips, sources, zoom, chapters, music, titles, captions, save]);
   useEffect(() => {
     const leave = () => { if (document.hidden) void save(); };
     document.addEventListener('visibilitychange', leave);
@@ -168,6 +171,7 @@ export function App() {
     setZoom(project.zoom ?? NO_ZOOM);
     setChapters(project.chapters ?? NO_CHAPTERS);
     setTitles(project.titles ?? []);
+    setCaptions(project.captions ?? []);
     setMusic(song);
     if (project.music && !song) setMessage('A háttérzene fájlja nem maradt meg, válaszd ki újra.');
     dispatch({ type: 'open', clips: project.clips });
@@ -186,6 +190,7 @@ export function App() {
     setZoom(NO_ZOOM);
     setChapters(NO_CHAPTERS);
     setTitles([]);
+    setCaptions([]);
     setMusic(null);
     setSpeech(new Map());
     setTime(0);
@@ -618,7 +623,7 @@ export function App() {
       )}
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={setZoom} chapters={chapters} onChapters={setChapters}
-          music={track} titles={placedTitles}
+          music={track} titles={placedTitles} captions={captions} onCaptions={setCaptions}
           onClose={() => setDialog(null)} />
       )}
       {dialog === 'bloopers' && (
