@@ -6,6 +6,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264 és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Más formátumnál (pl. HEVC) a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
+- **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Automatikus mentés:** az utolsó öt félkész vágás a kezdőlapról folytatható. Gépen, Chrome-ban a videó magától megnyílik; máshol a 200 MB-nál nagyobb fájlt újra ki kell választani
 - Telefonon külön elrendezés, telepíthető az asztalra, net nélkül is elindul
@@ -46,6 +47,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
+| `src/picture` | Képjavítás: elemzés mintakockákon, javítás WebGL-lel |
 | `src/bitstream` | H.264 szeletfejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
 | `src/audio` | Szünetkeresés és hangjavítás: zajtanulás és -szűrés, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
 | `src/export` | Mentés Web Workerben: `smart` (okos), `fastPlan` (kulcskockás) vagy teljes újrakódolás; a kimenet közvetlenül lemezre megy |

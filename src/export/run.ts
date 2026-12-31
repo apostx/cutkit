@@ -1,12 +1,14 @@
 import {
   EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, Output, Quality, VideoSampleSink, VideoSampleSource,
-  getFirstEncodableVideoCodec, type Target,
+  getFirstEncodableVideoCodec, type Target, type VideoSample,
 } from 'mediabunny';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { placeSound, soundDuration } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
 import { copyAudio, encodeAudio, type AudioOutput } from './audio';
+import { analyzePicture } from '../picture/analyze';
+import { PictureRenderer } from '../picture/renderer';
 import { planAudio, planFast } from './fastPlan';
 import { BrowserCoder } from './coder';
 import { planSmart, smartPackets } from './smart';
@@ -27,9 +29,11 @@ export interface RunOptions {
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
+  /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
+  picture?: boolean;
   onProgress?: (done: number, total: number) => void;
-  /** A hang elemzése a mentés előtt, 0 és 1 között. */
-  onAnalysis?: (ratio: number) => void;
+  /** A kép és a hang elemzése a mentés előtt, 0 és 1 között. */
+  onAnalysis?: (step: 'picture' | 'sound', ratio: number) => void;
   signal?: AbortSignal;
 }
 
@@ -79,7 +83,7 @@ async function exportFast(output: Output, options: RunOptions) {
   output.addVideoTrack(video, { rotation: await first.getRotation() });
   const audio = plan.audio === 'none' ? null
     : plan.audio === 'copy' && !isEnhancing(options.enhance) ? await copyAudio(plan.sound, media)
-      : await encodeAudio(plan.sound, media, options.enhance, { onProgress: options.onAnalysis, signal });
+      : await encodeAudio(plan.sound, media, options.enhance, { onProgress: (ratio) => options.onAnalysis?.('sound', ratio), signal });
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 
@@ -119,7 +123,7 @@ async function exportSmart(output: Output, options: RunOptions) {
     const copy = planned === 'copy' && !isEnhancing(options.enhance)
       && (sound.length === 1 || typeof AudioDecoder === 'undefined');
     const audio = planned === 'none' ? null : copy ? await copyAudio(sound, media)
-      : await encodeAudio(sound, media, options.enhance, { onProgress: options.onAnalysis, signal });
+      : await encodeAudio(sound, media, options.enhance, { onProgress: (ratio) => options.onAnalysis?.('sound', ratio), signal });
     if (audio) output.addAudioTrack(audio.source);
     await output.start();
 
@@ -163,17 +167,30 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const quality = new Quality({ bitrate });
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, quality });
   if (!codec) throw new Error('Ezt a felbontást ez az eszköz nem tudja kódolni. Válassz kisebbet.');
+  const correction = options.picture
+    ? await analyzePicture(placed, media, { onProgress: (ratio) => options.onAnalysis?.('picture', ratio), signal }) : null;
+  const renderer = correction ? new PictureRenderer(width, height) : null;
+  const process = (sample: VideoSample) => {
+    const frame = sample.toVideoFrame();
+    try {
+      return renderer!.draw(frame, correction!(sample.timestamp));
+    } finally {
+      frame.close();
+    }
+  };
   const video = new VideoSampleSource({
     codec,
     quality,
     keyFrameInterval: 2,
-    ...(transform && { transform: { width, height, fit: 'contain' as const, force: true } }),
+    ...((transform || renderer) && {
+      transform: { ...(transform && { width, height, fit: 'contain' as const, force: true }), ...(renderer && { process }) },
+    }),
   });
   output.addVideoTrack(video);
 
   const audible = placed.some((s) => !s.muted && media.get(s.sourceId)!.audio);
   const audio = audible
-    ? await encodeAudio(placed, media, options.enhance, { onProgress: options.onAnalysis, signal }) : null;
+    ? await encodeAudio(placed, media, options.enhance, { onProgress: (ratio) => options.onAnalysis?.('sound', ratio), signal }) : null;
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 

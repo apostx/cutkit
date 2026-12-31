@@ -1,0 +1,87 @@
+import type { Correction } from './correction';
+
+const VERTEX = `#version 300 es
+out vec2 uv;
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0;
+  uv = vec2(corner.x, 1.0 - corner.y);
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+/** Ugyanaz a számítás, mint az applyCorrection (correction.ts). */
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D frame;
+uniform vec3 gain;
+uniform vec2 range;
+uniform float gamma, contrast, saturation;
+in vec2 uv;
+out vec4 color;
+void main() {
+  vec3 c = clamp((texture(frame, uv).rgb * gain - range.x) / (range.y - range.x), 0.0, 1.0);
+  c = pow(c, vec3(gamma));
+  c += (c * c * (3.0 - 2.0 * c) - c) * contrast;
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  c = luma + (c - luma) * (1.0 + (saturation - 1.0) * (1.0 - chroma));
+  color = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+/** A javítást a grafikus kártya végzi, ezért 4K-ban sem ez a szűk keresztmetszet. */
+export class PictureRenderer {
+  readonly canvas: OffscreenCanvas;
+  private readonly gl: WebGL2RenderingContext;
+  private readonly uniform: (name: string) => WebGLUniformLocation | null;
+
+  constructor(width: number, height: number) {
+    this.canvas = new OffscreenCanvas(width, height);
+    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
+    if (!gl) throw new Error('A képjavításhoz szükséges grafikus gyorsítás ezen az eszközön nem érhető el.');
+    this.gl = gl;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képjavítás nem indult el: ${gl.getProgramInfoLog(program)}`);
+    gl.useProgram(program);
+    const locations = new Map(['gain', 'range', 'gamma', 'contrast', 'saturation'].map((name) => [name, gl.getUniformLocation(program, name)]));
+    this.uniform = (name) => locations.get(name)!;
+
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [key, value] of [
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+    ]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+    gl.viewport(0, 0, width, height);
+  }
+
+  static supported(): boolean {
+    try {
+      return typeof OffscreenCanvas !== 'undefined' && new OffscreenCanvas(1, 1).getContext('webgl2') !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A javított kép a közös vászonra kerül; a következő hívás felülírja. */
+  draw(source: VideoFrame | OffscreenCanvas | HTMLCanvasElement, c: Correction): OffscreenCanvas {
+    const { gl, uniform } = this;
+    if (gl.isContextLost()) throw new Error('A grafikus gyorsítás megszakadt. Próbáld újra, vagy kapcsold ki a képjavítást.');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.uniform3f(uniform('gain'), ...c.gain);
+    gl.uniform2f(uniform('range'), c.black, c.white);
+    gl.uniform1f(uniform('gamma'), c.gamma);
+    gl.uniform1f(uniform('contrast'), c.contrast);
+    gl.uniform1f(uniform('saturation'), c.saturation);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return this.canvas;
+  }
+
+  close() {
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+}

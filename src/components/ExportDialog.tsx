@@ -6,6 +6,8 @@ import { checkFast, type FastCheck } from '../export/check';
 import { formatBytes, formatRemaining, resolutionLabel } from '../model/format';
 import { toSegments, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
+import { PictureRenderer } from '../picture/renderer';
+import { PictureOptions } from './PictureOptions';
 import { SoundOptions } from './SoundOptions';
 import { Icon } from './icons';
 
@@ -19,7 +21,7 @@ interface Props {
 
 type Stage =
   | { name: 'setup'; error?: string }
-  | { name: 'running'; step: 'sound' | 'video'; done: number; total: number; startedAt: number }
+  | { name: 'running'; step: 'picture' | 'sound' | 'video'; done: number; total: number; startedAt: number }
   | { name: 'saved'; file: File | null; fileName: string };
 
 interface SaveFilePicker {
@@ -69,6 +71,7 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
   const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
   const [sizeIndex, setSizeIndex] = useState(0);
   const [wanted, setWanted] = useState(savedEnhance);
+  const [wantsPicture, setWantsPicture] = useState(false);
 
   const segments = useMemo(() => toSegments(clips), [clips]);
   const used = useMemo(() => [...new Set(clips.map((c) => c.sourceId))].map((id) => sources.get(id)!), [clips, sources]);
@@ -104,12 +107,14 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
   };
 
   const canEncode = canVideo && (canSound || !audible);
-  const fastOk = fast?.ok === true && (fast.audio !== 'encode' || canSound);
+  const [canPicture] = useState(() => canVideo && PictureRenderer.supported());
+  const picture = wantsPicture && canPicture && canEncode;
+  const fastOk = !picture && fast?.ok === true && (fast.audio !== 'encode' || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
   const tolerance = canEncode ? (heavy ? 2 : 0.5) : Infinity;
-  const mode = choice ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
+  const mode = picture ? 'precise' : choice ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
 
   const size = sizes[sizeIndex];
   const bitrate = bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used);
@@ -157,15 +162,15 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
 
     const startedAt = performance.now();
     let videoStartedAt: number | null = null;
-    setStage({ name: 'running', step: enhance ? 'sound' : 'video', done: 0, total: duration, startedAt });
+    setStage({ name: 'running', step: picture ? 'picture' : enhance ? 'sound' : 'video', done: 0, total: duration, startedAt });
     // Ne aludjon el a képernyő mentés közben: telefonon az leállítaná.
     const lock = await navigator.wakeLock?.request('screen').catch(() => null);
     try {
       const job = startExport({
-        segments, sources, destination, enhance,
+        segments, sources, destination, enhance, picture,
         precise: mode === 'precise' ? { ...size, bitrate } : null,
         smart: mode === 'fast' && fast?.ok === true && fast.smart,
-        onAnalysis: (ratio) => setStage({ name: 'running', step: 'sound', done: ratio, total: 1, startedAt }),
+        onAnalysis: (step, ratio) => setStage({ name: 'running', step, done: ratio, total: 1, startedAt }),
         onProgress: (done, total) => {
           videoStartedAt ??= performance.now();
           setStage({ name: 'running', step: 'video', done, total, startedAt: videoStartedAt });
@@ -203,7 +208,7 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
               <input type="radio" name="mode" checked={mode === 'fast'} disabled={!fastOk} onChange={() => setChoice('fast')} />
               <span>
                 <strong>Gyors</strong>
-                <span>{fastText(fast, fastOk, enhance !== null)}</span>
+                <span>{picture ? 'Most nem választható: a képjavításhoz minden képkockát újra kell kódolni.' : fastText(fast, fastOk, enhance !== null)}</span>
               </span>
             </label>
             <label className={`option${mode === 'precise' ? ' on' : ''}${canEncode ? '' : ' off'}`}>
@@ -226,14 +231,19 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
               ))}
             </fieldset>
           )}
+          {canPicture && canEncode && (
+            <PictureOptions segments={segments} sources={sources} time={time} checked={picture} onChange={setWantsPicture} />
+          )}
           {audible && canSound && (
             <SoundOptions segments={segments} sources={sources} time={time} value={wanted} onChange={changeEnhance} />
           )}
-          {stage.error && <p className="error" role="alert">{stage.error}</p>}
-          <p className="note">Várható méret: kb. {formatBytes(estimate)}. Hagyd nyitva az oldalt, amíg elkészül.</p>
-          <button type="button" className="btn primary big" disabled={!fast || (mode === 'fast' ? !fastOk : !canEncode)} onClick={start}>
-            Videó elkészítése
-          </button>
+          <div className="sheet-foot">
+            {stage.error && <p className="error" role="alert">{stage.error}</p>}
+            <p className="note">Várható méret: kb. {formatBytes(estimate)}. Hagyd nyitva az oldalt, amíg elkészül.</p>
+            <button type="button" className="btn primary big" disabled={!fast || (mode === 'fast' ? !fastOk : !canEncode)} onClick={start}>
+              Videó elkészítése
+            </button>
+          </div>
         </>
       )}
 
@@ -268,7 +278,7 @@ function Progress({ step, done, total, startedAt, onCancel }: Extract<Stage, { n
       <div className="percent" aria-live="off">{Math.floor(ratio * 100)}%</div>
       <progress max={1} value={ratio} aria-label="Mentés állapota" />
       <p className="note">
-        {step === 'sound' ? 'Most a hangot elemzem, utána jön a videó.'
+        {step !== 'video' ? `Most a ${step === 'sound' ? 'hangot' : 'képet'} elemzem, utána jön a videó.`
           : remaining === null ? 'Hátralévő idő becslése…' : `Még ${formatRemaining(remaining)}.`}
         {' '}Ne válts másik alkalmazásra, amíg el nem készül.
       </p>

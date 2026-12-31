@@ -35,11 +35,7 @@ async function step(page: Page, frames: number) {
   for (let i = 0; i < frames; i++) await page.keyboard.press('ArrowRight');
 }
 
-async function save(page: Page, info: TestInfo, mode: 'Gyors' | 'Újrakódolás', name = 'h264-aac-vagott.mp4') {
-  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
-  await page.getByRole('radio', { name: mode }).check();
-  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
-  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 20_000 });
+async function collect(page: Page, info: TestInfo, name: string) {
   const path = info.outputPath('kesz.mp4');
   if (info.project.name === 'gep') {
     writeFileSync(path, Uint8Array.from(await page.evaluate(() => window.savedFile())));
@@ -49,6 +45,14 @@ async function save(page: Page, info: TestInfo, mode: 'Gyors' | 'Újrakódolás'
     await download.saveAs(path);
   }
   return path;
+}
+
+async function save(page: Page, info: TestInfo, mode: 'Gyors' | 'Újrakódolás', name = 'h264-aac-vagott.mp4') {
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: mode }).check();
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 20_000 });
+  return collect(page, info, name);
 }
 
 async function inspect(path: string) {
@@ -366,6 +370,41 @@ test('gépen a fájlt nem másolja le, csak hivatkozik rá', async ({ page }, in
   await page.reload();
   await recent(page).click();
   await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('képjavítás: előtte-utána nézet, és a kész videó is világosabb, kontrasztosabb', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const dark = join(import.meta.dirname, '../fixtures/sotet.mp4');
+  await open(page, [dark]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('checkbox', { name: /Automatikus képjavítás/ }).check();
+  const slider = page.getByRole('slider', { name: /összehasonlítása/ });
+  await expect(slider).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('radio', { name: 'Újrakódolás' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Gyors' })).toBeDisabled();
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveValue('0');
+
+  // Az előnézet és a kész videó ugyanazt a javítást kapja.
+  const shown = await page.locator('.compare canvas').first().evaluate((el: HTMLCanvasElement) => {
+    const { data } = el.getContext('2d')!.getImageData(0, 0, el.width, el.height);
+    return [0, 1, 2].map((ch) => data.reduce((sum, v, i) => (i % 4 === ch ? sum + v : sum), 0) / (data.length / 4));
+  });
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 25_000 });
+  const path = await collect(page, info, 'sotet-vagott.mp4');
+
+  const levels = (file: string) => {
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'scale=160:90', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    const mean = [0, 1, 2].map((ch) => raw.reduce((sum, v, i) => (i % 3 === ch ? sum + v : sum), 0) / (raw.length / 3));
+    const sorted = [...raw].sort((a, b) => a - b);
+    return { mean, spread: sorted[Math.floor(sorted.length * 0.95)] - sorted[Math.floor(sorted.length * 0.05)] };
+  };
+  const [before, after] = [levels(dark), levels(path)];
+  expect(after.mean[1]).toBeGreaterThan(before.mean[1] * 1.08);
+  expect(after.spread).toBeGreaterThan(before.spread * 1.25);
+  after.mean.forEach((v, ch) => expect(Math.abs(v - shown[ch])).toBeLessThan(6));
 });
 
 test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {

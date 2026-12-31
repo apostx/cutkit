@@ -18,6 +18,7 @@ export interface ExportJob {
   precise: PreciseSettings | null;
   smart: boolean;
   enhance: Enhance | null;
+  picture: boolean;
 }
 
 export interface PreviewJob {
@@ -41,7 +42,7 @@ export interface SoundPreview {
 }
 
 export type WorkerMessage =
-  | { type: 'analysis'; ratio: number }
+  | { type: 'analysis'; step?: 'picture' | 'sound'; ratio: number }
   | { type: 'preview'; preview: SoundPreview }
   | { type: 'silence'; silences: Range[] }
   | { type: 'progress'; done: number; total: number }
@@ -67,11 +68,12 @@ export interface ExportSettings {
   precise: PreciseSettings | null;
   smart: boolean;
   enhance: Enhance | null;
+  picture: boolean;
   onProgress: (done: number, total: number) => void;
-  onAnalysis: (ratio: number) => void;
+  onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, enhance, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, enhance, picture, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -82,7 +84,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
     worker.onmessage = async ({ data }: MessageEvent<WorkerMessage>) => {
       if (data.type === 'progress') return onProgress(data.done, data.total);
-      if (data.type === 'analysis') return onAnalysis(data.ratio);
+      if (data.type === 'analysis') return onAnalysis(data.step ?? 'sound', data.ratio);
       worker.terminate();
       if (data.type === 'error') return reject(canceled ? new ExportCanceled() : new Error(data.message));
       if (destination.kind === 'file') return resolve(null);
@@ -96,7 +98,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture } satisfies ExportJob);
   return { result, cancel };
 }
 

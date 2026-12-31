@@ -139,8 +139,9 @@ async function start(job: ExportJob) {
       smart: job.smart,
       signal: abort.signal,
       enhance: job.enhance,
+      picture: job.picture,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
-      onAnalysis: (ratio) => rarely({ type: 'analysis', ratio }),
+      onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),
     });
     await destination.commit();
     send({ type: 'done' });
