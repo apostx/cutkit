@@ -11,7 +11,8 @@ import { copyAudio, encodeAudio, type AudioOutput } from './audio';
 import { analyzePicture } from '../picture/analyze';
 import { NEUTRAL } from '../picture/correction';
 import { PictureRenderer, WHOLE } from '../picture/renderer';
-import { zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
+import { cropWindow, type Crop } from '../model/shorts';
+import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { BrowserCoder } from './coder';
 import { planSmart, smartPackets } from './smart';
@@ -21,6 +22,8 @@ export interface PreciseSettings {
   width: number;
   height: number;
   bitrate: number;
+  /** Shorts: a kép kitölti az álló keretet, a szélei lemaradnak. */
+  crop?: Crop | null;
 }
 
 export interface RunOptions {
@@ -156,7 +159,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const { segments, media, onProgress, signal } = options;
   const placed = placeSound(segments);
   const duration = soundDuration(placed);
-  const { width, height, bitrate } = settings;
+  const { width, height, bitrate, crop } = settings;
 
   // Ha minden forrás pont akkora, mint a kimenet, a kockák érintetlenül mehetnek a kódolóba.
   let transform = false;
@@ -179,12 +182,26 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const zoomed = options.zoom?.on ? zoomPlan(segments) : null;
   const view = zoomed?.includes(true) ? zoomWindow(options.zoom!) : null;
   // Minden kocka ugyanazon az úton megy, a nem közelítettek is, különben a váltásnál kicsit más lenne a színük.
-  const renderer = correction || view ? new PictureRenderer(width, height) : null;
+  // Álló kivágásnál a keret és a közelítés egy lépésben, közvetlenül az eredeti kockából készül.
+  const portrait = crop ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
+  if (portrait) portrait.imageSmoothingQuality = 'high';
+  const renderer = correction || (view && !portrait) ? new PictureRenderer(width, height) : null;
   let part = 0;
   const process = (sample: VideoSample) => {
+    while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
+    if (portrait) {
+      const { displayWidth: w, displayHeight: h } = sample;
+      const window = cropWindow(w, h);
+      const near = zoomed?.[part] ? ZOOM : 1;
+      const [cw, ch] = [(window.width * w) / near, (window.height * h) / near];
+      const left = (w - window.width * w) * crop!.x + (window.width * w - cw) / 2;
+      const top = (h - window.height * h) * 0.5 + (window.height * h - ch) * (options.zoom?.y ?? 0.5);
+      sample.draw(portrait, left, top, cw, ch, 0, 0, width, height);
+      const canvas = portrait.canvas as OffscreenCanvas;
+      return renderer ? renderer.draw(canvas, correction!(sample.timestamp)) : canvas;
+    }
     const frame = sample.toVideoFrame();
     try {
-      while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
       return renderer!.draw(frame, correction?.(sample.timestamp) ?? NEUTRAL, view && zoomed![part] ? view : WHOLE);
     } finally {
       frame.close();
@@ -194,8 +211,8 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     codec,
     quality,
     keyFrameInterval: 2,
-    ...((transform || renderer) && {
-      transform: { ...(transform && { width, height, fit: 'contain' as const, force: true }), ...(renderer && { process }) },
+    ...((transform || renderer || portrait) && {
+      transform: { ...(transform && !portrait && { width, height, fit: 'contain' as const, force: true }), ...((renderer || portrait) && { process }) },
     }),
   });
   output.addVideoTrack(video);

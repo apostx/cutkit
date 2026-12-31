@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ExportDialog } from './components/ExportDialog';
 import { BlooperDialog } from './components/BlooperDialog';
+import { SaveDialog } from './components/SaveDialog';
 import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
 import { Timeline, type TimelineHandle } from './components/Timeline';
@@ -13,6 +13,7 @@ import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer } from './model/history';
 import { MIN_CLIP, canSplit, clipStart, locate, move, newId, remove, removeRanges, split, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
+import { NO_CHAPTERS, type Chapters } from './model/chapters';
 import { NO_ZOOM, type Zoom } from './model/zoom';
 import { PreviewPlayer } from './player/PreviewPlayer';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
@@ -40,6 +41,7 @@ export function App() {
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
+  const [chapters, setChapters] = useState<Chapters>(NO_CHAPTERS);
   const [message, setMessage] = useState<string | null>(null);
   const [noPreview, setNoPreview] = useState<ReadonlySet<string>>(() => new Set());
   const [thumbs, setThumbs] = useState(() => new ThumbStore());
@@ -67,6 +69,8 @@ export function App() {
   sourcesRef.current = sources;
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const chaptersRef = useRef(chapters);
+  chaptersRef.current = chapters;
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -103,7 +107,7 @@ export function App() {
     if (!projectId.current || clipsRef.current.length === 0) return;
     const clipsNow = clipsRef.current;
     try {
-      await saveProject(projectId.current, clipsNow, sourcesRef.current, timeRef.current, zoomRef.current);
+      await saveProject(projectId.current, clipsNow, sourcesRef.current, { time: timeRef.current, zoom: zoomRef.current, chapters: chaptersRef.current });
       if (clipsRef.current === clipsNow) unsaved.current = false;
       setSaved(true);
     } catch (error) {
@@ -115,7 +119,7 @@ export function App() {
     if (!projectId.current || clips.length === 0) return;
     const timer = setTimeout(save, 300);
     return () => clearTimeout(timer);
-  }, [clips, sources, zoom, save]);
+  }, [clips, sources, zoom, chapters, save]);
   useEffect(() => {
     const leave = () => { if (document.hidden) void save(); };
     document.addEventListener('visibilitychange', leave);
@@ -129,6 +133,7 @@ export function App() {
     setSources(found);
     setTime(Math.min(project.time, totalDuration(project.clips)));
     setZoom(project.zoom ?? NO_ZOOM);
+    setChapters(project.chapters ?? NO_CHAPTERS);
     dispatch({ type: 'open', clips: project.clips });
   }, []);
 
@@ -143,6 +148,7 @@ export function App() {
     setThumbs(new ThumbStore());
     setSaved(false);
     setZoom(NO_ZOOM);
+    setChapters(NO_CHAPTERS);
     setTime(0);
     dispatch({ type: 'open', clips: [] });
     refreshRecent();
@@ -266,6 +272,14 @@ export function App() {
   useEffect(() => {
     player.current?.setTimeline(clips, sources, timeRef.current, zoom);
   }, [clips, sources, zoom]);
+
+  // Telefonon kevés a videódekódoló: amíg a mentőlap saját lejátszója dolgozik, ez elengedi az övét.
+  const saving = dialog === 'export';
+  useEffect(() => {
+    if (!saving || !isPhone()) return;
+    player.current?.suspend();
+    return () => player.current?.seek(timeRef.current);
+  }, [saving]);
 
   const seek = useCallback((t: number) => player.current?.seek(t), []);
   const pause = useCallback(() => player.current?.pause(), []);
@@ -456,7 +470,10 @@ export function App() {
         }} />
 
       {notice}
-      {dialog === 'export' && <ExportDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={setZoom} onClose={() => setDialog(null)} />}
+      {dialog === 'export' && (
+        <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={setZoom} chapters={chapters} onChapters={setChapters}
+          onClose={() => setDialog(null)} />
+      )}
       {dialog === 'bloopers' && (
         <BlooperDialog clips={clips} sources={sources} onClose={() => setDialog(null)}
           onCut={(ranges) => {

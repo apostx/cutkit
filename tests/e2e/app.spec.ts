@@ -495,6 +495,87 @@ test('vágások elrejtése: a vágás után közelít, a lejátszóban és a ké
   expect(likeness(40, 55, '')).toBeLessThan(likeness(40, 55, crop) - 5);
 });
 
+const tab = (page: Page, name: string) => page.getByRole('tab', { name }).click();
+/** Csúszka állítása pontos értékre, ahogy a felhasználó húzná. */
+const slide = (page: Page, name: string, value: number) => page.getByRole('slider', { name }).fill(String(value));
+
+test('Shorts: álló videó a kért részből, a kért helyről', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const film = join(import.meta.dirname, '../../public/minta.mp4');
+  await open(page, [film]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  await slide(page, 'Hely a videóban', 5);
+  await page.getByRole('button', { name: 'Innen induljon' }).click();
+  await slide(page, 'Hely a videóban', 7);
+  await page.getByRole('button', { name: 'Eddig tartson' }).click();
+  await expect(page.locator('.range')).toContainText('2 mp');
+  await slide(page, 'Keret helye', 0.4);
+  await page.getByRole('button', { name: 'Shorts elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 25_000 });
+  const path = await collect(page, info, 'minta-shorts.mp4');
+  const result = await inspect(path);
+  expect(result.height).toBe(1280);
+  expect(result.count).toBe(60);
+  expect(result.audioDuration!).toBeCloseTo(2, 1);
+
+  const likeness = (x: number) => {
+    const graph = `[0:v]select=eq(n\\,15),setpts=0,scale=360:640[a];[1:v]select=eq(n\\,165),crop=405:720:${x}:0,scale=360:640,setpts=0[b];[a][b]psnr`;
+    const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-i', path, '-i', film, '-filter_complex', graph, '-f', 'null', '-'], { encoding: 'utf8' });
+    return Number(/PSNR.*average:([\d.]+)/.exec(stderr)![1]);
+  };
+  const wanted = 0.4 * 1280 - 405 / 2;
+  expect(likeness(wanted)).toBeGreaterThan(28);
+  expect(likeness(wanted + 60)).toBeLessThan(likeness(wanted) - 4);
+});
+
+test('bélyegkép: teljes felbontású JPEG, felirattal', async ({ page }, info) => {
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Bélyegkép');
+  await slide(page, 'Hely a videóban', 6);
+  await page.getByRole('textbox', { name: 'Felirat' }).fill('Őszi túra a Balatonnál');
+  await page.getByRole('checkbox', { name: /Élénkebb kép/ }).check();
+  await expect(page.locator('.cover')).toHaveCSS('visibility', 'visible', { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Bélyegkép elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a bélyegkép' })).toBeVisible({ timeout: 15_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).click()]);
+  expect(download.suggestedFilename()).toBe('minta-belyegkep.jpg');
+  const path = info.outputPath('kep.jpg');
+  await download.saveAs(path);
+  const bytes = readFileSync(path);
+  expect([bytes[0], bytes[1]]).toEqual([0xff, 0xd8]);
+  expect(bytes.length).toBeLessThan(2_000_000);
+  const size = await page.locator('img.result').evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]);
+  expect(size).toEqual([1280, 720]);
+  await page.getByRole('button', { name: 'Mást is mentek' }).click();
+  await expect(page.getByRole('tab', { name: 'Videó' })).toBeVisible();
+});
+
+test('fejezetek: hozzáadás, elnevezés, ellenőrzés, és újratöltés után is megvannak', async ({ page }) => {
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Fejezetek');
+  await expect(page.getByRole('dialog')).toContainText('Legalább 3 fejezet kell');
+  for (const [at, title] of [[8, 'Bringázás'], [4, 'Vitorlás']] as const) {
+    await slide(page, 'Hely a videóban', at);
+    await page.getByRole('button', { name: /Új fejezet itt/ }).click();
+    await page.keyboard.type(title);
+  }
+  const list = page.getByRole('textbox', { name: 'Fejezetlista a videó leírásához' });
+  await expect(list).toHaveValue('0:00 Bevezető\n0:04 Vitorlás\n0:08 Bringázás');
+  await expect(page.getByRole('dialog')).toContainText('legalább 10 másodperc');
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Fejezetek');
+  await expect(list).toHaveValue('0:00 Bevezető\n0:04 Vitorlás\n0:08 Bringázás');
+  await page.getByRole('button', { name: '0:04 fejezet törlése' }).click();
+  await expect(list).toHaveValue('0:00 Bevezető\n0:08 Bringázás');
+});
+
 test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {
   await open(page, [video, video]);
   await page.getByRole('button', { name: 'Lejátszás' }).click();

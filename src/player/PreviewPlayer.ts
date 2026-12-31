@@ -66,6 +66,17 @@ export class PreviewPlayer {
     }
   }
 
+  /** Elengedi a videókat, hogy egy másik lejátszónak is jusson dekódoló; a setTimeline újra betölti őket. */
+  suspend() {
+    this.pause();
+    for (const slot of this.slots) {
+      slot.sourceId = null;
+      slot.want = null;
+      slot.el.removeAttribute('src');
+      slot.el.load();
+    }
+  }
+
   private onHidden = () => {
     if (document.hidden) this.pause();
   };

@@ -22,6 +22,8 @@ const paths = {
   grip: <path d="M9 6v12M15 6v12" />,
   zoomIn: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5M11 8.5v5M8.5 11h5" /></>,
   zoomOut: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5M8.5 11h5" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  copy: <><path d="M9 9h11v11H9z" /><path d="M15 9V4H4v11h5" /></>,
   close: <path d="M6 6l12 12M18 6 6 18" />,
 };
 
