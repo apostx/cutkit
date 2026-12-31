@@ -1,0 +1,155 @@
+import {
+  EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, Output, Quality, VideoSampleSink, VideoSampleSource,
+  getFirstEncodableVideoCodec, type Target,
+} from 'mediabunny';
+import type { OpenMedia } from '../media/open';
+import type { Segment } from '../model/types';
+import { copyAudio, encodeAudio, type AudioOutput, type PlacedSegment } from './audio';
+import { planFast } from './fastPlan';
+
+export interface PreciseSettings {
+  width: number;
+  height: number;
+  bitrate: number;
+}
+
+export interface RunOptions {
+  segments: Segment[];
+  media: Map<string, OpenMedia>;
+  target: Target;
+  /** null = gyors mód (csomagmásolás), különben újrakódolás. */
+  precise: PreciseSettings | null;
+  onProgress?: (done: number, total: number) => void;
+  signal?: AbortSignal;
+}
+
+/** Ennyivel járhat a hang a kép előtt. */
+const AUDIO_LEAD = 0.5;
+
+export async function runExport(options: RunOptions): Promise<void> {
+  const output = new Output({ format: new Mp4OutputFormat(), target: options.target });
+  try {
+    if (options.precise) await exportPrecise(output, options, options.precise);
+    else await exportFast(output, options);
+    options.signal?.throwIfAborted();
+    await output.finalize();
+  } catch (error) {
+    if (output.state !== 'finalized' && output.state !== 'canceled') await output.cancel().catch(() => {});
+    throw error;
+  }
+}
+
+/** A hangot addig viszi előre, hogy a kép mögött ne maradjon le. */
+function audioFollower(audio: AudioOutput | null) {
+  let position = 0;
+  let done = audio === null;
+  return async (until: number) => {
+    while (!done && position < until) {
+      const step = await audio!.pump.next();
+      if (step.done) {
+        done = true;
+        audio!.source.close();
+      } else {
+        position = step.value;
+      }
+    }
+  };
+}
+
+async function exportFast(output: Output, { segments, media, onProgress, signal }: RunOptions) {
+  const result = await planFast(segments, media);
+  if (!result.ok) throw new Error(result.reason);
+  const { plan } = result;
+
+  const first = media.get(segments[0].sourceId)!.video;
+  const video = new EncodedVideoPacketSource((await first.getCodec())!);
+  output.addVideoTrack(video, { rotation: await first.getRotation() });
+  const audio = plan.audio === 'none' ? null
+    : plan.audio === 'copy' ? await copyAudio(plan.sound, media) : await encodeAudio(plan.sound, media);
+  if (audio) output.addAudioTrack(audio.source);
+  await output.start();
+
+  const follow = audioFollower(audio);
+  let meta: EncodedVideoChunkMetadata | undefined = { decoderConfig: (await first.getDecoderConfig())! };
+  for (const run of plan.runs) {
+    const sink = new EncodedPacketSink(media.get(run.sourceId)!.video);
+    const startPacket = await sink.getKeyPacket(run.start + 1e-6);
+    if (!startPacket) throw new Error('A vágási pont nem olvasható.');
+    for await (const packet of sink.packets(startPacket)) {
+      signal?.throwIfAborted();
+      if (packet.sequenceNumber > run.lastSequence) break;
+      if (packet.timestamp < run.start) continue; // nyílt GOP bevezető kockái
+      const timestamp = run.outStart + packet.timestamp - run.start;
+      await follow(timestamp + AUDIO_LEAD);
+      await video.add(packet.clone({ timestamp }), meta);
+      meta = undefined;
+      onProgress?.(timestamp, plan.duration);
+    }
+  }
+  video.close();
+  await follow(Infinity);
+}
+
+async function exportPrecise(output: Output, { segments, media, onProgress, signal }: RunOptions, settings: PreciseSettings) {
+  let duration = 0;
+  const placed = segments.map((s): PlacedSegment => {
+    const outStart = duration;
+    duration += s.out - s.in;
+    return { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted };
+  });
+  const { width, height, bitrate } = settings;
+
+  // Ha minden forrás pont akkora, mint a kimenet, a kockák érintetlenül mehetnek a kódolóba.
+  let transform = false;
+  for (const id of new Set(segments.map((s) => s.sourceId))) {
+    const { video } = media.get(id)!;
+    if (!(await video.canDecode())) {
+      throw new Error('Ezt a videóformátumot ez a böngésző nem tudja kicsomagolni. Próbáld a gyors mentést vagy egy másik böngészőt.');
+    }
+    transform ||= (await video.getRotation()) !== 0
+      || (await video.getCodedWidth()) !== width
+      || (await video.getCodedHeight()) !== height
+      || (await video.hasHighDynamicRange());
+  }
+
+  const quality = new Quality({ bitrate });
+  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, quality });
+  if (!codec) throw new Error('Ezt a felbontást ez az eszköz nem tudja kódolni. Válassz kisebbet.');
+  const video = new VideoSampleSource({
+    codec,
+    quality,
+    keyFrameInterval: 2,
+    ...(transform && { transform: { width, height, fit: 'contain' as const, force: true } }),
+  });
+  output.addVideoTrack(video);
+
+  const audible = placed.some((s) => !s.muted && media.get(s.sourceId)!.audio);
+  const audio = audible ? await encodeAudio(placed, media) : null;
+  if (audio) output.addAudioTrack(audio.source);
+  await output.start();
+
+  const follow = audioFollower(audio);
+  for (const segment of placed) {
+    const outEnd = segment.outStart + segment.end - segment.start;
+    const sink = new VideoSampleSink(media.get(segment.sourceId)!.video);
+    for await (const sample of sink.samples(segment.start, segment.end)) {
+      try {
+        signal?.throwIfAborted();
+        const from = Math.max(sample.timestamp, segment.start);
+        const to = Math.min(sample.timestamp + sample.duration, segment.end);
+        const timestamp = segment.outStart + from - segment.start;
+        // Kerekítés miatt a szakasz szélén maradhat egy ezredmásodpercnyi kocka: az nem kell.
+        if (outEnd - timestamp < 2e-3 || (sample.duration > 0 && to - from < 2e-3)) continue;
+        sample.setTimestamp(timestamp);
+        sample.setDuration(Math.max(to - from, 0));
+        await follow(timestamp + AUDIO_LEAD);
+        await video.add(sample);
+        onProgress?.(timestamp, duration);
+      } finally {
+        sample.close();
+      }
+    }
+  }
+  video.close();
+  await follow(Infinity);
+}

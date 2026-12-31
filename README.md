@@ -1,0 +1,49 @@
+# CutKit
+
+Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. Nincs szerver: a videó nem hagyja el az eszközt.
+
+- Több videó behozása, kettévágás, a széle levágása, törlés, sorrend, némítás, visszavonás
+- **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. A vágás a legközelebbi megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés.
+- **Pontos mentés:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
+- Telefonon külön elrendezés, telepíthető az asztalra, net nélkül is elindul
+
+## Fejlesztés
+
+```bash
+npm install
+npm run dev
+```
+
+```bash
+npm test        # modell és gyors mentés, valódi H.264/HEVC/VP9 fájlokon
+npm run e2e     # teljes folyamat böngészőben, gépen és telefonnézetben
+```
+
+A képkockára pontos ellenőrzésekhez a tesztek `ffmpeg`-et használnak, ha telepítve van; nélküle ezek kimaradnak.
+
+## Közzététel
+
+A `main` ágra kerülő kódot a `.github/workflows/deploy.yml` teszteli, buildeli és teszi ki GitHub Pagesre.
+Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
+
+## Felépítés
+
+| Hely | Mit csinál |
+| --- | --- |
+| `src/model` | Idősáv-műveletek és visszavonás, tiszta függvények |
+| `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
+| `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
+| `src/export` | Mentés Web Workerben: `fastPlan` + másolás, vagy újrakódolás; a kimenet közvetlenül lemezre megy |
+
+A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást a böngésző WebCodecs API-ja végzi.
+
+## Böngészők
+
+| | Gyors mentés | Pontos mentés |
+| --- | --- | --- |
+| Chrome, Edge (gép, Android) | igen | igen |
+| Safari 26+ (Mac, iPhone) | igen | igen |
+| Safari 16.4–18 | igen | csak hang nélküli vagy teljesen némított videónál |
+| Firefox (gép) | igen | igen, ha a videó formátumát ismeri |
+
+Kipróbálva: Chrome, gépen és Android-méretű nézetben. A Safari és a Firefox sora a böngészők dokumentált képességein alapul, valódi eszközön még nincs tesztelve.

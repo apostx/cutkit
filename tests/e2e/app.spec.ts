@@ -1,0 +1,185 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { EncodedPacketSink } from 'mediabunny';
+import { openMedia } from '../../src/media/open';
+
+// 100 kocka, 30 fps; a kép szürkeárnyalata a kocka sorszáma (20 + 2n).
+const video = join(import.meta.dirname, '../fixtures/h264-aac.mp4');
+const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+
+declare global {
+  interface Window { savedFile(): Promise<number[]> }
+}
+
+/** Gépen a rendszer mentés ablaka helyett a böngésző tárhelyére irányítjuk a mentést. */
+async function open(page: Page, files: string[] = [video]) {
+  await page.addInitScript(() => {
+    const target = async () => (await navigator.storage.getDirectory()).getFileHandle('cel.bin', { create: true });
+    Object.assign(window, {
+      showSaveFilePicker: target,
+      savedFile: async () => [...new Uint8Array(await (await (await target()).getFile()).arrayBuffer())],
+    });
+  });
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(files);
+  await expect(page.locator('.clip')).toHaveCount(files.length);
+}
+
+async function step(page: Page, frames: number) {
+  for (let i = 0; i < frames; i++) await page.keyboard.press('ArrowRight');
+}
+
+async function save(page: Page, info: TestInfo, mode: 'Gyors' | 'Pontos', name = 'h264-aac-vagott.mp4') {
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: mode }).check();
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 20_000 });
+  const path = info.outputPath('kesz.mp4');
+  if (info.project.name === 'gep') {
+    writeFileSync(path, Uint8Array.from(await page.evaluate(() => window.savedFile())));
+  } else {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).click()]);
+    expect(download.suggestedFilename()).toBe(name);
+    await download.saveAs(path);
+  }
+  return path;
+}
+
+async function inspect(path: string) {
+  const media = await openMedia(new Blob([readFileSync(path)]));
+  const times: number[] = [];
+  for await (const p of new EncodedPacketSink(media.video).packets()) times.push(p.timestamp);
+  return {
+    count: times.length,
+    duration: await media.video.computeDuration(),
+    audioDuration: media.audio && (await media.audio.computeDuration()),
+    height: await media.video.getDisplayHeight(),
+  };
+}
+
+function frames(path: string): number[] {
+  const args = ['-v', 'error', '-i', path, '-map', '0:v', '-fps_mode', 'passthrough', '-vf', 'format=gray,scale=1:1:flags=area', '-f', 'rawvideo', '-'];
+  return [...execFileSync('ffmpeg', args)].map((v) => Math.round(((v * 219) / 255 + 16 - 20) / 2));
+}
+
+test('pontos mentés: képkockára ott vág, ahol kérték', async ({ page }, info) => {
+  await open(page);
+  await step(page, 15);
+  await page.getByRole('button', { name: /^Kettévág/ }).click();
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await page.keyboard.press('ArrowLeft');
+  await page.getByRole('button', { name: 'Törlés' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+  const path = await save(page, info, 'Pontos');
+  const result = await inspect(path);
+  expect(result.count).toBe(85);
+  expect(result.audioDuration!).toBeCloseTo(result.duration, 1);
+  if (hasFfmpeg) {
+    const got = frames(path);
+    expect(got).toHaveLength(85);
+    got.forEach((f, i) => expect(Math.abs(f - (15 + i))).toBeLessThanOrEqual(1));
+  }
+});
+
+test('gyors mentés: a közepét kivágva két rész marad', async ({ page }, info) => {
+  await open(page);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await expect(page.locator('.clip')).toHaveCount(3);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.clip')).toHaveCount(2);
+  const result = await inspect(await save(page, info, 'Gyors'));
+  expect(result.count).toBeGreaterThanOrEqual(68);
+  expect(result.count).toBeLessThanOrEqual(74);
+});
+
+test('részleges némítás: a hang hossza megegyezik a képpel', async ({ page }, info) => {
+  await open(page);
+  await step(page, 45);
+  await page.keyboard.press('s');
+  await page.getByRole('button', { name: /Némít/ }).click();
+  const result = await inspect(await save(page, info, 'Gyors'));
+  expect(result.count).toBe(100);
+  expect(result.audioDuration!).toBeCloseTo(result.duration, 1);
+});
+
+test('pontos mentés: a méret a becslés közelében van', async ({ page }, info) => {
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: 'Pontos' }).check();
+  const text = await page.getByText('Várható méret').innerText();
+  const estimate = Number(/kb\. (\d+) MB/.exec(text)![1]);
+  await page.keyboard.press('Escape');
+  const size = statSync(await save(page, info, 'Pontos', 'minta-vagott.mp4')).size / 1e6;
+  expect(size).toBeGreaterThan(estimate * 0.3);
+  expect(size).toBeLessThan(estimate * 1.5);
+});
+
+test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {
+  await open(page, [video, video]);
+  await page.getByRole('button', { name: 'Lejátszás' }).click();
+  await expect(page.getByRole('button', { name: 'Szünet' })).toBeVisible();
+  await expect(page.locator('.clip').nth(1)).toHaveClass(/current/, { timeout: 8000 });
+  await expect(page.locator('.time strong')).toHaveText('0:06,6', { timeout: 8000 });
+  await expect(page.getByRole('button', { name: 'Lejátszás' })).toBeVisible();
+});
+
+test('a szél húzásával vág, és visszavonható', async ({ page }) => {
+  await open(page);
+  const clip = page.locator('.clip');
+  const before = (await clip.boundingBox())!;
+  const handle = (await page.locator('.handle.in').boundingBox())!;
+  const y = handle.y + handle.height / 2;
+  const x = handle.x + handle.width / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + before.width / 2, y, { steps: 6 });
+  await page.mouse.up();
+  const total = page.locator('.time span');
+  await expect(total).toHaveText(/0:01,[67]/);
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(total).toHaveText(/0:03,3/);
+});
+
+test('a telefonos filmszalag görgetése lépteti a videót', async ({ page }, info) => {
+  test.skip(info.project.name !== 'telefon');
+  await open(page);
+  await page.locator('.tl-scroll').evaluate((el) => { el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; });
+  await expect(page.locator('.time strong')).toHaveText(/0:01,[67]/);
+});
+
+test('hibás fájlnál érthető üzenet jön', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles({ name: 'rossz.mp4', mimeType: 'video/mp4', buffer: Buffer.from('ez nem videó') });
+  await expect(page.getByRole('alert')).toContainText('Nem sikerült megnyitni: rossz.mp4');
+});
+
+test('megszakításkor a célfájl korábbi tartalma megmarad', async ({ page }, info) => {
+  test.skip(info.project.name !== 'gep');
+  await open(page, [video, video, video, video]);
+  await page.evaluate(async () => {
+    const handle = await (window as unknown as { showSaveFilePicker(): Promise<FileSystemFileHandle> }).showSaveFilePicker();
+    const stream = await handle.createWritable();
+    await stream.write(new Uint8Array([1, 2, 3]));
+    await stream.close();
+  });
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: 'Pontos' }).check();
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  await page.getByRole('button', { name: 'Megszakítás' }).click({ timeout: 3000 });
+  await expect(page.getByRole('button', { name: 'Videó elkészítése' })).toBeVisible();
+  expect(await page.evaluate(() => window.savedFile())).toEqual([1, 2, 3]);
+});
+
+test('első megnyitás után net nélkül is elindul', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Videó kiválasztása' })).toBeVisible();
+});

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { formatRemaining, formatTime, resolutionLabel } from '../src/model/format';
+import { emptyHistory, historyReducer } from '../src/model/history';
+import { canSplit, clipStart, locate, move, remove, split, toSegments, totalDuration, trim } from '../src/model/timeline';
+import type { Clip } from '../src/model/types';
+
+const clip = (id: string, sourceId: string, from: number, to: number): Clip => ({ id, sourceId, in: from, out: to, muted: false });
+const clips = [clip('a', 's1', 2, 6), clip('b', 's2', 0, 3)];
+
+describe('idősáv', () => {
+  it('megtalálja az aktuális darabot, határon a későbbit, a végén az utolsót', () => {
+    expect(locate(clips, 0)).toEqual({ index: 0, start: 0, sourceTime: 2 });
+    expect(locate(clips, 4)).toEqual({ index: 1, start: 4, sourceTime: 0 });
+    expect(locate(clips, 7)).toEqual({ index: 1, start: 4, sourceTime: 3 });
+    expect(locate([], 0)).toBeNull();
+  });
+
+  it('kettévágáskor nem vész el és nem duplázódik semmi', () => {
+    const next = split(clips, 1.5);
+    expect(next.map((c) => [c.in, c.out])).toEqual([[2, 3.5], [3.5, 6], [0, 3]]);
+    expect(new Set(next.map((c) => c.id)).size).toBe(3);
+    expect(totalDuration(next)).toBeCloseTo(totalDuration(clips));
+    expect(clipStart(next, 2)).toBeCloseTo(4);
+  });
+
+  it('a darab szélén nem enged vágni', () => {
+    expect(canSplit(clips, 0.05)).toBe(false);
+    expect(canSplit(clips, 4)).toBe(false);
+    expect(split(clips, 4)).toEqual(clips);
+  });
+
+  it('a vágás szélei a forráson belül maradnak', () => {
+    expect(trim(clips, 0, 'in', -5, 10)[0].in).toBe(0);
+    expect(trim(clips, 0, 'in', 9, 10)[0].in).toBeCloseTo(5.9);
+    expect(trim(clips, 0, 'out', 99, 10)[0].out).toBe(10);
+    expect(trim(clips, 0, 'out', 0, 10)[0].out).toBeCloseTo(2.1);
+  });
+
+  it('mozgat és töröl', () => {
+    expect(move(clips, 0, 1).map((c) => c.id)).toEqual(['b', 'a']);
+    expect(move(clips, 0, -1).map((c) => c.id)).toEqual(['a', 'b']);
+    expect(remove(clips, 0).map((c) => c.id)).toEqual(['b']);
+  });
+
+  it('exporthoz összeolvasztja az összeérő darabokat', () => {
+    expect(toSegments(split(clips, 1.5))).toEqual(toSegments(clips));
+    const cut = split(clips, 1.5);
+    cut[1] = { ...cut[1], muted: true };
+    expect(toSegments(cut)).toHaveLength(3);
+  });
+});
+
+it('visszavonás és mégis', () => {
+  let h = historyReducer(emptyHistory, { type: 'commit', clips });
+  h = historyReducer(h, { type: 'commit', clips: [clips[0]] });
+  h = historyReducer(h, { type: 'undo' });
+  expect(h.present).toBe(clips);
+  h = historyReducer(h, { type: 'redo' });
+  expect(h.present).toEqual([clips[0]]);
+  expect(historyReducer(h, { type: 'redo' })).toBe(h);
+});
+
+it('formázás', () => {
+  expect(formatTime(21.43)).toBe('0:21,4');
+  expect(formatTime(3723, false)).toBe('1:02:03');
+  expect(formatRemaining(95)).toBe('kb. 2 perc');
+  expect(resolutionLabel(3840, 2160)).toBe('4K');
+  expect(resolutionLabel(1080, 1920)).toBe('1080p');
+});

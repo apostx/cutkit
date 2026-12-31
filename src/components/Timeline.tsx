@@ -1,0 +1,326 @@
+import {
+  useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState,
+  type PointerEvent as ReactPointerEvent, type Ref,
+} from 'react';
+import type { ThumbStore } from '../media/ThumbStore';
+import { formatTime } from '../model/format';
+import { MIN_CLIP, clipLength, clipStart, totalDuration } from '../model/timeline';
+import type { Clip, Source } from '../model/types';
+import { Icon } from './icons';
+
+export interface TimelineHandle {
+  /** Lejátszás közben ez mozgatja a lejátszófejet, React-frissítés nélkül. */
+  setTime(time: number): void;
+  zoomBy(factor: number): void;
+  fit(): void;
+}
+
+interface Props {
+  ref: Ref<TimelineHandle>;
+  clips: readonly Clip[];
+  sources: Map<string, Source>;
+  current: number;
+  thumbs: ThumbStore;
+  /** Telefonon a lejátszófej középen áll, és a filmszalag mozog alatta. */
+  centered: boolean;
+  onScrub: (time: number) => void;
+  onScrubStart: () => void;
+  onTrimPreview: (index: number, edge: 'in' | 'out', value: number) => void;
+  onTrim: (index: number, edge: 'in' | 'out', value: number) => void;
+  onAdd: () => void;
+}
+
+const TILE = 104;
+const MAX_PPS = 240;
+const PAD = 22;
+const TICKS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+
+interface TrimDrag {
+  index: number;
+  edge: 'in' | 'out';
+  value: number;
+}
+
+export function Timeline(props: Props) {
+  const { ref, clips, sources, current, thumbs, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd } = props;
+  const scroller = useRef<HTMLDivElement>(null);
+  const playhead = useRef<HTMLDivElement>(null);
+  const time = useRef(0);
+  const expectedScroll = useRef(0);
+  const fromScroll = useRef(false);
+  const [width, setWidth] = useState(0);
+  const [zoom, setZoom] = useState<number | null>(null); // null = a teljes hossz látszik
+  const [scroll, setScroll] = useState(0);
+  const [drag, setDrag] = useState<TrimDrag | null>(null);
+
+  const total = totalDuration(clips);
+  const pad = centered ? width / 2 : PAD;
+  const addWidth = centered ? 0 : 70;
+  const fitPps = total > 0 ? Math.max(0.01, (width - (centered ? 48 : 2 * PAD + addWidth)) / total) : 1;
+  // Telefonon alapból nagyobb a nagyítás, mert ott görgetni a természetes.
+  const defaultPps = centered ? Math.min(MAX_PPS, Math.max(fitPps, Math.min(24, fitPps * 3))) : Math.min(fitPps, MAX_PPS);
+  const pps = zoom === null ? defaultPps : Math.min(MAX_PPS, Math.max(zoom, Math.min(fitPps, MAX_PPS)));
+
+  useLayoutEffect(() => {
+    const el = scroller.current!;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    setWidth(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+
+  const place = useCallback((t: number, follow: boolean) => {
+    const el = scroller.current;
+    if (!el || !playhead.current) return;
+    time.current = t;
+    if (centered) {
+      // Ha épp a görgetés léptet, nem nyúlunk vissza: iPhone-on az megállítaná a lendületet.
+      if (fromScroll.current) return;
+      el.scrollLeft = t * pps;
+      expectedScroll.current = el.scrollLeft;
+      return;
+    }
+    const x = PAD + t * pps;
+    playhead.current.style.transform = `translateX(${x}px)`;
+    if (follow && (x < el.scrollLeft + 10 || x > el.scrollLeft + el.clientWidth - 40)) {
+      el.scrollLeft = x - el.clientWidth * 0.2;
+    }
+  }, [centered, pps]);
+
+  useImperativeHandle(ref, () => ({
+    setTime: (t) => place(t, true),
+    zoomBy: (factor) => setZoom(pps * factor),
+    fit: () => setZoom(centered ? fitPps : null),
+  }), [place, pps, centered, fitPps]);
+
+  // Nagyításkor és átrendezéskor a lejátszófej a helyén marad a képernyőn.
+  const previousPps = useRef(pps);
+  useLayoutEffect(() => {
+    const el = scroller.current!;
+    if (!centered && previousPps.current !== pps) {
+      const onScreen = PAD + time.current * previousPps.current - el.scrollLeft;
+      el.scrollLeft = PAD + time.current * pps - onScreen;
+    }
+    previousPps.current = pps;
+    place(Math.min(time.current, total), false);
+  }, [pps, centered, width, total, place]);
+
+  const onScroll = () => {
+    const el = scroller.current!;
+    setScroll(el.scrollLeft);
+    if (!centered || drag || Math.abs(el.scrollLeft - expectedScroll.current) < 1.5) return;
+    expectedScroll.current = el.scrollLeft;
+    time.current = Math.min(Math.max(el.scrollLeft / pps, 0), total);
+    fromScroll.current = true;
+    onScrub(time.current);
+    fromScroll.current = false;
+  };
+
+  // Ctrl + görgő (vagy érintőpadon csippentés): nagyítás. Sima görgő: vízszintes mozgás.
+  useEffect(() => {
+    const el = scroller.current!;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        setZoom(pps * Math.exp(-event.deltaY * 0.004));
+      } else if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && el.scrollWidth > el.clientWidth) {
+        event.preventDefault();
+        el.scrollLeft += event.deltaY;
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [pps]);
+
+  // Csippentés telefonon.
+  useEffect(() => {
+    const el = scroller.current!;
+    let base: { distance: number; pps: number } | null = null;
+    const distance = (e: TouchEvent) => Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY,
+    );
+    const start = (e: TouchEvent) => {
+      if (e.touches.length === 2) base = { distance: distance(e), pps };
+    };
+    const moveTouch = (e: TouchEvent) => {
+      if (!base || e.touches.length !== 2) return;
+      e.preventDefault();
+      setZoom(base.pps * (distance(e) / base.distance));
+    };
+    const end = () => { base = null; };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', moveTouch, { passive: false });
+    el.addEventListener('touchend', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', moveTouch);
+      el.removeEventListener('touchend', end);
+    };
+  }, [pps]);
+
+  const timeAt = (clientX: number) => {
+    const el = scroller.current!;
+    const x = clientX - el.getBoundingClientRect().left + el.scrollLeft - pad;
+    return Math.min(Math.max(x / pps, 0), total);
+  };
+
+  const scrub = (event: ReactPointerEvent<HTMLDivElement>) => {
+    onScrubStart();
+    if (centered || event.button !== 0) return;
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const go = (e: { clientX: number }) => {
+      const t = timeAt(e.clientX);
+      place(t, false);
+      onScrub(t);
+    };
+    go(event);
+    const moveTo = (e: PointerEvent) => go(e);
+    const stop = () => {
+      target.removeEventListener('pointermove', moveTo);
+      target.removeEventListener('pointerup', stop);
+      target.removeEventListener('pointercancel', stop);
+    };
+    target.addEventListener('pointermove', moveTo);
+    target.addEventListener('pointerup', stop);
+    target.addEventListener('pointercancel', stop);
+  };
+
+  const startTrim = (event: ReactPointerEvent<HTMLElement>, index: number, edge: 'in' | 'out') => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    onScrubStart();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const clip = clips[index];
+    const limit = sources.get(clip.sourceId)!.duration;
+    const x0 = event.clientX;
+    let value = clip[edge];
+    const moveTo = (e: PointerEvent) => {
+      const raw = clip[edge] + (e.clientX - x0) / pps;
+      value = edge === 'in'
+        ? Math.min(Math.max(raw, 0), clip.out - MIN_CLIP)
+        : Math.max(Math.min(raw, limit), clip.in + MIN_CLIP);
+      setDrag({ index, edge, value });
+      onTrimPreview(index, edge, value);
+    };
+    const finish = (commit: boolean) => {
+      handle.removeEventListener('pointermove', moveTo);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', abort);
+      setDrag(null);
+      onTrim(index, edge, commit ? value : clip[edge]);
+    };
+    const up = () => finish(true);
+    const abort = () => finish(false);
+    handle.addEventListener('pointermove', moveTo);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', abort);
+  };
+
+  const viewFrom = scroll - pad - width * 0.5;
+  const viewTo = scroll - pad + width * 1.5;
+  const tick = TICKS.find((t) => t * pps >= 72) ?? 7200;
+  const ticks: number[] = [];
+  for (let t = Math.max(0, Math.floor(viewFrom / pps / tick) * tick); t <= total && t * pps <= viewTo; t += tick) ticks.push(t);
+
+  return (
+    <section className={`timeline${centered ? ' centered' : ''}`} aria-label="Idősáv">
+      <div className="tl-scroll" ref={scroller} onScroll={onScroll}>
+        <div className="tl-track" style={{ width: total * pps + 2 * pad + addWidth }} onPointerDown={scrub}>
+          <div className="tl-ruler" aria-hidden="true">
+            {ticks.map((t) => <span key={t} style={{ left: pad + t * pps }}>{formatTime(t, tick < 1)}</span>)}
+          </div>
+          <div className="tl-clips">
+            {clips.map((clip, i) => {
+              let x = pad + clipStart(clips, i) * pps;
+              let shown = clip;
+              if (drag) {
+                const delta = (drag.value - clips[drag.index][drag.edge]) * pps;
+                if (i === drag.index) {
+                  shown = { ...clip, [drag.edge]: drag.value };
+                  if (drag.edge === 'in') x += delta;
+                } else if (i > drag.index && drag.edge === 'out') {
+                  x += delta;
+                }
+              }
+              const source = sources.get(clip.sourceId)!;
+              return (
+                <ClipView key={clip.id} clip={shown} source={source} x={x} pps={pps} thumbs={thumbs}
+                  viewFrom={viewFrom + pad} viewTo={viewTo + pad} current={i === current} label={`${i + 1}. ${source.name}`}
+                  onTrimStart={(e, edge) => startTrim(e, i, edge)} />
+              );
+            })}
+            {!centered && clips.length > 0 && (
+              <button type="button" className="tl-add" aria-label="Videó hozzáadása" style={{ left: pad + total * pps + 10 }}
+                onPointerDown={(e) => e.stopPropagation()} onClick={onAdd}><Icon name="plus" size={26} /></button>
+            )}
+          </div>
+          {!centered && <div className="playhead" ref={playhead} aria-hidden="true" />}
+        </div>
+      </div>
+      {centered && <div className="playhead" ref={playhead} aria-hidden="true" />}
+    </section>
+  );
+}
+
+interface ClipViewProps {
+  clip: Clip;
+  source: Source;
+  x: number;
+  pps: number;
+  thumbs: ThumbStore;
+  viewFrom: number;
+  viewTo: number;
+  current: boolean;
+  label: string;
+  onTrimStart: (event: ReactPointerEvent<HTMLElement>, edge: 'in' | 'out') => void;
+}
+
+function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, label, onTrimStart }: ClipViewProps) {
+  const width = clipLength(clip) * pps;
+  const step = TILE / pps;
+  const tiles: number[] = [];
+  // A képek a forrás idejéhez vannak rögzítve, így vágás közben nem ugrálnak.
+  const from = Math.max(clip.in, clip.in + (viewFrom - x) / pps);
+  const to = Math.min(clip.out, clip.in + (viewTo - x) / pps);
+  for (let k = Math.floor(from / step); k * step < to; k++) tiles.push(k);
+
+  const narrow = current && width < 84;
+  return (
+    <div className={`clip${current ? ' current' : ''}${narrow ? ' narrow' : ''}`} style={{ transform: `translateX(${x}px)`, width: Math.max(width - 3, 2) }}>
+      <div className="clip-film">
+        {tiles.map((k) => (
+          <Tile key={k} left={(k * step - clip.in) * pps} source={source} thumbs={thumbs}
+            time={Math.min((k + 0.5) * step, source.duration)} step={step} />
+        ))}
+      </div>
+      {width > (current ? 130 : 64) && (
+        <span className="clip-label">
+          {clip.muted && <Icon name="mute" size={15} />}
+          <span className="clip-name">{label}</span>
+          <span>{formatTime(clipLength(clip))}</span>
+        </span>
+      )}
+      {current && (['in', 'out'] as const).map((edge) => (
+        <div key={edge} className={`handle ${edge}`} onPointerDown={(e) => onTrimStart(e, edge)}>
+          <Icon name="grip" size={16} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Tile({ left, source, thumbs, time, step }: { left: number; source: Source; thumbs: ThumbStore; time: number; step: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => thumbs.request(source, time, step, (thumb) => {
+    const el = canvas.current;
+    if (!el) return;
+    // Kitöltjük a csempét, a kép közepét mutatva.
+    const scale = Math.max(el.width / thumb.width, el.height / thumb.height);
+    const w = thumb.width * scale;
+    const h = thumb.height * scale;
+    el.getContext('2d')!.drawImage(thumb, (el.width - w) / 2, (el.height - h) / 2, w, h);
+  }), [thumbs, source, time, step]);
+  return <canvas ref={canvas} className="tile" width={TILE * 1.5} height={126} style={{ left, width: TILE + 0.5 }} />;
+}

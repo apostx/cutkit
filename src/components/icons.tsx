@@ -1,0 +1,38 @@
+const paths = {
+  split: <><path d="M12 3v18" /><path d="M8 7H4v10h4M16 7h4v10h-4" /></>,
+  trimStart: <><path d="M9 4v16" /><path d="M13 7h7v10h-7" /><path d="m5 8-3 4 3 4" /></>,
+  trimEnd: <><path d="M15 4v16" /><path d="M11 7H4v10h7" /><path d="m19 8 3 4-3 4" /></>,
+  trash: <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13" />,
+  mute: <><path d="M4 9.5h4L13 5v14l-5-4.5H4z" /><path d="m17 9.5 5 5m0-5-5 5" /></>,
+  sound: <><path d="M4 9.5h4L13 5v14l-5-4.5H4z" /><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></>,
+  left: <path d="M19 12H5m6-6-6 6 6 6" />,
+  right: <path d="M5 12h14m-6-6 6 6-6 6" />,
+  undo: <><path d="M8 5 4 9l4 4" /><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3" /></>,
+  redo: <><path d="m16 5 4 4-4 4" /><path d="M20 9H10a5.5 5.5 0 0 0 0 11h3" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  save: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
+  share: <path d="M12 15V4m-4.5 4L12 3.5 16.5 8M6 12H5v8.5h14V12h-1" />,
+  play: <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />,
+  pause: <path d="M8 5v14M16 5v14" strokeWidth={3.5} />,
+  stepBack: <path d="m15 6-6 6 6 6" />,
+  stepForward: <path d="m9 6 6 6-6 6" />,
+  grip: <path d="M9 6v12M15 6v12" />,
+  zoomIn: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5M11 8.5v5M8.5 11h5" /></>,
+  zoomOut: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5M8.5 11h5" /></>,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+};
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      {paths[name]}
+    </svg>
+  );
+}
+
+export function Logo() {
+  return <span className="logo">Cut<span className="logo-cut" aria-hidden="true" />Kit</span>;
+}

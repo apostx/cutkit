@@ -1,0 +1,165 @@
+import { EncodedPacketSink, type EncodedPacket } from 'mediabunny';
+import type { OpenMedia } from '../media/open';
+import { continues } from '../model/timeline';
+import type { Segment } from '../model/types';
+import type { PlacedSegment } from './audio';
+
+const META = { metadataOnly: true } as const;
+const EPS = 1e-4;
+
+/** Egy folyamatos képszakasz, kulcskockára igazítva: ezt lehet újrakódolás nélkül átmásolni. */
+export interface FastRun {
+  sourceId: string;
+  /** Hol kezdődik a kész videóban. */
+  outStart: number;
+  /** Az első képkocka tényleges ideje a forrásban (≤ in). */
+  start: number;
+  /** Az utolsó képkocka vége a forrásban. */
+  end: number;
+  /** Az utolsó másolandó csomag sorszáma, dekódolási sorrendben. */
+  lastSequence: number;
+}
+
+export interface FastPlan {
+  runs: FastRun[];
+  /** A hang szakaszai; a némítás a képszakaszon belül is válthat. */
+  sound: PlacedSegment[];
+  duration: number;
+  /** A legnagyobb eltérés a kért és a tényleges vágás között, másodpercben. */
+  maxDrift: number;
+  /** Másolható-e a hang is, vagy azt újra kell kódolni? */
+  audio: 'none' | 'copy' | 'encode';
+}
+
+export type FastResult = { ok: true; plan: FastPlan } | { ok: false; reason: string };
+
+/** Csak ezeket a kodekeket tesszük változatlanul MP4-be. */
+const MP4_VIDEO = ['avc', 'hevc', 'vp9', 'av1'];
+const MP4_AUDIO = ['aac', 'mp3', 'opus'];
+
+/** A megtartott képkockák közül a legközelebbi olyan pont `out`-hoz, ahol rés nélkül meg lehet állni. */
+function pickEnd(gop: EncodedPacket[], out: number) {
+  // A B-kockák miatt a dekódolási és a megjelenítési sorrend eltér. Csak ott állhatunk meg,
+  // ahol az addig dekódolt kockák megjelenítési sorrendben is hézagmentesek.
+  const sorted = gop.map((p) => p.timestamp).sort((a, b) => a - b);
+  let max = -Infinity;
+  let latest = gop[0];
+  let best: { sequence: number; end: number } | null = null;
+  gop.forEach((packet, i) => {
+    if (packet.timestamp > max) {
+      max = packet.timestamp;
+      latest = packet;
+    }
+    if (max !== sorted[i]) return;
+    const end = max + latest.duration;
+    if (!best || Math.abs(end - out) < Math.abs(best.end - out) - EPS) {
+      best = { sequence: packet.sequenceNumber, end };
+    }
+  });
+  return best as { sequence: number; end: number } | null;
+}
+
+async function align(media: OpenMedia, segment: { in: number; out: number }) {
+  const sink = new EncodedPacketSink(media.video);
+  const startKey = (await sink.getKeyPacket(segment.in + EPS, META)) ?? (await sink.getFirstKeyPacket(META));
+  if (!startKey) throw new Error('A videóban nincs kulcskocka.');
+  const endKey = (await sink.getKeyPacket(segment.out - EPS, META)) ?? startKey;
+
+  const gop: EncodedPacket[] = [];
+  for await (const packet of sink.packets(endKey, undefined, META)) {
+    if (packet.type === 'key' && packet.sequenceNumber !== endKey.sequenceNumber) break;
+    // Nyílt GOP: a kulcskocka előtti képek az előző (kivágott) részre hivatkoznának.
+    if (packet.timestamp < startKey.timestamp) continue;
+    gop.push(packet);
+  }
+  const end = pickEnd(gop, segment.out);
+  if (!end) throw new Error('Nem található vágási pont.');
+  return { start: startKey.timestamp, end: end.end, lastSequence: end.sequence };
+}
+
+function sameBytes(a: AllowSharedBufferSource | undefined, b: AllowSharedBufferSource | undefined): boolean {
+  if (!a || !b) return a === b;
+  const view = (x: AllowSharedBufferSource) =>
+    ArrayBuffer.isView(x) ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : new Uint8Array(x);
+  const x = view(a);
+  const y = view(b);
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+}
+
+/** Megnézi, összefűzhetők-e a szakaszok újrakódolás nélkül, és mennyit csúsznak közben a vágások. */
+export async function planFast(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastResult> {
+  const used = [...new Set(segments.map((s) => s.sourceId))].map((id) => media.get(id)!);
+
+  const first = used[0];
+  const codec = await first.video.getCodec();
+  if (!codec || !MP4_VIDEO.includes(codec)) {
+    return { ok: false, reason: 'Ezt a videóformátumot csak újrakódolva lehet MP4-be menteni.' };
+  }
+  const config = await first.video.getDecoderConfig();
+  const rotation = await first.video.getRotation();
+  for (const other of used.slice(1)) {
+    const c = await other.video.getDecoderConfig();
+    const same = c && config
+      && c.codec === config.codec
+      && c.codedWidth === config.codedWidth
+      && c.codedHeight === config.codedHeight
+      && sameBytes(c.description, config.description)
+      && (await other.video.getRotation()) === rotation;
+    if (!same) {
+      return { ok: false, reason: 'A behozott videók felvételi beállításai eltérnek, ezért össze kell őket kódolni.' };
+    }
+  }
+
+  // Ami a forrásban is folytatódik, az a kép szempontjából egy szakasz, akkor is, ha a hang némára vált.
+  const groups: Segment[][] = [];
+  for (const segment of segments) {
+    const group = groups[groups.length - 1];
+    if (group && continues(group[group.length - 1], segment)) group.push(segment);
+    else groups.push([segment]);
+  }
+
+  const runs: FastRun[] = [];
+  const sound: PlacedSegment[] = [];
+  let maxDrift = 0;
+  let outStart = 0;
+  for (const group of groups) {
+    const { sourceId, in: from } = group[0];
+    const { out: to } = group[group.length - 1];
+    const run = { sourceId, outStart, ...(await align(media.get(sourceId)!, { in: from, out: to })) };
+
+    const previous = runs[runs.length - 1];
+    if (previous?.sourceId === sourceId && previous.start < run.start + EPS && run.start < previous.end - EPS) {
+      return { ok: false, reason: 'Az egyik kivágott rész ehhez túl rövid, ott a videó egy része megismétlődne.' };
+    }
+    runs.push(run);
+    maxDrift = Math.max(maxDrift, Math.abs(run.start - from), Math.abs(run.end - to));
+
+    group.forEach((segment, i) => {
+      const start = i === 0 ? run.start : segment.in;
+      const end = i === group.length - 1 ? run.end : segment.out;
+      if (end > start) sound.push({ sourceId, start, end, outStart: outStart + start - run.start, muted: segment.muted });
+    });
+    outStart += run.end - run.start;
+  }
+  return { ok: true, plan: { runs, sound, duration: outStart, maxDrift, audio: await planAudio(segments, media) } };
+}
+
+async function planAudio(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastPlan['audio']> {
+  const audible = segments.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
+  if (audible.length === 0) return 'none';
+  if (audible.length < segments.length) return 'encode';
+  const tracks = [...new Set(audible.map((s) => media.get(s.sourceId)!.audio!))];
+  const codec = await tracks[0].getCodec();
+  if (!codec || !MP4_AUDIO.includes(codec)) return 'encode';
+  const config = await tracks[0].getDecoderConfig();
+  for (const track of tracks.slice(1)) {
+    const c = await track.getDecoderConfig();
+    const same = c && config
+      && c.codec === config.codec
+      && c.sampleRate === config.sampleRate
+      && c.numberOfChannels === config.numberOfChannels
+      && sameBytes(c.description, config.description);
+    if (!same) return 'encode';
+  }
+  return 'copy';
+}
