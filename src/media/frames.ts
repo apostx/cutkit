@@ -10,10 +10,13 @@ export async function* rawFrames(track: InputVideoTrack, from: number, to: numbe
   const start = (await sink.getKeyPacket(from)) ?? (await sink.getFirstKeyPacket());
   if (!start) return;
   // Dekódolási sorrendben az utolsó csomag, amire még szükség van.
+  // Nyílt GOP-nál a következő kulcskocka után is jöhet olyan kocka, ami még előtte jelenik meg.
   let last = start.sequenceNumber;
+  let end: number | null = null;
   const metaStart = (await sink.getKeyPacket(start.timestamp + 1e-6, { metadataOnly: true }))!;
   for await (const packet of sink.packets(metaStart, undefined, { metadataOnly: true })) {
-    if (packet.type === 'key' && packet.timestamp >= to) break;
+    if (end !== null && packet.timestamp > end) break;
+    if (packet.type === 'key' && packet.timestamp >= to) end ??= packet.timestamp;
     if (packet.timestamp < to) last = packet.sequenceNumber;
   }
 

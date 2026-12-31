@@ -1,5 +1,6 @@
 import { EncodedPacket, EncodedPacketSink, type InputVideoTrack } from 'mediabunny';
 import { Unsupported, isIdr } from '../bitstream/avc';
+import { hevcRestart, isHevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
 import { groupRuns, videoMismatch } from './fastPlan';
@@ -20,7 +21,7 @@ export type SmartPart =
   };
 
 export interface SmartPlan {
-  codec: 'avc' | 'vp9';
+  codec: 'avc' | 'hevc' | 'vp9';
   parts: SmartPart[];
   duration: number;
 }
@@ -47,7 +48,7 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
   if (mismatch) throw new Unsupported(mismatch);
   const firstTrack = media.get(segments[0].sourceId)!.video;
   const codec = await firstTrack.getCodec();
-  if (codec !== 'avc' && codec !== 'vp9') throw new Unsupported('Ehhez a videóformátumhoz még nincs okos mentés.');
+  if (codec !== 'avc' && codec !== 'hevc' && codec !== 'vp9') throw new Unsupported('Ehhez a videóformátumhoz még nincs okos mentés.');
   const { num, den } = await firstTrack.getPixelAspectRatio();
   if (num !== den) throw new Unsupported('A videó képpontjai nem négyzetesek.');
 
@@ -68,24 +69,30 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
       outStart += length;
       continue;
     }
-    if (codec === 'avc') {
+    if (codec !== 'vp9') {
       const packet = await sink.getKeyPacket(first.timestamp + 1e-6);
-      if (!packet || !isIdr(packet.data, 4)) throw new Unsupported('A felvétel kulcskockái nem önállóak.');
+      if (!packet || !(codec === 'avc' ? isIdr : isHevcRestart)(packet.data, 4)) throw new Unsupported('A felvétel kulcskockái nem önállóak.');
     }
 
     // A vége: megállhatunk-e pont itt, vagyis minden kért kocka megvan-e az első fölösleges előtt?
     const lastKey = (await sink.getKeyPacket(to - SAME, META))!;
     const gop: EncodedPacket[] = [];
-    let stop = Infinity;
+    let next: EncodedPacket | null = null;
+    let early = false;
     for await (const packet of sink.packets(lastKey, undefined, META)) {
-      if (packet.type === 'key' && packet.sequenceNumber !== lastKey.sequenceNumber) {
-        stop = packet.sequenceNumber;
-        break;
+      if (next) {
+        // Nyílt GOP: a következő kulcskocka után még jöhet olyan kocka, ami előtte jelenik meg.
+        if (packet.timestamp > next.timestamp) break;
+        early ||= packet.timestamp < to - SAME;
+      } else if (packet.type === 'key' && packet.sequenceNumber !== lastKey.sequenceNumber) {
+        next = packet;
+      } else {
+        gop.push(packet);
       }
-      gop.push(packet);
     }
+    let stop = next?.sequenceNumber ?? Infinity;
     const wanted = gop.filter((p) => p.timestamp < to - SAME).length;
-    const clean = gop.slice(0, wanted).every((p) => p.timestamp < to - SAME);
+    const clean = !early && gop.slice(0, wanted).every((p) => p.timestamp < to - SAME);
     if (clean) stop = gop[wanted]?.sequenceNumber ?? stop;
     else stop = lastKey.sequenceNumber;
 
@@ -95,7 +102,8 @@ export async function planSmart(segments: Segment[], media: Map<string, OpenMedi
       // Ha a felvétel képe eleve később kezdődik (telefonnál gyakori), nincs mit kódolni előtte.
       if (before && first.timestamp > from + SAME) encode(from, first.timestamp);
       parts.push({ kind: 'copy', sourceId, from: first.timestamp, stop, outStart: outStart + Math.max(0, first.timestamp - from) });
-      if (!clean) encode(lastKey.timestamp, to);
+      // Nyílt GOP-nál az utolsó kulcskocka elé eső kockák is ide tartoznak, mert utána vannak tárolva.
+      if (!clean) encode(Math.min(...gop.map((p) => p.timestamp)), to);
     }
     outStart += length;
   }
@@ -121,7 +129,9 @@ export async function* smartPackets(
     if (!start) throw new Error('A vágási pont nem olvasható.');
     for await (const packet of sink.packets(start)) {
       if (packet.sequenceNumber >= part.stop) break;
-      yield packet.clone({ timestamp: at(packet.timestamp) });
+      if (packet.timestamp < start.timestamp) continue; // nyílt GOP: ezek a kivágott részre épülnének
+      const restart = plan.codec === 'hevc' && packet.sequenceNumber === start.sequenceNumber;
+      yield packet.clone({ timestamp: at(packet.timestamp), ...(restart && { data: hevcRestart(packet.data, 4) }) });
     }
   }
 }

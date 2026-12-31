@@ -147,10 +147,10 @@ export function isIdr(packet: Uint8Array, lengthSize: number): boolean {
   return false;
 }
 
-export interface AvcMerge {
-  /** Az eredeti fejléc, kiegészítve az újrakódolt rész képparamétereivel. */
+export interface StreamMerge {
+  /** Az eredeti fejléc, kiegészítve az újrakódolt rész paramétereivel. */
   description: Uint8Array<ArrayBuffer>;
-  /** Az újrakódolt csomag átírva az eredeti felvétel fejlécére. Sorban kell hívni. */
+  /** Az újrakódolt csomag átírva úgy, hogy az eredeti sávba illeszkedjen. Sorban kell hívni. */
   rewrite(packet: Uint8Array): Uint8Array<ArrayBuffer>;
 }
 
@@ -161,7 +161,7 @@ export interface AvcMerge {
  * tömörített képadat bitre változatlan marad. Így a dekódoló egyetlen, végig azonos beállítású
  * folyamot lát. (Két külön SPS is szabályos volna, de a váltásnál több dekódoló kockákat dob el.)
  */
-export function mergeAvc(original: AvcConfig, encoded: AvcConfig): AvcMerge {
+export function mergeAvc(original: AvcConfig, encoded: AvcConfig): StreamMerge {
   require(original.lengthSize === 4 && encoded.lengthSize === 4, 'Nem támogatott H.264 csomagolás.');
   require(original.sps.length === 1 && encoded.sps.length === 1, 'Több paraméterkészlet nem támogatott.');
   const from = parseSps(encoded.sps[0]);

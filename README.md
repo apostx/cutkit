@@ -3,7 +3,7 @@
 Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. Nincs szerver: a videó nem hagyja el az eszközt.
 
 - Több videó behozása, kettévágás, a széle levágása, törlés, sorrend, némítás, visszavonás
-- **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264 és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Más formátumnál (pl. HEVC) a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
+- **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264, HEVC és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Ha ezt az eszköz nem tudja (pl. nincs HEVC-kódolója), a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
@@ -24,14 +24,21 @@ npm run e2e     # teljes folyamat böngészőben, gépen és telefonnézetben
 ```
 
 A képkockára pontos ellenőrzésekhez a tesztek `ffmpeg`-et használnak, ha telepítve van; nélküle ezek kimaradnak.
-Az okos mentést a GStreamer `openh264dec` elemével is ellenőrzik, ha elérhető.
+Az okos mentést egy második dekódolóval is ellenőrzik, ha elérhető: a GStreamer `openh264dec` elemével és a
+`libde265-dec265` programmal.
 
 ### Hogyan működik az okos mentés?
 
 Másolni csak kulcskockától lehet, ezért a vágás és a következő kulcskocka közti kockákat a böngésző újrakódolja.
 Ezek más paraméterkészlettel (SPS) készülnek, mint a felvétel. Két SPS egy sávban szabályos, de a váltásnál több
 dekódoló kockákat dob el, ezért az újrakódolt szeletek fejlécét az eredeti SPS szerint írjuk újra; a tömörített
-képadat nem változik. A mentőlap megnyitásakor a program ezen az eszközön ki is próbál egy illesztést, és ha
+képadat nem változik.
+
+A HEVC-nél az SPS a tömörítés eszközeit is megadja, ezért ott az újrakódolt rész megtartja a sajátját, új
+azonosítóval, de az eredetivel egyező képtároló-leírással; a szabvány így nem enged kockát eldobni a váltásnál.
+A nyílt GOP-ú felvételek kulcskockáját (CRA) illesztésnél BLA-nak jelöljük, mert az kezd új képsorozatot.
+
+A mentőlap megnyitásakor a program ezen az eszközön ki is próbál egy illesztést, és ha
 kocka veszne el vagy a színek eltérnének, visszavált a kulcskockás módra.
 
 ## Közzététel
@@ -48,7 +55,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
 | `src/picture` | Képjavítás: elemzés mintakockákon, javítás WebGL-lel |
-| `src/bitstream` | H.264 szeletfejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
+| `src/bitstream` | H.264 és HEVC fejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
 | `src/audio` | Szünetkeresés és hangjavítás: zajtanulás és -szűrés, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
 | `src/export` | Mentés Web Workerben: `smart` (okos), `fastPlan` (kulcskockás) vagy teljes újrakódolás; a kimenet közvetlenül lemezre megy |
 
@@ -63,4 +70,4 @@ A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást
 | Safari 16.4–18 | igen | csak hang nélküli vagy teljesen némított videónál |
 | Firefox (gép) | igen | igen, ha a videó formátumát ismeri |
 
-Kipróbálva: Chrome, gépen és Android-méretű nézetben. A Safari és a Firefox sora a böngészők dokumentált képességein alapul, valódi eszközön még nincs tesztelve.
+Kipróbálva: Chrome, gépen és Android-méretű nézetben. A Safari és a Firefox sora a böngészők dokumentált képességein alapul, valódi eszközön még nincs tesztelve. A HEVC okos mentést önálló dekódolók igazolják, böngészőben még nem futott: a tesztkörnyezet Chrome-ja nem kezel HEVC-t.

@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BufferTarget, EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, Output, type InputVideoTrack } from 'mediabunny';
 import { describe, expect, it } from 'vitest';
-import { mergeAvc, parseAvcConfig } from '../src/bitstream/avc';
+import { mergeAvc, nalUnits, parseAvcConfig } from '../src/bitstream/avc';
+import { mergeHevc, parseHevcConfig } from '../src/bitstream/hevc';
 import { BitReader, BitWriter, escape, unescape } from '../src/bitstream/bits';
+import { hevcNames } from '../src/export/coder';
 import { planSmart, smartPackets, type CodedFrame, type FrameCoder, type SmartPart } from '../src/export/smart';
 import { snapSegments } from '../src/export/snap';
 import { openMedia, type OpenMedia } from '../src/media/open';
@@ -18,14 +20,31 @@ const bytes = (x: AllowSharedBufferSource) => (ArrayBuffer.isView(x) ? new Uint8
 const seg = (from: number, to: number): Segment => ({ sourceId: 'a', in: from / 30, out: to / 30, muted: false });
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
-const hasOpenH264 = spawnSync('gst-inspect-1.0', ['openh264dec']).status === 0;
+/** Az ffmpegtől független dekódolók. */
+const SECOND = { avc: ['gst-inspect-1.0', 'openh264dec'], hevc: ['which', 'libde265-dec265'] };
+const hasSecond = (codec: keyof typeof SECOND) => spawnSync(SECOND[codec][0], [SECOND[codec][1]]).status === 0;
 /** Kockánkénti ellenőrzőösszeg: két kocka csak akkor egyezik, ha minden képpontja azonos. */
 const hashes = (file: string) => execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-map', '0:v', '-fps_mode', 'passthrough', '-f', 'framemd5', '-'], { encoding: 'utf8' })
   .split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(',').pop()!.trim());
 
-const openH264 = (file: string) => {
-  const raw = join(mkdtempSync(join(tmpdir(), 'cutkit-')), 'out.yuv');
-  execFileSync('gst-launch-1.0', ['-q', 'filesrc', `location=${file}`, '!', 'qtdemux', '!', 'h264parse', '!', 'openh264dec', '!', 'filesink', `location=${raw}`]);
+/** Nyers HEVC folyam, elöl egyszer a fejléccel, ahogy a fájlban van. */
+async function rawHevc(file: string): Promise<Uint8Array> {
+  const { video } = await openMedia(new Blob([readFileSync(file)]));
+  const config = parseHevcConfig(bytes((await video.getDecoderConfig())!.description!));
+  const nals = config.arrays.flatMap((a) => a.nals);
+  for await (const packet of new EncodedPacketSink(video).packets()) nals.push(...nalUnits(packet.data, 4));
+  return Buffer.concat(nals.flatMap((nal) => [Uint8Array.of(0, 0, 0, 1), nal]));
+}
+
+const secondDecoder = async (file: string, codec: keyof typeof SECOND) => {
+  const folder = mkdtempSync(join(tmpdir(), 'cutkit-'));
+  const raw = join(folder, 'out.yuv');
+  if (codec === 'avc') {
+    execFileSync('gst-launch-1.0', ['-q', 'filesrc', `location=${file}`, '!', 'qtdemux', '!', 'h264parse', '!', 'openh264dec', '!', 'filesink', `location=${raw}`]);
+  } else {
+    writeFileSync(join(folder, 'in.265'), await rawHevc(file));
+    execFileSync('libde265-dec265', ['-q', '-o', raw, join(folder, 'in.265')], { stdio: 'ignore' });
+  }
   const data = readFileSync(raw);
   const size = (160 * 96 * 3) / 2;
   return Array.from({ length: data.length / size }, (_, i) => createHash('md5').update(data.subarray(i * size, (i + 1) * size)).digest('hex'));
@@ -33,7 +52,6 @@ const openH264 = (file: string) => {
 
 /** Böngésző híján az „újrakódolt” kockák egy másik beállítással készült, előre elkészített fájlból jönnek. */
 class FileCoder implements FrameCoder {
-  used: number[] = [];
   constructor(private readonly media: OpenMedia, private readonly rewrite: (data: Uint8Array) => Uint8Array) {}
   async *encode(_: InputVideoTrack, from: number, to: number): AsyncGenerator<CodedFrame> {
     const sink = new EncodedPacketSink(this.media.video);
@@ -41,23 +59,24 @@ class FileCoder implements FrameCoder {
     if (Math.abs(start.timestamp - from) > 1e-3) throw new Error('A próbafájlban itt nincs kulcskocka.');
     for await (const p of sink.packets(start)) {
       if (p.timestamp > to - 1e-3) break;
-      this.used.push(Math.round(p.timestamp * 30));
       yield { data: this.rewrite(p.data), type: p.type, timestamp: p.timestamp, duration: p.duration };
     }
   }
 }
 
-async function render(other: string, segments: Segment[]) {
-  const media = new Map([['a', await load('okos-eredeti.mp4')]]);
+async function render(source: string, other: string, segments: Segment[]) {
+  const media = new Map([['a', await load(source)]]);
   const track = media.get('a')!.video;
   const config = (await track.getDecoderConfig())!;
   const alternative = await load(other);
-  const merge = mergeAvc(parseAvcConfig(bytes(config.description!)), parseAvcConfig(bytes((await alternative.video.getDecoderConfig())!.description!)));
+  const headers = [config.description!, (await alternative.video.getDecoderConfig())!.description!].map(bytes);
+  const codec = (await track.getCodec()) as keyof typeof SECOND;
+  const merge = codec === 'hevc' ? mergeHevc(headers[0], headers[1]) : mergeAvc(parseAvcConfig(headers[0]), parseAvcConfig(headers[1]));
   const coder = new FileCoder(alternative, merge.rewrite);
   const plan = await planSmart(segments, media);
 
   const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
-  const video = new EncodedVideoPacketSource('avc');
+  const video = new EncodedVideoPacketSource(codec);
   output.addVideoTrack(video);
   await output.start();
   const times: number[] = [];
@@ -70,7 +89,7 @@ async function render(other: string, segments: Segment[]) {
   await output.finalize();
   const file = join(mkdtempSync(join(tmpdir(), 'cutkit-')), 'out.mp4');
   writeFileSync(file, new Uint8Array(output.target.buffer!));
-  return { plan, file, times: times.sort((a, b) => a - b), recoded: new Set(coder.used) };
+  return { codec, plan, file, times: times.sort((a, b) => a - b) };
 }
 
 const shape = (parts: SmartPart[]) => parts.map((p) => `${p.kind} ${Math.round(p.from * 30)}`);
@@ -86,6 +105,16 @@ describe('okos mentés terve', () => {
   });
   it('a végét is, ha a B-kockák miatt nem lehet pont ott megállni', async () => {
     expect(shape((await plan(seg(10, 75))).parts)).toEqual(['encode 10', 'copy 30', 'encode 60']);
+  });
+  it('nyílt GOP-ú HEVC: a kulcskocka elé eső kockák sem maradnak ki', async () => {
+    const hevc = async (...segments: Segment[]) => shape((await planSmart(segments, new Map([['a', await load('okos-hevc.mp4')]]))).parts);
+    // A 60-as kulcskocka után tárolt 57-59. kocka a másolt részhez és a végéhez is hozzátartozik.
+    const [head, copy, tail] = await hevc(seg(10, 75));
+    expect([head, copy]).toEqual(['encode 10', 'copy 30']);
+    expect(Number(tail.replace('encode ', ''))).toBeLessThan(60);
+    expect(await hevc(seg(60, 120))).toEqual(['copy 60']);
+    // 30-tól 60-ig sincs tiszta vég: az utolsó kockák a 60-as kulcskocka után jönnek.
+    expect(await hevc(seg(30, 60))).toEqual(['encode 30']);
   });
   it('ha a kép csak a hang után kezdődik, nem tervez üres részt az elejére', async () => {
     // A mintavideó képe 1 mp-cel későbbre tolva, mint amikor a telefon előbb indítja a hangot.
@@ -120,31 +149,44 @@ it('a kocka közepére eső vágás a kocka elejére kerül, a végek a helyük�
 });
 
 describe.skipIf(!hasFfmpeg)('okos mentés: képkockára pontos, és bitre azonos', () => {
-  for (const other of ['okos-cabac.mp4', 'okos-cavlc.mp4']) {
-    it(other, async () => {
-      const wanted = [[10, 75], [80, 88], [95, 120], [5, 30]] as const;
-      const { file, times, recoded } = await render(other, wanted.map(([a, b]) => seg(a, b)));
+  const usual = [[10, 75], [80, 88], [95, 120], [30, 45], [5, 30]];
+  const cases: { source: string; other: string; wanted: number[][]; untouched: [number, number] }[] = [
+    { source: 'okos-eredeti.mp4', other: 'okos-cabac.mp4', wanted: usual, untouched: [30, 60] },
+    { source: 'okos-eredeti.mp4', other: 'okos-cavlc.mp4', wanted: usual, untouched: [30, 60] },
+    // Nyílt GOP-ú (CRA) HEVC felvétel, eltérő blokkméretű és eszközkészletű kódolókkal. Az első csupa
+    // kulcskocka, a másodikban ötkockánként van egy, ezért ott a vágások is ötös határra esnek. A végén egy
+    // korábbi rész következik egy későbbi után: itt számít, hogy a kulcskocka új képsorozatot kezd-e.
+    { source: 'okos-hevc.mp4', other: 'okos-hevc-16.mp4', wanted: [...usual, [33, 101], [0, 90]], untouched: [30, 55] },
+    { source: 'okos-hevc.mp4', other: 'okos-hevc-32.mp4', wanted: [[35, 120], [80, 90], [5, 20], [60, 120], [30, 120]], untouched: [60, 120] },
+  ];
+  for (const { source, other, wanted, untouched } of cases) {
+    it(`${source} + ${other}`, async () => {
+      const { codec, file, times } = await render(source, other, wanted.map(([a, b]) => seg(a, b)));
       const frames = wanted.flatMap(([a, b]) => Array.from({ length: b - a }, (_, i) => a + i));
       times.forEach((t, i) => expect(t).toBeCloseTo(i / 30, 3));
 
-      const original = hashes(path('okos-eredeti.mp4'));
+      const original = hashes(path(source));
       const alternative = hashes(path(other));
       const got = hashes(file);
       expect(got).toHaveLength(frames.length);
       got.forEach((hash, i) => expect([original[frames[i]], alternative[frames[i]]]).toContain(hash));
-      // A kulcskockák közti teljes részek érintetlenek.
-      for (let f = 30; f < 60; f++) expect(got[f - 10]).toBe(original[f]);
-      expect(recoded.has(45)).toBe(false);
+      // A kulcskockák közti részek érintetlenek.
+      for (let f = untouched[0]; f < untouched[1]; f++) expect(got[f - wanted[0][0]]).toBe(original[f]);
 
-      if (hasOpenH264) {
-        // Második, független dekódoló: itt derült ki, hogy két külön SPS-nél kockák vesznének el.
-        // (A B-kockákat az ffmpegtől kissé eltérően számolja, ezért önmagához mérjük.)
-        const [first, second, joined] = [path('okos-eredeti.mp4'), path(other), file].map(openH264);
+      if (hasSecond(codec)) {
+        // Második, független dekódoló: H.264-nél itt derült ki, hogy két külön SPS-nél kockák vesznének el.
+        // (Az OpenH264 a B-kockákat az ffmpegtől kissé eltérően számolja, ezért önmagához mérjük.)
+        const [first, second, joined] = await Promise.all([path(source), path(other), file].map((f) => secondDecoder(f, codec)));
         expect(joined).toHaveLength(frames.length);
         joined.forEach((hash, i) => expect([first[frames[i]], second[frames[i]]]).toContain(hash));
       }
     });
   }
+});
+
+it('HEVC kódolónevek: ugyanaz a profil, a képmérethez elég szinttel', () => {
+  expect(hevcNames('hvc1.1.6.L60.90', 3840, 2160, 30)).toEqual(['hvc1.1.6.L60.90', 'hvc1.1.6.L153.B0']);
+  expect(hevcNames('hev1.2.4.H156.B0', 3840, 2160, 60)[1]).toBe('hvc1.2.4.H156.B0');
 });
 
 it('bitműveletek: eltolt másolás és védőbájtok', () => {

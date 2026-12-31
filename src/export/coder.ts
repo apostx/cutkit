@@ -1,5 +1,6 @@
 import { EncodedPacketSink, type InputVideoTrack } from 'mediabunny';
-import { Unsupported, mergeAvc, parseAvcConfig, type AvcMerge } from '../bitstream/avc';
+import { Unsupported, mergeAvc, parseAvcConfig, type StreamMerge } from '../bitstream/avc';
+import { hevcRestart, mergeHevc } from '../bitstream/hevc';
 import { rawFrames } from '../media/frames';
 import type { OpenMedia } from '../media/open';
 import { sameBytes } from './fastPlan';
@@ -10,7 +11,15 @@ const toBytes = (x: AllowSharedBufferSource) =>
 
 type Config = VideoEncoderConfig & { bitrateMode?: string };
 /** Alacsony érték = jobb minőség. Ezen a szinten szemre nem különbözik az eredetitől. */
-const QUANTIZER = { avc: 18, vp9: 16 };
+const QUANTIZER = { avc: 18, hevc: 20, vp9: 16 };
+
+/** Pl. hvc1.1.6.L60.90 → ugyanaz, és ugyanaz a profil a képmérethez szükséges szinttel. */
+export function hevcNames(source: string, width: number, height: number, framerate: number): string[] {
+  const [, profile, flags, tier, level] = /^h\w+\.(\w+)\.(\w+)\.([LH])(\d+)/.exec(source) ?? [];
+  if (!profile) return [source];
+  const lowest = width * height * framerate > 3840 * 2160 * 31 ? 156 : width * height > 1920 * 1088 ? 153 : 123;
+  return [source, `hvc1.${profile}.${flags}.${tier}${Math.max(Number(level), lowest)}.B0`];
+}
 
 /** Olyan beállítások, amiket az eredeti felvétel dekódolója is ért, a legjobbtól lefelé. */
 async function candidates(track: InputVideoTrack, codec: SmartPlan['codec']): Promise<Config[]> {
@@ -29,9 +38,11 @@ async function candidates(track: InputVideoTrack, codec: SmartPlan['codec']): Pr
     const profiles = profile === 100 ? ['6400', '4d00', '42e0'] : profile === 77 ? ['4d00', '42e0'] : profile === 66 ? ['42e0'] : [];
     names = profiles.map((p) => `avc1.${p}${suffix}`);
   }
+  if (codec === 'hevc') names = hevcNames(source.codec, width, height, framerate);
   return names.flatMap((name) => ['quantizer', 'variable'].map((bitrateMode) => ({
     codec: name, width, height, framerate, bitrate, bitrateMode,
     ...(codec === 'avc' && { avc: { format: 'avc' as const } }),
+    ...(codec === 'hevc' && { hevc: { format: 'hevc' as const } }),
   }) as Config));
 }
 
@@ -44,7 +55,7 @@ export class BrowserCoder implements FrameCoder {
   private failure: unknown = null;
   private started = false;
   private encoderDescription: Uint8Array | null = null;
-  private merge: AvcMerge | null = null;
+  private merge: StreamMerge | null = null;
   private colors: VideoColorSpaceInit | null = null;
 
   private constructor(private readonly config: Config, private readonly codec: SmartPlan['codec'], private readonly original: VideoDecoderConfig) {
@@ -83,7 +94,7 @@ export class BrowserCoder implements FrameCoder {
         await coder.encoder.flush();
         coder.check();
         if (coder.ready.length === 0) throw new Unsupported('A vágási pont nem olvasható.');
-        if (plan.codec === 'avc' && !coder.description) throw new Unsupported('A kódoló nem adott fejlécet.');
+        if (plan.codec !== 'vp9' && !coder.description) throw new Unsupported('A kódoló nem adott fejlécet.');
         coder.ready = [];
         coder.started = true;
         return coder;
@@ -97,13 +108,14 @@ export class BrowserCoder implements FrameCoder {
 
   private receive(chunk: EncodedVideoChunk, meta?: EncodedVideoChunkMetadata) {
     const description = meta?.decoderConfig?.description;
-    if (this.codec === 'avc' && description) {
+    if (this.codec !== 'vp9' && description) {
       const bytes = toBytes(description).slice();
       if (!this.encoderDescription) {
         // A kész fájl eleje már a próbakocka fejlécével íródott ki, később nem jöhet újabb.
         if (this.started) throw new Unsupported('A kódoló későn adott fejlécet.');
         this.encoderDescription = bytes;
-        this.merge = mergeAvc(parseAvcConfig(toBytes(this.original.description!)), parseAvcConfig(bytes));
+        const original = toBytes(this.original.description!);
+        this.merge = this.codec === 'avc' ? mergeAvc(parseAvcConfig(original), parseAvcConfig(bytes)) : mergeHevc(original, bytes);
         this.description = this.merge.description;
       } else if (!sameBytes(bytes, this.encoderDescription)) {
         throw new Unsupported('A kódoló menet közben beállítást váltott.');
@@ -116,7 +128,7 @@ export class BrowserCoder implements FrameCoder {
     }
     let data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
-    if (this.codec === 'avc') {
+    if (this.codec !== 'vp9') {
       if (!this.merge) throw new Unsupported('A kódoló nem adott fejlécet.');
       data = this.merge.rewrite(data);
     }
@@ -186,6 +198,62 @@ function signature(frame: VideoFrame): Uint8ClampedArray {
 const difference = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
   a.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + Math.abs(v - b[i])), 0) / (a.length * 0.75);
 
+interface Chunk {
+  data: Uint8Array;
+  type: 'key' | 'delta';
+}
+
+/** A csomagok dekódolva, kockánként egy lenyomattal, megjelenítési sorrendben. */
+async function play(config: VideoDecoderConfig, chunks: Chunk[]): Promise<Uint8ClampedArray[]> {
+  const shown: Uint8ClampedArray[] = [];
+  let failure: unknown = null;
+  const decoder = new VideoDecoder({
+    output: (frame) => {
+      shown.push(signature(frame));
+      frame.close();
+    },
+    error: (error) => { failure = error; },
+  });
+  try {
+    decoder.configure(config);
+    for (const [i, { data, type }] of chunks.entries()) {
+      while (decoder.decodeQueueSize > 8 && !failure) await new Promise((resolve) => setTimeout(resolve, 2));
+      if (failure) break;
+      decoder.decode(new EncodedVideoChunk({ data, type, timestamp: i * 33_333 }));
+    }
+    if (!failure) await decoder.flush();
+    if (failure) throw failure;
+    return shown;
+  } finally {
+    if (decoder.state !== 'closed') decoder.close();
+  }
+}
+
+/** Ennyi másolt csomagot biztosan kipróbálunk. */
+const SHORT_PROBE = 8;
+/** Nyílt GOP-nál a következő kulcskockáig is elmegyünk, ha nincs messzebb ennél. */
+const LONG_PROBE = 150;
+
+/** A másolt rész eleje. Nyílt GOP-ú felvételnél a következő kulcskockán túlig, mert ott a legkényesebb a dekódolás. */
+async function copiedStart(track: InputVideoTrack, from: number, stop: number): Promise<Chunk[]> {
+  const sink = new EncodedPacketSink(track);
+  const start = (await sink.getKeyPacket(from + 1e-6))!;
+  const packets: Chunk[] = [];
+  let key: number | null = null;
+  let open = false;
+  for await (const packet of sink.packets(start)) {
+    if (packet.sequenceNumber >= stop || packets.length > LONG_PROBE) break;
+    if (packet.timestamp < start.timestamp) continue;
+    if (key !== null) {
+      if (packet.timestamp > key) break;
+      open = true;
+    }
+    packets.push({ type: packet.type, data: packet.data });
+    if (packet.type === 'key' && packets.length > 1) key ??= packet.timestamp;
+  }
+  return open && packets.length <= LONG_PROBE ? packets : packets.slice(0, SHORT_PROBE);
+}
+
 /**
  * Önellenőrzés ezen az eszközön: egy vágás körüli pár kockát lekódol, az eredeti csomagokkal együtt
  * visszajátssza, és megnézi, hogy minden kocka megjön-e, és ugyanúgy néz-e ki. Hibánál kivételt dob.
@@ -198,49 +266,31 @@ export async function probeSmart(plan: SmartPlan, media: Map<string, OpenMedia>)
     const part = plan.parts[index < 0 ? plan.parts.findIndex((p) => p.kind === 'encode') : index];
     if (part.kind !== 'encode') return;
     const track = media.get(part.sourceId)!.video;
+    const config = (await track.getDecoderConfig())!;
     const from = Math.max(part.from, part.to - 0.15);
 
-    const expected: Uint8ClampedArray[] = [];
+    const wanted: Uint8ClampedArray[] = [];
     for await (const frame of rawFrames(track, from, part.to)) {
       const time = frame.timestamp / 1e6;
-      if (part.to - Math.max(time, from) >= SAME && time + (frame.duration ?? 0) / 1e6 - from >= SAME) expected.push(signature(frame));
+      if (part.to - Math.max(time, from) >= SAME && time + (frame.duration ?? 0) / 1e6 - from >= SAME) wanted.push(signature(frame));
       frame.close();
     }
     const coded: CodedFrame[] = [];
     for await (const frame of coder.encode(track, from, part.to)) coded.push(frame);
+    if (coded.length !== wanted.length) throw new Unsupported('A kódoló kockát hagyott ki.');
 
-    const copied: { data: Uint8Array; type: 'key' | 'delta' }[] = [];
     const next = plan.parts[index + 1];
-    if (index >= 0 && next.kind === 'copy') {
-      const sink = new EncodedPacketSink(media.get(next.sourceId)!.video);
-      const start = await sink.getKeyPacket(next.from + 1e-6);
-      for await (const packet of sink.packets(start!)) {
-        if (packet.sequenceNumber >= next.stop || copied.length === 8) break;
-        copied.push(packet);
-      }
+    const copied = index >= 0 && next.kind === 'copy'
+      ? await copiedStart(media.get(next.sourceId)!.video, next.from, next.stop) : [];
+    const joined = copied.map((chunk, i) => (i === 0 && plan.codec === 'hevc' ? { ...chunk, data: hevcRestart(chunk.data, 4) } : chunk));
+
+    // Mindkét váltást kipróbáljuk: újrakódoltról eredetire, és vissza. A másolt részt önmagában is lejátsszuk.
+    const expected = [...wanted, ...(copied.length ? [...await play(config, copied), ...wanted] : [])];
+    const shown = await play({ ...config, ...(coder.description && { description: coder.description }) }, [...coded, ...joined, ...(copied.length ? coded : [])]);
+    if (shown.length !== expected.length || shown.length !== coded.length * (copied.length ? 2 : 1) + copied.length) {
+      throw new Unsupported('Az illesztésnél kocka veszne el.');
     }
-
-    // Mindkét váltást kipróbáljuk: újrakódoltról eredetire, és vissza.
-    const chunks = [...coded, ...copied, ...(copied.length ? coded : [])];
-    const shown: Uint8ClampedArray[] = [];
-    let failure: unknown = null;
-    const decoder = new VideoDecoder({
-      output: (frame) => {
-        shown.push(signature(frame));
-        frame.close();
-      },
-      error: (error) => { failure = error; },
-    });
-    decoder.configure({ ...(await track.getDecoderConfig())!, ...(coder.description && { description: coder.description }) });
-    chunks.forEach(({ data, type }, i) => decoder.decode(new EncodedVideoChunk({ data, type, timestamp: i * 33_333 })));
-    await decoder.flush();
-    if (decoder.state !== 'closed') decoder.close();
-    if (failure) throw failure;
-
-    const n = expected.length;
-    if (coded.length !== n || shown.length !== chunks.length) throw new Unsupported('Az illesztésnél kocka veszne el.');
-    const pairs = [...expected.map((e, i) => [e, shown[i]]), ...(copied.length ? expected.map((e, i) => [e, shown[n + copied.length + i]]) : [])];
-    if (pairs.some(([a, b]) => difference(a, b) > 3)) throw new Unsupported('Az újrakódolt kockák színe eltérne.');
+    if (expected.some((e, i) => difference(e, shown[i]) > 3)) throw new Unsupported('Az illesztés körül más lenne a kép.');
   } finally {
     coder.close();
   }

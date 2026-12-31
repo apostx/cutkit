@@ -4,6 +4,7 @@ import {
 } from 'mediabunny';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { placeSound, soundDuration } from '../audio/pcm';
+import { hevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
 import { copyAudio, encodeAudio, type AudioOutput } from './audio';
@@ -89,6 +90,7 @@ async function exportFast(output: Output, options: RunOptions) {
 
   const follow = audioFollower(audio);
   let meta: EncodedVideoChunkMetadata | undefined = { decoderConfig: (await first.getDecoderConfig())! };
+  const hevc = (await first.getCodec()) === 'hevc';
   for (const run of plan.runs) {
     const sink = new EncodedPacketSink(media.get(run.sourceId)!.video);
     const startPacket = await sink.getKeyPacket(run.start + 1e-6);
@@ -99,7 +101,8 @@ async function exportFast(output: Output, options: RunOptions) {
       if (packet.timestamp < run.start) continue; // nyílt GOP bevezető kockái
       const timestamp = run.outStart + packet.timestamp - run.start;
       await follow(timestamp + AUDIO_LEAD);
-      await video.add(packet.clone({ timestamp }), meta);
+      const restart = hevc && packet.sequenceNumber === startPacket.sequenceNumber;
+      await video.add(packet.clone({ timestamp, ...(restart && { data: hevcRestart(packet.data, 4) }) }), meta);
       meta = undefined;
       onProgress?.(timestamp, plan.duration);
     }

@@ -88,6 +88,9 @@ export class BitWriter {
   }
 }
 
+/** Ennyi bit egy ue(v) kód. */
+export const golombLength = (value: number) => 2 * Math.floor(Math.log2(value + 1)) + 1;
+
 /** A 00 00 03 védőbájtok eltávolítása. */
 export function unescape(nal: Uint8Array): Uint8Array {
   const out = new Uint8Array(nal.length);
