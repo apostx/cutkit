@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isEnhancing, type Enhance } from '../audio/enhance';
+import { isPhone } from '../device';
 import { ExportCanceled, clearStoredExports, startExport, type Destination, type RunningExport } from '../export/client';
 import { planFast, type FastResult } from '../export/fastPlan';
 import { openMedia } from '../media/open';
@@ -15,7 +16,6 @@ interface Props {
   /** A lejátszófej helye: a hang innen hallgatható meg. */
   time: number;
   onClose: () => void;
-  onSaved: () => void;
 }
 
 type Stage =
@@ -27,7 +27,6 @@ interface SaveFilePicker {
   showSaveFilePicker?: (options: unknown) => Promise<FileSystemFileHandle>;
 }
 
-const isPhone = () => matchMedia('(pointer: coarse)').matches;
 const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
 /** Hangot kódolni WASM-mal is tudunk, kicsomagolni viszont a böngészőnek kell (iPhone-on iOS 26-tól). */
 const canSound = typeof AudioDecoder !== 'undefined';
@@ -63,7 +62,7 @@ function bitrateFor(width: number, height: number, frameRate: number, sources: S
   return Math.round(Math.min(Math.max(wanted, 1.5e6), Math.max(original * 2, 2e6)));
 }
 
-export function ExportDialog({ clips, sources, time, onClose, onSaved }: Props) {
+export function ExportDialog({ clips, sources, time, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef<RunningExport | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'setup' });
@@ -78,6 +77,14 @@ export function ExportDialog({ clips, sources, time, onClose, onSaved }: Props) 
   const duration = totalDuration(clips);
 
   useEffect(() => dialog.current?.showModal(), []);
+
+  const busy = stage.name === 'running';
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
 
   useEffect(() => {
     let stale = false;
@@ -174,7 +181,6 @@ export function ExportDialog({ clips, sources, time, onClose, onSaved }: Props) 
       running.current = job;
       const file = await job.result;
       setStage({ name: 'saved', file, fileName: destination.kind === 'file' ? destination.handle.name : name });
-      onSaved();
     } catch (error) {
       setStage({ name: 'setup', error: error instanceof ExportCanceled ? undefined : (error as Error).message });
     } finally {

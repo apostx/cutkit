@@ -16,12 +16,14 @@ const fromDb = (db: number) => 10 ** ((db + 0.691) / 10);
 const SHELF = [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585];
 const HIGHPASS = [1, -2, 1, -1.99004745483398, 0.99007225036621];
 
-/** Hangerőmérő: 100 ms-onként jegyzi a K-súlyozott energiát. */
+/** Hangerőmérő: alapesetben 100 ms-onként jegyzi a K-súlyozott energiát. */
 export class LoudnessMeter {
   readonly energies: number[] = [];
   private readonly state = [new Float64Array(8), new Float64Array(8)];
   private sum = 0;
   private count = 0;
+
+  constructor(private readonly hop = HOP) {}
 
   add(block: Pcm) {
     const length = block[0].length;
@@ -35,8 +37,8 @@ export class LoudnessMeter {
         s[5] = s[4]; s[4] = y; s[7] = s[6]; s[6] = z;
         this.sum += z * z;
       }
-      if (++this.count === HOP) {
-        this.energies.push(this.sum / HOP);
+      if (++this.count === this.hop) {
+        this.energies.push(this.sum / this.hop);
         this.sum = 0;
         this.count = 0;
       }

@@ -51,12 +51,20 @@ export function sliceSound(sound: PlacedSegment[], from: number, to: number, out
 }
 
 /** A szakaszok hangja egyetlen folyamatos sztereó jelként; a néma és hiányzó részeken csend. */
+const FADE = 0.004;
+
 export async function* renderPcm(
   segments: PlacedSegment[], media: Map<string, OpenMedia>, sampleRate: number,
 ): AsyncGenerator<Pcm, void, void> {
   let written = 0; // ennyi minta ment ki eddig
-  for (const segment of segments) {
+  for (const [index, segment] of segments.entries()) {
+    // Ahol a hang megszakad, egy hajszálnyi átúsztatás kell, különben a vágás kattanna.
+    const joins = (a?: PlacedSegment, b?: PlacedSegment) =>
+      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && Math.abs(a.end - b.start) < 1e-3;
+    const fade = Math.round(FADE * sampleRate);
+    const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
     const target = Math.round((segment.outStart + segment.end - segment.start) * sampleRate);
+    const fadeTo = index < segments.length - 1 && !joins(segment, segments[index + 1]) ? target : Infinity;
     const audio = media.get(segment.sourceId)!.audio;
 
     if (!segment.muted && audio) {
@@ -93,7 +101,8 @@ export async function* renderPcm(
               const f = Math.max(0, x - k);
               const a = k < 0 ? before : plane[Math.min(k, n - 1)];
               const b = plane[Math.min(Math.max(k + 1, 0), n - 1)];
-              out[ch][i] = a + (b - a) * f;
+              const edge = Math.min(from + i - fadeFrom, fadeTo - 1 - from - i);
+              out[ch][i] = (a + (b - a) * f) * (edge < fade ? edge / fade : 1);
             }
           }
           written += count;

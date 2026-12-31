@@ -14,6 +14,17 @@ export function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString('hu')} MB`;
 }
 
+/** ma 14:05, tegnap 9:30, dec. 28. 18:20 */
+export function formatWhen(timestamp: number, now = Date.now()): string {
+  const date = new Date(timestamp);
+  const time = date.toLocaleTimeString('hu', { hour: 'numeric', minute: '2-digit' });
+  const day = (t: Date) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const days = Math.round((day(new Date(now)) - day(date)) / 86_400_000);
+  if (days === 0) return `ma ${time}`;
+  if (days === 1) return `tegnap ${time}`;
+  return `${date.toLocaleDateString('hu', { month: 'short', day: 'numeric' })} ${time}`;
+}
+
 /** Hátralévő idő, szándékosan kerekítve. */
 export function formatRemaining(seconds: number): string {
   if (seconds < 10) return 'pár másodperc';

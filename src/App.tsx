@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ExportDialog } from './components/ExportDialog';
+import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
 import { Timeline, type TimelineHandle } from './components/Timeline';
 import { Icon, Logo, type IconName } from './components/icons';
 import { clearStoredExports } from './export/client';
+import { isPhone } from './device';
 import { ThumbStore } from './media/ThumbStore';
 import { probe } from './media/probe';
 import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer } from './model/history';
-import { MIN_CLIP, canSplit, clipStart, locate, move, newId, remove, split, totalDuration, trim } from './model/timeline';
+import { MIN_CLIP, canSplit, clipStart, locate, move, newId, remove, removeRanges, split, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
 import { PreviewPlayer } from './player/PreviewPlayer';
+import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
+import { deleteProject, findFiles, listProjects, matchSource, saveProject, type SavedProject, type SavedSource } from './project/store';
 
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -29,20 +33,35 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [dialog, setDialog] = useState<'export' | 'silence' | null>(null);
+  const [recent, setRecent] = useState<SavedProject[]>([]);
+  const [missing, setMissing] = useState<SavedSource[] | null>(null);
+  const [saved, setSaved] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [noPreview, setNoPreview] = useState<ReadonlySet<string>>(() => new Set());
-  const [thumbs] = useState(() => new ThumbStore());
+  const [thumbs, setThumbs] = useState(() => new ThumbStore());
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), 12_000);
+    return () => clearTimeout(timer);
+  }, [message]);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const player = useRef<PreviewPlayer | null>(null);
   const timeline = useRef<TimelineHandle>(null);
+  /** Van olyan változás, ami még nem került be az automatikus mentésbe. */
   const unsaved = useRef(false);
+  const projectId = useRef<string | null>(null);
+  /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
+  const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const clips = history.present;
   const clipsRef = useRef(clips);
   clipsRef.current = clips;
   const timeRef = useRef(time);
   timeRef.current = time;
+  const sourcesRef = useRef(sources);
+  sourcesRef.current = sources;
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -64,46 +83,141 @@ export function App() {
   /** Módosítás az idősávon; `at` a lejátszófej új helye. */
   const commit = useCallback((next: Clip[], at?: number) => {
     unsaved.current = next.length > 0;
+    setMessage(null);
     if (at !== undefined) setTime(Math.min(Math.max(at, 0), totalDuration(next)));
     dispatch({ type: 'commit', clips: next });
   }, []);
 
-  const addFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return;
+  const refreshRecent = useCallback(() => {
+    listProjects().then(setRecent, () => setRecent([]));
+  }, []);
+  useEffect(refreshRecent, [refreshRecent]);
+
+  // Automatikus mentés: minden módosítás után, és amikor a felhasználó elhagyja az oldalt.
+  const save = useCallback(async () => {
+    if (!projectId.current || clipsRef.current.length === 0) return;
+    const clipsNow = clipsRef.current;
+    try {
+      await saveProject(projectId.current, clipsNow, sourcesRef.current, timeRef.current);
+      if (clipsRef.current === clipsNow) unsaved.current = false;
+      setSaved(true);
+    } catch (error) {
+      console.warn('Az automatikus mentés nem sikerült:', error);
+      setSaved(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!projectId.current || clips.length === 0) return;
+    const timer = setTimeout(save, 300);
+    return () => clearTimeout(timer);
+  }, [clips, sources, save]);
+  useEffect(() => {
+    const leave = () => { if (document.hidden) void save(); };
+    document.addEventListener('visibilitychange', leave);
+    return () => document.removeEventListener('visibilitychange', leave);
+  }, [save]);
+
+  const openProject = useCallback((project: SavedProject, found: Map<string, Source>) => {
+    resuming.current = null;
+    setMissing(null);
+    projectId.current = project.id;
+    setSources(found);
+    setTime(Math.min(project.time, totalDuration(project.clips)));
+    dispatch({ type: 'open', clips: project.clips });
+  }, []);
+
+  const goHome = async () => {
+    player.current?.pause();
+    await save();
+    projectId.current = null;
+    unsaved.current = false;
+    sourcesRef.current.forEach((s) => URL.revokeObjectURL(s.url));
+    setSources(new Map());
+    setNoPreview(new Set());
+    setThumbs(new ThumbStore());
+    setSaved(false);
+    setTime(0);
+    dispatch({ type: 'open', clips: [] });
+    refreshRecent();
+  };
+
+  const addFiles = useCallback(async (picked: PickedFile[]) => {
+    if (picked.length === 0) return;
     setBusy(true);
     setMessage(null);
+    const resume = resuming.current;
     const added: Source[] = [];
     const failed: string[] = [];
-    for (const file of files) {
+    const strangers: string[] = [];
+    for (const { file, handle } of picked) {
       try {
-        added.push(await probe(file));
+        const source: Source = { ...(await probe(file)), ...(handle && { handle }) };
+        if (!resume) {
+          added.push(source);
+          continue;
+        }
+        const match = matchSource(resume.missing, file, source.duration);
+        if (match) {
+          resume.found.set(match.id, { ...source, id: match.id });
+          resume.missing = resume.missing.filter((s) => s !== match);
+        } else {
+          URL.revokeObjectURL(source.url);
+          strangers.push(file.name);
+        }
       } catch (error) {
         console.warn(file.name, error);
         failed.push(file.name);
       }
     }
-    if (added.length > 0) {
+    if (resume) {
+      if (resume.missing.length === 0) openProject(resume.project, resume.found);
+      else setMissing(resume.missing);
+    } else if (added.length > 0) {
       setSources((old) => new Map([...old, ...added.map((s) => [s.id, s] as const)]));
       const before = clipsRef.current;
       const fresh = added.map((s): Clip => ({ id: newId(), sourceId: s.id, in: 0, out: s.duration, muted: false }));
+      projectId.current ??= newId();
       commit([...before, ...fresh], before.length ? totalDuration(before) : 0);
     }
     if (failed.length > 0) {
       setMessage(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
+    } else if (strangers.length > 0) {
+      setMessage(`Ez nem ugyanaz a videó: ${strangers.join(', ')}.`);
     }
     setBusy(false);
-  }, [commit]);
+  }, [commit, openProject]);
 
   const addSample = async () => {
     setBusy(true);
     try {
       const response = await fetch('./minta.mp4');
       if (!response.ok) throw new Error(String(response.status));
-      await addFiles([new File([await response.blob()], 'Balaton.mp4', { type: 'video/mp4' })]);
+      await addFiles([{ file: new File([await response.blob()], 'Balaton.mp4', { type: 'video/mp4' }) }]);
     } catch {
       setMessage('A mintavideó most nem tölthető le.');
       setBusy(false);
     }
+  };
+
+  const resumeProject = async (project: SavedProject) => {
+    setBusy(true);
+    setMessage(null);
+    const found = new Map<string, Source>();
+    try {
+      for (const [id, { file, handle }] of await findFiles(project)) {
+        found.set(id, { ...(await probe(file)), id, ...(handle && { handle }) });
+      }
+    } catch (error) {
+      console.warn(error); // ami nem nyílik meg, azt újra kérjük
+    }
+    const lost = project.sources.filter((s) => !found.has(s.id));
+    if (lost.length === 0) {
+      openProject(project, found);
+    } else {
+      resuming.current = { project, found, missing: lost };
+      setMissing(lost);
+    }
+    setBusy(false);
   };
 
   // Fájlok behúzása bárhová az oldalon.
@@ -112,9 +226,9 @@ export function App() {
       if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
     };
     const drop = (event: DragEvent) => {
-      if (!event.dataTransfer?.files.length) return;
+      if (!event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
-      void addFiles([...event.dataTransfer.files]);
+      void droppedFiles(event.dataTransfer).then(addFiles);
     };
     window.addEventListener('dragover', over);
     window.addEventListener('drop', drop);
@@ -202,6 +316,7 @@ export function App() {
       },
       undo() {
         pause();
+        setMessage(null);
         dispatch({ type: 'undo' });
       },
       redo() {
@@ -213,7 +328,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (exporting || clipsRef.current.length === 0) return;
+      if (dialog || clipsRef.current.length === 0) return;
       const ctrl = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (ctrl && key === 'z') (event.shiftKey ? actions.redo : actions.undo)();
@@ -232,13 +347,21 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, exporting, toggle]);
+  }, [actions, dialog, toggle]);
 
-  const pick = () => fileInput.current?.click();
+  const pick = () => {
+    // Gépen olyan választót nyitunk, ami hivatkozást is ad a fájlra, így legközelebb magától megnyílik.
+    // Telefonon a galéria a kényelmesebb.
+    if (canPickHandles() && !isPhone()) {
+      pickWithHandles().then(addFiles).catch((error) => setMessage(`Nem sikerült megnyitni: ${(error as Error).message}`));
+    } else {
+      fileInput.current?.click();
+    }
+  };
   const picker = (
     <input ref={fileInput} type="file" accept="video/*,.mkv" multiple hidden data-testid="file-input"
       onChange={(event) => {
-        void addFiles([...(event.target.files ?? [])]);
+        void addFiles([...(event.target.files ?? [])].map((file) => ({ file })));
         event.target.value = '';
       }} />
   );
@@ -250,7 +373,9 @@ export function App() {
   );
 
   if (!editing) {
-    return <>{picker}<Start busy={busy} onPick={pick} onSample={addSample} />{notice}</>;
+    return <>{picker}<Start busy={busy} recent={recent} missing={missing} onPick={pick} onSample={addSample}
+      onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
+      onCancelResume={() => { resuming.current = null; setMissing(null); }} />{notice}</>;
   }
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
@@ -261,13 +386,13 @@ export function App() {
     <div className="editor">
       {picker}
       <header className="bar">
-        <h1><Logo /></h1>
+        <h1><button type="button" className="home" aria-label="CutKit, vissza a kezdőlapra" title="Vissza a kezdőlapra" onClick={goHome}><Logo /></button></h1>
         <p className="summary">
-          {usedSources[0] && `${usedSources[0].name}${usedSources.length > 1 ? ` és még ${usedSources.length - 1} videó` : ''} · ${resolutionLabel(usedSources[0].width, usedSources[0].height)}`}
+          {usedSources[0] && `${usedSources[0].name}${usedSources.length > 1 ? ` és még ${usedSources.length - 1} videó` : ''} · ${resolutionLabel(usedSources[0].width, usedSources[0].height)}${saved ? ' · automatikusan mentve' : ''}`}
         </p>
         <button type="button" className="icon-btn" aria-label="Visszavonás" disabled={history.past.length < 2} onClick={actions.undo}><Icon name="undo" /></button>
         <button type="button" className="icon-btn" aria-label="Mégis" disabled={history.future.length === 0} onClick={actions.redo}><Icon name="redo" /></button>
-        <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => { pause(); setExporting(true); }}>
+        <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => { pause(); setDialog('export'); }}>
           <Icon name="save" />Mentés
         </button>
       </header>
@@ -306,6 +431,8 @@ export function App() {
         <Tool icon="right" long="Hátrébb" title="A darab hátrébb kerül a sorban" onClick={() => actions.move(1)} disabled={current < 0 || current >= clips.length - 1} />
         <Tool icon={currentClip?.muted ? 'sound' : 'mute'} long={currentClip?.muted ? 'Hang vissza' : 'Némítás'} short={currentClip?.muted ? 'Hang' : 'Némít'}
           title="Az aktuális darab hangja" onClick={actions.mute} disabled={!currentClip || !sources.get(currentClip.sourceId)!.hasAudio} />
+        <Tool icon="silence" long="Csendek" title="Szünetek keresése és kivágása" onClick={() => { pause(); setDialog('silence'); }}
+          disabled={!clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio)} />
         {phone && <Tool icon="plus" long="Videó" title="Videó hozzáadása" onClick={pick} disabled={busy} />}
       </div>
 
@@ -320,8 +447,13 @@ export function App() {
         }} />
 
       {notice}
-      {exporting && (
-        <ExportDialog clips={clips} sources={sources} time={time} onClose={() => setExporting(false)} onSaved={() => { unsaved.current = false; }} />
+      {dialog === 'export' && <ExportDialog clips={clips} sources={sources} time={time} onClose={() => setDialog(null)} />}
+      {dialog === 'silence' && (
+        <SilenceDialog clips={clips} sources={sources} onClose={() => setDialog(null)}
+          onCut={(ranges) => {
+            commit(removeRanges(clips, ranges), 0);
+            setMessage(`${ranges.length} szünetet kivágtam. A visszavonás gomb egy lépésben visszahozza.`);
+          }} />
       )}
     </div>
   );

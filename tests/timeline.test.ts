@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatRemaining, formatTime, resolutionLabel } from '../src/model/format';
+import { formatRemaining, formatTime, formatWhen, resolutionLabel } from '../src/model/format';
 import { emptyHistory, historyReducer } from '../src/model/history';
-import { canSplit, clipStart, locate, move, remove, split, toSegments, totalDuration, trim } from '../src/model/timeline';
+import { canSplit, clipStart, locate, move, remove, removeRanges, split, toSegments, totalDuration, trim } from '../src/model/timeline';
 import type { Clip } from '../src/model/types';
 
 const clip = (id: string, sourceId: string, from: number, to: number): Clip => ({ id, sourceId, in: from, out: to, muted: false });
@@ -42,6 +42,15 @@ describe('idősáv', () => {
     expect(remove(clips, 0).map((c) => c.id)).toEqual(['b']);
   });
 
+  it('kivesz több részt, darabhatáron át is', () => {
+    const cut = removeRanges(clips, [{ from: 0, to: 0.5 }, { from: 1, to: 2 }, { from: 3.5, to: 4.5 }]);
+    expect(cut.map((c) => [c.sourceId, c.in, c.out])).toEqual([['s1', 2.5, 3], ['s1', 4, 5.5], ['s2', 0.5, 3]]);
+    expect(totalDuration(cut)).toBeCloseTo(totalDuration(clips) - 2.5);
+    expect(new Set(cut.map((c) => c.id)).size).toBe(3);
+    expect(removeRanges(clips, [])).toEqual(clips);
+    expect(removeRanges(clips, [{ from: 0, to: 99 }])).toEqual([]);
+  });
+
   it('exporthoz összeolvasztja az összeérő darabokat', () => {
     expect(toSegments(split(clips, 1.5))).toEqual(toSegments(clips));
     const cut = split(clips, 1.5);
@@ -58,12 +67,17 @@ it('visszavonás és mégis', () => {
   h = historyReducer(h, { type: 'redo' });
   expect(h.present).toEqual([clips[0]]);
   expect(historyReducer(h, { type: 'redo' })).toBe(h);
+  h = historyReducer(h, { type: 'open', clips });
+  expect(historyReducer(historyReducer(h, { type: 'commit', clips: [] }), { type: 'undo' }).present).toBe(clips);
 });
 
 it('formázás', () => {
   expect(formatTime(21.43)).toBe('0:21,4');
   expect(formatTime(3723, false)).toBe('1:02:03');
   expect(formatRemaining(95)).toBe('kb. 2 perc');
+  const now = new Date(2026, 11, 31, 18, 0).getTime();
+  expect(formatWhen(new Date(2026, 11, 31, 9, 5).getTime(), now)).toBe('ma 9:05');
+  expect(formatWhen(new Date(2026, 11, 30, 23, 59).getTime(), now)).toBe('tegnap 23:59');
   expect(resolutionLabel(3840, 2160)).toBe('4K');
   expect(resolutionLabel(1080, 1920)).toBe('1080p');
 });

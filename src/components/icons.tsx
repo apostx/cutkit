@@ -3,6 +3,7 @@ const paths = {
   trimStart: <><path d="M9 4v16" /><path d="M13 7h7v10h-7" /><path d="m5 8-3 4 3 4" /></>,
   trimEnd: <><path d="M15 4v16" /><path d="M11 7H4v10h7" /><path d="m19 8 3 4-3 4" /></>,
   trash: <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13" />,
+  silence: <><path d="M3 10v4M7 5v14M17 5v14M21 10v4" /><path d="M10.5 12h3" strokeDasharray="0.5 2.5" /></>,
   mute: <><path d="M4 9.5h4L13 5v14l-5-4.5H4z" /><path d="m17 9.5 5 5m0-5-5 5" /></>,
   sound: <><path d="M4 9.5h4L13 5v14l-5-4.5H4z" /><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></>,
   left: <path d="M19 12H5m6-6-6 6 6 6" />,

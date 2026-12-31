@@ -71,6 +71,30 @@ export function trim(clips: readonly Clip[], index: number, edge: 'in' | 'out', 
 
 export const remove = (clips: readonly Clip[], index: number) => clips.filter((_, i) => i !== index);
 
+/** Kiveszi az idősáv megadott részeit; ami marad, összecsúszik. */
+export function removeRanges(clips: readonly Clip[], ranges: readonly { from: number; to: number }[]): Clip[] {
+  const out: Clip[] = [];
+  let start = 0;
+  for (const clip of clips) {
+    const end = start + clipLength(clip);
+    let at = start;
+    let first = true;
+    const keep = (to: number) => {
+      if (to - at < MIN_CLIP) return;
+      out.push({ ...clip, id: first ? clip.id : newId(), in: clip.in + at - start, out: clip.in + to - start });
+      first = false;
+    };
+    for (const { from, to } of ranges) {
+      if (to <= at || from >= end) continue;
+      keep(Math.max(at, from));
+      at = Math.min(end, to);
+    }
+    keep(end);
+    start = end;
+  }
+  return out;
+}
+
 export function move(clips: readonly Clip[], index: number, delta: -1 | 1): Clip[] {
   const to = index + delta;
   if (to < 0 || to >= clips.length) return [...clips];

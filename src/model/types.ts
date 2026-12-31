@@ -2,6 +2,8 @@
 export interface Source {
   id: string;
   file: File;
+  /** Tartós hivatkozás a fájlra, ahol a böngésző ad ilyet: ezzel később újra megnyitható. */
+  handle?: FileSystemFileHandle;
   /** Object URL az előnézethez. */
   url: string;
   name: string;

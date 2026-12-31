@@ -1,15 +1,42 @@
 import bringa from '../assets/bringa-strip.jpg';
 import naplemente from '../assets/naplemente-strip.jpg';
 import vitorlas from '../assets/vitorlas-strip.jpg';
+import { formatBytes, formatTime, formatWhen } from '../model/format';
+import { totalDuration } from '../model/timeline';
+import type { SavedProject, SavedSource } from '../project/store';
 import { Icon, Logo } from './icons';
 
 interface Props {
   busy: boolean;
+  recent: SavedProject[];
+  /** Folytatás közben hiányzó fájlok, amiket újra ki kell választani. */
+  missing: SavedSource[] | null;
   onPick: () => void;
   onSample: () => void;
+  onResume: (project: SavedProject) => void;
+  onDelete: (project: SavedProject) => void;
+  onCancelResume: () => void;
 }
 
-export function Start({ busy, onPick, onSample }: Props) {
+export function Start({ busy, recent, missing, onPick, onSample, onResume, onDelete, onCancelResume }: Props) {
+  if (missing) {
+    return (
+      <main className="start">
+        <header className="start-head"><Logo /></header>
+        <div className="start-body">
+          <h1>Válaszd ki újra a videót.</h1>
+          <p className="lead">A vágásaid megvannak, de a böngésző biztonsági okból nem nyithatja meg magától a fájlt. Ezt keresem:</p>
+          <ul className="missing">
+            {missing.map((s) => <li key={s.id}><strong>{s.fileName}</strong> {formatTime(s.duration, false)} · {formatBytes(s.size)}</li>)}
+          </ul>
+          <div className="start-actions">
+            <button type="button" className="btn primary big" onClick={onPick} disabled={busy}>{busy ? 'Megnyitás…' : 'Fájl kiválasztása'}</button>
+            <button type="button" className="btn big" onClick={onCancelResume} disabled={busy}>Vissza</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="start">
       <header className="start-head"><Logo /></header>
@@ -25,8 +52,30 @@ export function Start({ busy, onPick, onSample }: Props) {
           </button>
           <button type="button" className="btn big" onClick={onSample} disabled={busy}>Próba mintavideóval</button>
         </div>
-        <p className="hint desktop-only">Ide is húzhatod a fájlokat. Hosszú, 4K-s videóval is működik.</p>
-        <p className="hint phone-only">Hosszú, 4K-s videónál a telefon galériája előbb előkészítheti a fájlt, ez eltarthat egy ideig.</p>
+        {recent.length === 0 ? (
+          <>
+            <p className="hint desktop-only">Ide is húzhatod a fájlokat. Hosszú, 4K-s videóval is működik.</p>
+            <p className="hint phone-only">Hosszú, 4K-s videónál a telefon galériája előbb előkészítheti a fájlt, ez eltarthat egy ideig.</p>
+          </>
+        ) : (
+          <section className="recent" aria-labelledby="recent-title">
+            <h2 id="recent-title">Félbehagyott vágások</h2>
+            <ul>
+              {recent.map((project) => {
+                const name = project.sources.find((s) => s.id === project.clips[0].sourceId)?.name ?? 'Videó';
+                return (
+                  <li key={project.id}>
+                    <button type="button" className="resume" disabled={busy} onClick={() => onResume(project)}>
+                      <strong>{name}</strong>
+                      <span>{formatTime(totalDuration(project.clips), false)} · {project.clips.length} darab · {formatWhen(project.savedAt)}</span>
+                    </button>
+                    <button type="button" className="icon-btn" aria-label={`${name} törlése a listából`} disabled={busy} onClick={() => onDelete(project)}><Icon name="trash" /></button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
       </div>
       <div className="start-strip" aria-hidden="true">
         <img src={naplemente} alt="" /><img src={vitorlas} alt="" /><img src={bringa} alt="" />

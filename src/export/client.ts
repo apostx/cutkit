@@ -1,5 +1,6 @@
 import type { Enhance } from '../audio/enhance';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
+import type { Range } from '../audio/silence';
 import type { Segment, Source } from '../model/types';
 import type { PreciseSettings } from './run';
 
@@ -27,6 +28,12 @@ export interface PreviewJob {
   enhance: Enhance;
 }
 
+export interface SilenceJob {
+  type: 'silence';
+  sound: PlacedSegment[];
+  files: { id: string; file: File }[];
+}
+
 export interface SoundPreview {
   before: Pcm;
   after: Pcm;
@@ -35,6 +42,7 @@ export interface SoundPreview {
 export type WorkerMessage =
   | { type: 'analysis'; ratio: number }
   | { type: 'preview'; preview: SoundPreview }
+  | { type: 'silence'; silences: Range[] }
   | { type: 'progress'; done: number; total: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
@@ -90,21 +98,34 @@ export function startExport({ segments, sources, destination, precise, enhance, 
   return { result, cancel };
 }
 
-/** Rövid részlet az eredeti és a javított hangból, ugyanazzal a feldolgozással, mint a mentés. */
-export function previewSound(
-  sound: PlacedSegment[], seconds: number, sources: Map<string, Source>, enhance: Enhance, signal: AbortSignal,
-): Promise<SoundPreview> {
+/** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
+function ask<T>(job: PreviewJob | SilenceJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
-  return new Promise<SoundPreview>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
     worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
-      if (data.type === 'preview') resolve(data.preview);
-      else if (data.type === 'error') reject(new Error(data.message));
+      if (data.type === 'error') reject(new Error(data.message));
+      else onMessage(data, resolve);
     };
     worker.onerror = (event) => reject(new Error(event.message || 'A hang feldolgozása leállt.'));
-    worker.postMessage({ type: 'preview', sound, seconds, files: filesOf(sound, sources), enhance } satisfies PreviewJob);
+    worker.postMessage(job);
   }).finally(() => worker.terminate());
 }
+
+/** Rövid részlet az eredeti és a javított hangból, ugyanazzal a feldolgozással, mint a mentés. */
+export const previewSound = (
+  sound: PlacedSegment[], seconds: number, sources: Map<string, Source>, enhance: Enhance, signal: AbortSignal,
+) => ask<SoundPreview>({ type: 'preview', sound, seconds, files: filesOf(sound, sources), enhance }, signal, (message, resolve) => {
+  if (message.type === 'preview') resolve(message.preview);
+});
+
+/** A szünetek helye az idősávon. */
+export const detectSilences = (
+  sound: PlacedSegment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void,
+) => ask<Range[]>({ type: 'silence', sound, files: filesOf(sound, sources) }, signal, (message, resolve) => {
+  if (message.type === 'silence') resolve(message.silences);
+  else if (message.type === 'analysis') onProgress(message.ratio);
+});
 
 /** A korábbi, már nem kellő exportok törlése a böngésző tárhelyéről. */
 export async function clearStoredExports() {

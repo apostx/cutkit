@@ -4,6 +4,7 @@ import { through } from '../src/audio/enhance';
 import { Fft } from '../src/audio/fft';
 import { Limiter } from '../src/audio/limiter';
 import { Gain, LoudnessMeter, RATE, TARGET_LUFS, integratedLoudness, levelingGains } from '../src/audio/loudness';
+import { findSilences, silenceMeter, silencesToCut } from '../src/audio/silence';
 import { sliceSound, type Pcm, type PlacedSegment, type Stage } from '../src/audio/pcm';
 
 const make = (seconds: number, f: (t: number, i: number) => number, right = f): Pcm => {
@@ -137,6 +138,41 @@ describe('zajszűrés', () => {
     const h = noise(0.01, 7);
     const out = await clean(make(8, (t) => voice(t) + h(), (t) => 0.25 * voice(t)));
     expect(rms(out[0], 4 * RATE, 5 * RATE) - rms(out[1], 4 * RATE, 5 * RATE)).toBeCloseTo(12, 0);
+  });
+});
+
+describe('csendek', () => {
+  // Beszéd 0–2, szünet 2–3,5, beszéd 3,5–5, rövid szünet 5–5,4, beszéd 5,4–7, csend a végéig (9).
+  const talking = (t: number) => t < 2 || (t >= 3.5 && t < 5) || (t >= 5.4 && t < 7);
+  const listen = (room: number, audible?: (t: number) => boolean) => {
+    const hiss = noise(room);
+    const meter = silenceMeter();
+    meter.add(make(9, (t) => hiss() + (talking(t) ? 0.2 * Math.sin(2 * Math.PI * 400 * t) * (0.6 + 0.4 * Math.sin(20 * t)) : 0)));
+    return findSilences(meter.energies, audible);
+  };
+
+  for (const [name, room] of [['csendes', 0.0002], ['zajos', 0.02]] as const) {
+    it(`${name} szobában is megtalálja a szüneteket, a beszédbe nem vág bele`, () => {
+      const found = listen(room);
+      expect(found).toHaveLength(3);
+      const cuts = silencesToCut(found, 1, 9);
+      expect(cuts).toHaveLength(2);
+      expect(cuts[0].from).toBeGreaterThan(2.1);
+      expect(cuts[0].from).toBeLessThan(2.35);
+      expect(cuts[0].to).toBeLessThan(3.4);
+      expect(cuts[0].to).toBeGreaterThan(3.2);
+      expect(cuts[1].to).toBe(9);
+    });
+  }
+
+  it('a szándékosan néma részt nem veszi szünetnek', () => {
+    expect(listen(0.0002, (t) => t < 7).every((s) => s.to <= 7.05)).toBe(true);
+  });
+
+  it('folyamatos hangban nincs mit vágni', () => {
+    const meter = silenceMeter();
+    meter.add(make(5, (t) => 0.2 * Math.sin(2 * Math.PI * 300 * t)));
+    expect(findSilences(meter.energies)).toEqual([]);
   });
 });
 

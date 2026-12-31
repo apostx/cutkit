@@ -1,17 +1,27 @@
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
 import { prepareEnhancer, through } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
-import { renderPcm, silence, sliceSound, type Pcm } from '../audio/pcm';
+import { renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
+import { findSilences, isNoisy, silenceMeter } from '../audio/silence';
 import { openMedia } from '../media/open';
-import type { Destination, ExportJob, PreviewJob, WorkerMessage } from './client';
+import type { Destination, ExportJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
+let last = 0;
+/** Folyamatjelzés, legfeljebb tízszer másodpercenként. */
+const rarely = (message: WorkerMessage) => {
+  const now = performance.now();
+  if (now - last < 100) return;
+  last = now;
+  send(message);
+};
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
+  else if (data.type === 'silence') void silences(data);
   else void start(data);
 };
 
@@ -80,18 +90,47 @@ async function preview({ sound, seconds, files, enhance }: PreviewJob) {
   }
 }
 
+async function silences({ sound, files }: SilenceJob) {
+  try {
+    const media = await openAll(files);
+    for (const { audio } of media.values()) {
+      if (audio && !(await audio.canDecode())) throw new Error('A videó hangját ez a böngésző nem tudja feldolgozni.');
+    }
+    const total = soundDuration(sound) * RATE;
+    let pass = 0;
+    const passed = (ratio: number) => rarely({ type: 'analysis', ratio: 1 - 0.5 ** pass * (1 - 0.5 * Math.min(1, ratio)) });
+    const measure = async (stages: Stage[]) => {
+      const meter = silenceMeter();
+      let position = 0;
+      for await (const block of through(renderPcm(sound, media, RATE), stages)) {
+        meter.add(block);
+        position += block[0].length;
+        passed(position / total);
+      }
+      pass++;
+      return meter.energies;
+    };
+    let energies = await measure([]);
+    if (isNoisy(energies)) {
+      const cleaner = await prepareEnhancer(sound, media, { level: false, denoise: true }, { onProgress: passed });
+      pass++;
+      energies = await measure(cleaner.stages());
+    }
+    const audible = sound.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
+    send({
+      type: 'silence',
+      silences: findSilences(energies, (t) => audible.some((s) => t >= s.outStart && t < s.outStart + s.end - s.start)),
+    });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
 async function start(job: ExportJob) {
   let destination: OpenDestination | null = null;
   try {
     const media = await openAll(job.files);
     destination = await openDestination(job.destination);
-    let last = 0;
-    const rarely = (message: WorkerMessage) => {
-      const now = performance.now();
-      if (now - last < 100) return;
-      last = now;
-      send(message);
-    };
     await runExport({
       segments: job.segments,
       media,

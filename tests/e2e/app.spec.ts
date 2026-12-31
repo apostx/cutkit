@@ -7,6 +7,8 @@ import { openMedia } from '../../src/media/open';
 
 // 100 kocka, 30 fps; a kép szürkeárnyalata a kocka sorszáma (20 + 2n).
 const video = join(import.meta.dirname, '../fixtures/h264-aac.mp4');
+/** 14,6 mp zajos beszéd; szünetek: 2,41–3,91, 6,66–7,46 és 10,93–13,43 mp. */
+const talk = join(import.meta.dirname, '../fixtures/beszed-zajos.mp4');
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
 declare global {
@@ -146,7 +148,6 @@ function offset(a: Float32Array, b: Float32Array): number {
 for (const mode of ['Gyors', 'Pontos'] as const) {
   test(`hangjavítás, ${mode.toLowerCase()} mentés: jó hangerő, kevesebb zaj, nincs csúszás`, async ({ page }, info) => {
     test.skip(!hasFfmpeg);
-    const talk = join(import.meta.dirname, '../fixtures/beszed-zajos.mp4');
     await open(page, [talk]);
     await page.getByRole('button', { name: 'Mentés', exact: true }).click();
     await page.getByRole('checkbox', { name: /Egyenletes hangerő/ }).check();
@@ -175,7 +176,7 @@ for (const mode of ['Gyors', 'Pontos'] as const) {
 }
 
 test('a javított hang mentés előtt meghallgatható, és a beállítást megjegyzi', async ({ page }) => {
-  await open(page, [join(import.meta.dirname, '../fixtures/beszed-zajos.mp4')]);
+  await open(page, [talk]);
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Meghallgatom' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: /Egyenletes hangerő/ }).check();
@@ -188,6 +189,97 @@ test('a javított hang mentés előtt meghallgatható, és a beállítást megje
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: /Egyenletes hangerő/ })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /Háttérzaj/ })).not.toBeChecked();
+});
+
+test('csendek kivágása: rövidebb lesz, és egy lépésben visszavonható', async ({ page }) => {
+  await open(page, [talk]);
+  await page.getByRole('button', { name: 'Csendek', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('2 szünetet veszek ki', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'fél mp' }).click();
+  await expect(dialog).toContainText('3 szünetet veszek ki');
+  await page.getByRole('button', { name: 'Kivágom' }).click();
+  await expect(page.getByRole('alert')).toContainText('3 szünetet kivágtam');
+  await expect(page.locator('.clip')).toHaveCount(4);
+  // 14,6 mp - (1,5 + 0,8 + 2,5) + 3 × 0,35 mp meghagyott levegő
+  await expect(page.locator('.time span')).toHaveText(/0:1(0,[789]|1,0)/);
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await expect(page.locator('.time span')).toHaveText(/0:14,[56]/);
+});
+
+const recent = (page: Page) => page.getByRole('region', { name: 'Félbehagyott vágások' }).getByRole('button', { name: /darab/ });
+
+test('újratöltés után folytatható a félkész vágás', async ({ page }) => {
+  await open(page);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await page.getByRole('button', { name: /Némít/ }).click();
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect(recent(page)).toContainText('h264-aac');
+  await recent(page).click();
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await expect(page.locator('.clip').nth(1).locator('.icon').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Lejátszás' }).click();
+  await expect(page.locator('.time strong')).not.toHaveText('0:00,0');
+  // A logóval vissza a kezdőlapra; a lista onnan törölhető.
+  await page.getByRole('button', { name: /vissza a kezdőlapra/ }).click();
+  await expect(recent(page)).toHaveCount(1);
+  await page.getByRole('button', { name: /törlése a listából/ }).click();
+  await expect(recent(page)).toHaveCount(0);
+});
+
+test('ha a fájl nem érhető el, újra kiválasztható, és a rosszat visszautasítja', async ({ page }) => {
+  await open(page);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const request = indexedDB.open('cutkit');
+    request.onsuccess = () => {
+      const clear = request.result.transaction('files', 'readwrite');
+      clear.objectStore('files').clear();
+      clear.oncomplete = () => resolve();
+    };
+  }));
+  await page.reload();
+  await recent(page).click();
+  await expect(page.getByRole('heading', { name: 'Válaszd ki újra a videót.' })).toBeVisible();
+  await page.getByTestId('file-input').setInputFiles(talk);
+  await expect(page.getByRole('alert')).toContainText('Ez nem ugyanaz a videó');
+  await page.getByTestId('file-input').setInputFiles(video);
+  await expect(page.locator('.clip')).toHaveCount(2);
+});
+
+test('gépen a fájlt nem másolja le, csak hivatkozik rá', async ({ page }, info) => {
+  test.skip(info.project.name !== 'gep');
+  const bytes = [...readFileSync(video)];
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showOpenFilePicker: async () => [await (await navigator.storage.getDirectory()).getFileHandle('nyaralas.mov')],
+    });
+  });
+  await page.goto('/');
+  await page.evaluate(async (data) => {
+    const stream = await (await (await navigator.storage.getDirectory()).getFileHandle('nyaralas.mov', { create: true })).createWritable();
+    await stream.write(new Uint8Array(data));
+    await stream.close();
+  }, bytes);
+  await page.getByRole('button', { name: 'Videó kiválasztása' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await expect(page.locator('.summary')).toContainText('automatikusan mentve');
+  const copies = await page.evaluate(() => new Promise<number>((resolve) => {
+    const request = indexedDB.open('cutkit');
+    request.onsuccess = () => {
+      const count = request.result.transaction('files').objectStore('files').count();
+      count.onsuccess = () => resolve(count.result);
+    };
+  }));
+  expect(copies).toBe(0);
+  await page.reload();
+  await recent(page).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
 });
 
 test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {
