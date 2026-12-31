@@ -3,6 +3,7 @@ import type { Pcm, PlacedSegment } from '../audio/pcm';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
 import type { Segment, Source } from '../model/types';
+import type { Zoom } from '../model/zoom';
 import type { PreciseSettings } from './run';
 
 export type Destination =
@@ -20,6 +21,7 @@ export interface ExportJob {
   smart: boolean;
   enhance: Enhance | null;
   picture: boolean;
+  zoom: Zoom | null;
 }
 
 export interface PreviewJob {
@@ -72,11 +74,12 @@ export interface ExportSettings {
   smart: boolean;
   enhance: Enhance | null;
   picture: boolean;
+  zoom: Zoom | null;
   onProgress: (done: number, total: number) => void;
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, enhance, picture, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -101,7 +104,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom } satisfies ExportJob);
   return { result, cancel };
 }
 

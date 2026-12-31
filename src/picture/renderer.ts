@@ -14,11 +14,12 @@ precision highp float;
 uniform sampler2D frame;
 uniform vec3 gain;
 uniform vec2 range;
+uniform vec3 view;
 uniform float gamma, contrast, saturation;
 in vec2 uv;
 out vec4 color;
 void main() {
-  vec3 c = clamp((texture(frame, uv).rgb * gain - range.x) / (range.y - range.x), 0.0, 1.0);
+  vec3 c = clamp((texture(frame, view.xy + uv * view.z).rgb * gain - range.x) / (range.y - range.x), 0.0, 1.0);
   c = pow(c, vec3(gamma));
   c += (c * c * (3.0 - 2.0 * c) - c) * contrast;
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -27,7 +28,15 @@ void main() {
   color = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
-/** A javítást a grafikus kártya végzi, ezért 4K-ban sem ez a szűk keresztmetszet. */
+/** A képnek ez a része tölti ki a kimenetet, 0–1 között. */
+export interface View {
+  left: number;
+  top: number;
+  size: number;
+}
+export const WHOLE: View = { left: 0, top: 0, size: 1 };
+
+/** A javítást és a közelítést a grafikus kártya végzi, ezért 4K-ban sem ez a szűk keresztmetszet. */
 export class PictureRenderer {
   readonly canvas: OffscreenCanvas;
   private readonly gl: WebGL2RenderingContext;
@@ -36,7 +45,7 @@ export class PictureRenderer {
   constructor(width: number, height: number) {
     this.canvas = new OffscreenCanvas(width, height);
     const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
-    if (!gl) throw new Error('A képjavításhoz szükséges grafikus gyorsítás ezen az eszközön nem érhető el.');
+    if (!gl) throw new Error('Az ehhez szükséges grafikus gyorsítás ezen az eszközön nem érhető el.');
     this.gl = gl;
     const program = gl.createProgram();
     for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
@@ -48,7 +57,7 @@ export class PictureRenderer {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képjavítás nem indult el: ${gl.getProgramInfoLog(program)}`);
     gl.useProgram(program);
-    const locations = new Map(['gain', 'range', 'gamma', 'contrast', 'saturation'].map((name) => [name, gl.getUniformLocation(program, name)]));
+    const locations = new Map(['gain', 'range', 'view', 'gamma', 'contrast', 'saturation'].map((name) => [name, gl.getUniformLocation(program, name)]));
     this.uniform = (name) => locations.get(name)!;
 
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -67,13 +76,14 @@ export class PictureRenderer {
     }
   }
 
-  /** A javított kép a közös vászonra kerül; a következő hívás felülírja. */
-  draw(source: VideoFrame | OffscreenCanvas | HTMLCanvasElement, c: Correction): OffscreenCanvas {
+  /** A kész kép a közös vászonra kerül; a következő hívás felülírja. */
+  draw(source: VideoFrame | OffscreenCanvas | HTMLCanvasElement, c: Correction, view = WHOLE): OffscreenCanvas {
     const { gl, uniform } = this;
-    if (gl.isContextLost()) throw new Error('A grafikus gyorsítás megszakadt. Próbáld újra, vagy kapcsold ki a képjavítást.');
+    if (gl.isContextLost()) throw new Error('A grafikus gyorsítás megszakadt. Próbáld újra, vagy kapcsold ki a képjavítást és a vágások elrejtését.');
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.uniform3f(uniform('gain'), ...c.gain);
     gl.uniform2f(uniform('range'), c.black, c.white);
+    gl.uniform3f(uniform('view'), view.left, view.top, view.size);
     gl.uniform1f(uniform('gamma'), c.gamma);
     gl.uniform1f(uniform('contrast'), c.contrast);
     gl.uniform1f(uniform('saturation'), c.saturation);

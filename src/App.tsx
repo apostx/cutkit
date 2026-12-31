@@ -13,6 +13,7 @@ import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer } from './model/history';
 import { MIN_CLIP, canSplit, clipStart, locate, move, newId, remove, removeRanges, split, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
+import { NO_ZOOM, type Zoom } from './model/zoom';
 import { PreviewPlayer } from './player/PreviewPlayer';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
 import { deleteProject, findFiles, listProjects, matchSource, saveProject, type SavedProject, type SavedSource } from './project/store';
@@ -38,6 +39,7 @@ export function App() {
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
+  const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const [message, setMessage] = useState<string | null>(null);
   const [noPreview, setNoPreview] = useState<ReadonlySet<string>>(() => new Set());
   const [thumbs, setThumbs] = useState(() => new ThumbStore());
@@ -63,6 +65,8 @@ export function App() {
   timeRef.current = time;
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -99,7 +103,7 @@ export function App() {
     if (!projectId.current || clipsRef.current.length === 0) return;
     const clipsNow = clipsRef.current;
     try {
-      await saveProject(projectId.current, clipsNow, sourcesRef.current, timeRef.current);
+      await saveProject(projectId.current, clipsNow, sourcesRef.current, timeRef.current, zoomRef.current);
       if (clipsRef.current === clipsNow) unsaved.current = false;
       setSaved(true);
     } catch (error) {
@@ -111,7 +115,7 @@ export function App() {
     if (!projectId.current || clips.length === 0) return;
     const timer = setTimeout(save, 300);
     return () => clearTimeout(timer);
-  }, [clips, sources, save]);
+  }, [clips, sources, zoom, save]);
   useEffect(() => {
     const leave = () => { if (document.hidden) void save(); };
     document.addEventListener('visibilitychange', leave);
@@ -124,6 +128,7 @@ export function App() {
     projectId.current = project.id;
     setSources(found);
     setTime(Math.min(project.time, totalDuration(project.clips)));
+    setZoom(project.zoom ?? NO_ZOOM);
     dispatch({ type: 'open', clips: project.clips });
   }, []);
 
@@ -137,6 +142,7 @@ export function App() {
     setNoPreview(new Set());
     setThumbs(new ThumbStore());
     setSaved(false);
+    setZoom(NO_ZOOM);
     setTime(0);
     dispatch({ type: 'open', clips: [] });
     refreshRecent();
@@ -258,8 +264,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    player.current?.setTimeline(clips, sources, timeRef.current);
-  }, [clips, sources]);
+    player.current?.setTimeline(clips, sources, timeRef.current, zoom);
+  }, [clips, sources, zoom]);
 
   const seek = useCallback((t: number) => player.current?.seek(t), []);
   const pause = useCallback(() => player.current?.pause(), []);
@@ -450,7 +456,7 @@ export function App() {
         }} />
 
       {notice}
-      {dialog === 'export' && <ExportDialog clips={clips} sources={sources} time={time} onClose={() => setDialog(null)} />}
+      {dialog === 'export' && <ExportDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={setZoom} onClose={() => setDialog(null)} />}
       {dialog === 'bloopers' && (
         <BlooperDialog clips={clips} sources={sources} onClose={() => setDialog(null)}
           onCut={(ranges) => {

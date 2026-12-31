@@ -9,7 +9,9 @@ import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
 import { copyAudio, encodeAudio, type AudioOutput } from './audio';
 import { analyzePicture } from '../picture/analyze';
-import { PictureRenderer } from '../picture/renderer';
+import { NEUTRAL } from '../picture/correction';
+import { PictureRenderer, WHOLE } from '../picture/renderer';
+import { zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { BrowserCoder } from './coder';
 import { planSmart, smartPackets } from './smart';
@@ -32,6 +34,8 @@ export interface RunOptions {
   enhance?: Enhance | null;
   /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
   picture?: boolean;
+  /** Vágások elrejtése váltakozó ráközelítéssel; ez is újrakódolással jár. */
+  zoom?: Zoom | null;
   onProgress?: (done: number, total: number) => void;
   /** A kép és a hang elemzése a mentés előtt, 0 és 1 között. */
   onAnalysis?: (step: 'picture' | 'sound', ratio: number) => void;
@@ -172,11 +176,16 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   if (!codec) throw new Error('Ezt a felbontást ez az eszköz nem tudja kódolni. Válassz kisebbet.');
   const correction = options.picture
     ? await analyzePicture(placed, media, { onProgress: (ratio) => options.onAnalysis?.('picture', ratio), signal }) : null;
-  const renderer = correction ? new PictureRenderer(width, height) : null;
+  const zoomed = options.zoom?.on ? zoomPlan(segments) : null;
+  const view = zoomed?.includes(true) ? zoomWindow(options.zoom!) : null;
+  // Minden kocka ugyanazon az úton megy, a nem közelítettek is, különben a váltásnál kicsit más lenne a színük.
+  const renderer = correction || view ? new PictureRenderer(width, height) : null;
+  let part = 0;
   const process = (sample: VideoSample) => {
     const frame = sample.toVideoFrame();
     try {
-      return renderer!.draw(frame, correction!(sample.timestamp));
+      while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
+      return renderer!.draw(frame, correction?.(sample.timestamp) ?? NEUTRAL, view && zoomed![part] ? view : WHOLE);
     } finally {
       frame.close();
     }

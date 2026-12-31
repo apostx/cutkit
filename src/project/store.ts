@@ -1,4 +1,5 @@
 import type { Clip, Source } from '../model/types';
+import type { Zoom } from '../model/zoom';
 import { reopen } from './files';
 
 export interface SavedSource {
@@ -16,6 +17,7 @@ export interface SavedProject {
   clips: Clip[];
   time: number;
   sources: SavedSource[];
+  zoom?: Zoom;
 }
 
 /** Ennyi félkész vágást őrzünk meg. */
@@ -49,7 +51,7 @@ const finished = (transaction: IDBTransaction) => new Promise<void>((resolve, re
   transaction.onabort = () => reject(transaction.error);
 });
 
-export async function saveProject(id: string, clips: readonly Clip[], sources: Map<string, Source>, time: number) {
+export async function saveProject(id: string, clips: readonly Clip[], sources: Map<string, Source>, time: number, zoom: Zoom) {
   const db = await open();
   // A visszavonással még visszahozható forrásokat is megtartjuk, ezért nem csak a használtakat mentjük.
   const all = [...sources.values()];
@@ -58,6 +60,7 @@ export async function saveProject(id: string, clips: readonly Clip[], sources: M
     savedAt: Date.now(),
     clips: [...clips],
     time,
+    zoom,
     sources: all.map(({ id: sourceId, name, file, duration, handle }) => ({
       id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }),
     })),

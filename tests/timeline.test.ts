@@ -3,6 +3,7 @@ import { formatRemaining, formatTime, formatWhen, resolutionLabel } from '../src
 import { emptyHistory, historyReducer } from '../src/model/history';
 import { canSplit, clipStart, locate, move, remove, removeRanges, split, toSegments, totalDuration, trim } from '../src/model/timeline';
 import type { Clip } from '../src/model/types';
+import { countJumps, zoomPlan, zoomWindow } from '../src/model/zoom';
 
 const clip = (id: string, sourceId: string, from: number, to: number): Clip => ({ id, sourceId, in: from, out: to, muted: false });
 const clips = [clip('a', 's1', 2, 6), clip('b', 's2', 0, 3)];
@@ -56,6 +57,27 @@ describe('idősáv', () => {
     const cut = split(clips, 1.5);
     cut[1] = { ...cut[1], muted: true };
     expect(toSegments(cut)).toHaveLength(3);
+  });
+});
+
+describe('vágások elrejtése', () => {
+  const part = (sourceId: string, from: number, to: number) => clip(`${sourceId}${from}`, sourceId, from, to);
+
+  it('minden ugrásnál vált, összeérő daraboknál és új felvételnél nem', () => {
+    const list = [part('a', 0, 2), part('a', 3, 4), part('a', 4, 5), part('a', 6, 7), part('b', 0, 2), part('b', 5, 6)];
+    expect(zoomPlan(list)).toEqual([false, true, true, false, false, true]);
+    expect(countJumps(list)).toBe(3);
+    expect(zoomPlan([])).toEqual([]);
+  });
+
+  it('a közelített rész a képen belül marad, és a megadott pont a helyén', () => {
+    for (const [x, y] of [[0, 0], [1, 1], [0.5, 0.4]]) {
+      const { left, top, size } = zoomWindow({ x, y });
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left + size).toBeLessThanOrEqual(1 + 1e-9);
+      expect((x - left) / size).toBeCloseTo(x);
+      expect((y - top) / size).toBeCloseTo(y);
+    }
   });
 });
 

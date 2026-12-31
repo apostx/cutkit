@@ -1,11 +1,13 @@
 import { clipStart, locate, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
+import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 
 interface Slot {
   el: HTMLVideoElement;
   sourceId: string | null;
   /** Ide kell még ugrani; amíg egy ugrás tart, csak a legutolsó kérés számít. */
   want: number | null;
+  zoomed: boolean;
 }
 
 /**
@@ -29,13 +31,20 @@ export class PreviewPlayer {
   private waiting = false;
   private unlocked = false;
   private raf = 0;
+  private zoom: Zoom = NO_ZOOM;
+  private plan: boolean[] = [];
+  private readonly resize = new ResizeObserver(() => this.slots.forEach((slot) => this.frame(slot)));
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
     this.slots = [a, b].map((el) => {
-      const slot: Slot = { el, sourceId: null, want: null };
+      const slot: Slot = { el, sourceId: null, want: null, zoomed: false };
       el.playsInline = true;
       el.preload = 'auto';
-      el.addEventListener('loadedmetadata', () => this.flush(slot));
+      el.addEventListener('loadedmetadata', () => {
+        this.frame(slot);
+        this.flush(slot);
+      });
+      this.resize.observe(el);
       el.addEventListener('seeked', () => this.flush(slot));
       el.addEventListener('loadeddata', () => this.reveal(slot));
       el.addEventListener('error', () => {
@@ -48,6 +57,7 @@ export class PreviewPlayer {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    this.resize.disconnect();
     document.removeEventListener('visibilitychange', this.onHidden);
     for (const { el } of this.slots) {
       el.pause();
@@ -64,8 +74,10 @@ export class PreviewPlayer {
     return this.playing;
   }
 
-  setTimeline(clips: readonly Clip[], sources: Map<string, Source>, time: number) {
+  setTimeline(clips: readonly Clip[], sources: Map<string, Source>, time: number, zoom: Zoom) {
     this.clips = clips;
+    this.zoom = zoom;
+    this.plan = zoom.on ? zoomPlan(clips) : [];
     this.sources = sources;
     if (clips.length === 0) {
       this.pause();
@@ -83,6 +95,7 @@ export class PreviewPlayer {
     const clip = this.clips[pos.index];
     this.show(clip.sourceId, Math.min(pos.sourceTime, clip.out - 0.001));
     this.slots[this.active].el.muted = clip.muted;
+    this.setZoom(this.slots[this.active], pos.index);
     this.prepareNext();
     if (this.playing) this.start(this.slots[this.active]);
     this.onTime(this.time);
@@ -167,6 +180,7 @@ export class PreviewPlayer {
     this.time = clipStart(this.clips, index);
     const slot = this.slots[this.active];
     slot.el.muted = this.clips[index].muted;
+    this.setZoom(slot, index);
     this.reveal(slot);
     if (slot.el.paused) this.start(slot);
     this.prepareNext();
@@ -180,6 +194,7 @@ export class PreviewPlayer {
     const slot = this.slots[1 - this.active];
     slot.el.pause();
     slot.el.muted = next.muted;
+    this.setZoom(slot, this.index + 1);
     this.load(slot, next.sourceId, next.in);
   }
 
@@ -214,6 +229,30 @@ export class PreviewPlayer {
       }
     }
     this.reveal(slot);
+  }
+
+  private setZoom(slot: Slot, index: number) {
+    slot.zoomed = this.plan[index] ?? false;
+    this.frame(slot);
+  }
+
+  /** Ráközelítés ugyanúgy, mint a mentésben: a kép kerete marad, csak a tartalma nagyobb. */
+  private frame({ el, zoomed }: Slot) {
+    const { clientWidth, clientHeight, videoWidth, videoHeight, style } = el;
+    if (!zoomed || !videoWidth || !clientWidth) {
+      style.transform = '';
+      style.clipPath = '';
+      return;
+    }
+    // A videó a dobozában középen áll, fekete sávokkal; a sávokra nem nőhet rá.
+    const fit = Math.min(clientWidth / videoWidth, clientHeight / videoHeight);
+    const [width, height] = [videoWidth * fit, videoHeight * fit];
+    const [left, top] = [(clientWidth - width) / 2, (clientHeight - height) / 2];
+    const hidden = 1 - 1 / ZOOM;
+    const { x, y } = this.zoom;
+    style.transformOrigin = `${left + x * width}px ${top + y * height}px`;
+    style.transform = `scale(${ZOOM})`;
+    style.clipPath = `inset(${top + y * height * hidden}px ${left + (1 - x) * width * hidden}px ${top + (1 - y) * height * hidden}px ${left + x * width * hidden}px)`;
   }
 
   /** Csak akkor váltunk képet, amikor az új már kész, így nem villan be fekete. */

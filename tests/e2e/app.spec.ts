@@ -443,6 +443,58 @@ test('képjavítás: előtte-utána nézet, és a kész videó is világosabb, k
   after.mean.forEach((v, ch) => expect(Math.abs(v - shown[ch])).toBeLessThan(6));
 });
 
+test('vágások elrejtése: a vágás után közelít, a lejátszóban és a kész videóban is', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const film = join(import.meta.dirname, '../fixtures/sotet.mp4');
+  await open(page, [film]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByText('Váltakozó ráközelítés')).toHaveCount(0); // vágás nélkül nincs mit elrejteni
+  await page.keyboard.press('Escape');
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await step(page, 15);
+  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.clip')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('checkbox', { name: /Váltakozó ráközelítés/ }).check();
+  await expect(page.getByRole('radio', { name: 'Újrakódolás' })).toBeChecked();
+  const focus = page.getByRole('button', { name: /A közelítés helye/ });
+  await expect(focus).toBeVisible({ timeout: 10_000 });
+  const box = (await page.locator('.focus-frame').boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.75);
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 25_000 });
+  const path = await collect(page, info, 'sotet-vagott.mp4');
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+
+  // A lejátszóban: az első darab eredeti méretű, a második közelített, és a beállítás újratöltés után is megvan.
+  const visible = page.locator('.stage video').filter({ visible: true });
+  const scale = () => visible.evaluate((el) => (el as HTMLVideoElement).style.transform);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(scale).toBe('scale(1.15)');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+  await expect.poll(scale).toBe('');
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: /Váltakozó ráközelítés/ })).toBeChecked();
+
+  // A kész videó kockái ahhoz hasonlítanak, amit az ffmpeg vág ki ugyanonnan.
+  const crop = 'crop=trunc(iw/1.15):trunc(ih/1.15):(iw-ow)*0.25:(ih-oh)*0.75,scale=480:270,';
+  const likeness = (outFrame: number, sourceFrame: number, filter: string) => {
+    const graph = `[0:v]select=eq(n\\,${outFrame}),setpts=0[a];[1:v]select=eq(n\\,${sourceFrame}),${filter}setpts=0[b];[a][b]psnr`;
+    const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-i', path, '-i', film, '-filter_complex', graph, '-f', 'null', '-'], { encoding: 'utf8' });
+    return Number(/PSNR.*average:([\d.]+)/.exec(stderr)![1]);
+  };
+  expect(likeness(10, 10, '')).toBeGreaterThan(30);
+  expect(likeness(40, 55, crop)).toBeGreaterThan(30);
+  expect(likeness(40, 55, '')).toBeLessThan(likeness(40, 55, crop) - 5);
+});
+
 test('lejátszás: a vágáson átmegy, a végén megáll', async ({ page }) => {
   await open(page, [video, video]);
   await page.getByRole('button', { name: 'Lejátszás' }).click();

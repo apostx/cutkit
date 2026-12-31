@@ -1,4 +1,4 @@
-import { CanvasSink } from 'mediabunny';
+import { CanvasSink, type InputVideoTrack } from 'mediabunny';
 import type { PlacedSegment } from '../audio/pcm';
 import { openMedia } from '../media/open';
 import type { Source } from '../model/types';
@@ -13,6 +13,17 @@ export interface PicturePreview {
   impact: number;
 }
 
+/** Egyetlen képkocka a forrásból, kicsinyítve. */
+export async function grabFrame(track: InputVideoTrack, time: number, maxWidth: number): Promise<OffscreenCanvas> {
+  if (!(await track.canDecode())) throw new Error('Ezt a videót a böngésző nem tudja kicsomagolni.');
+  const width = Math.min(maxWidth, await track.getDisplayWidth());
+  const frame = (await new CanvasSink(track, { width }).getCanvas(time))?.canvas;
+  if (!frame) throw new Error('Ez a képkocka nem olvasható.');
+  const copy = new OffscreenCanvas(frame.width, frame.height);
+  copy.getContext('2d')!.drawImage(frame, 0, 0);
+  return copy;
+}
+
 /** A lejátszófejnél lévő kocka eredetiben és javítva, ugyanazzal a feldolgozással, mint a mentés. */
 export async function previewPicture(
   sound: PlacedSegment[], outTime: number, sources: Map<string, Source>, signal: AbortSignal,
@@ -21,12 +32,7 @@ export async function previewPicture(
   const time = Math.min(segment.start + outTime - segment.outStart, segment.end - 0.01);
   const media = await openMedia(sources.get(segment.sourceId)!.file);
   try {
-    if (!(await media.video.canDecode())) throw new Error('Ezt a videót a böngésző nem tudja kicsomagolni.');
-    const width = Math.min(960, await media.video.getDisplayWidth());
-    const frame = (await new CanvasSink(media.video, { width }).getCanvas(time))?.canvas;
-    if (!frame) throw new Error('Ez a képkocka nem olvasható.');
-    const before = new OffscreenCanvas(frame.width, frame.height);
-    before.getContext('2d')!.drawImage(frame, 0, 0);
+    const before = await grabFrame(media.video, time, 960);
 
     const correction = await correctionAt(sound, segment.sourceId, time, media.video, signal);
     signal.throwIfAborted();

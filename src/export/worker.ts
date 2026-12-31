@@ -147,6 +147,7 @@ async function start(job: ExportJob) {
       signal: abort.signal,
       enhance: job.enhance,
       picture: job.picture,
+      zoom: job.zoom,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
       onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),
     });

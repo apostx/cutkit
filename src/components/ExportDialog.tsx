@@ -7,7 +7,9 @@ import { formatBytes, formatRemaining, resolutionLabel } from '../model/format';
 import { toSegments, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { PictureRenderer } from '../picture/renderer';
+import { countJumps, type Zoom } from '../model/zoom';
 import { PictureOptions } from './PictureOptions';
+import { ZoomOptions } from './ZoomOptions';
 import { SoundOptions } from './SoundOptions';
 import { Icon } from './icons';
 
@@ -16,6 +18,8 @@ interface Props {
   sources: Map<string, Source>;
   /** A lejátszófej helye: a hang innen hallgatható meg. */
   time: number;
+  zoom: Zoom;
+  onZoom: (zoom: Zoom) => void;
   onClose: () => void;
 }
 
@@ -63,7 +67,7 @@ function bitrateFor(width: number, height: number, frameRate: number, sources: S
   return Math.round(Math.min(Math.max(wanted, 1.5e6), Math.max(original * 2, 2e6)));
 }
 
-export function ExportDialog({ clips, sources, time, onClose }: Props) {
+export function ExportDialog({ clips, sources, time, zoom, onZoom, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef<RunningExport | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'setup' });
@@ -109,12 +113,16 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
   const canEncode = canVideo && (canSound || !audible);
   const [canPicture] = useState(() => canVideo && PictureRenderer.supported());
   const picture = wantsPicture && canPicture && canEncode;
-  const fastOk = !picture && fast?.ok === true && (fast.audio !== 'encode' || canSound);
+  const jumps = countJumps(segments);
+  const zooming = zoom.on && jumps > 0 && canPicture && canEncode;
+  /** Ezekhez minden képkockát át kell rajzolni. */
+  const redraw = picture || zooming;
+  const fastOk = !redraw && fast?.ok === true && (fast.audio !== 'encode' || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
   const tolerance = canEncode ? (heavy ? 2 : 0.5) : Infinity;
-  const mode = picture ? 'precise' : choice ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
+  const mode = redraw ? 'precise' : choice ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
 
   const size = sizes[sizeIndex];
   const bitrate = bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used);
@@ -167,7 +175,7 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
     const lock = await navigator.wakeLock?.request('screen').catch(() => null);
     try {
       const job = startExport({
-        segments, sources, destination, enhance, picture,
+        segments, sources, destination, enhance, picture, zoom: zooming ? zoom : null,
         precise: mode === 'precise' ? { ...size, bitrate } : null,
         smart: mode === 'fast' && fast?.ok === true && fast.smart,
         onAnalysis: (step, ratio) => setStage({ name: 'running', step, done: ratio, total: 1, startedAt }),
@@ -208,7 +216,7 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
               <input type="radio" name="mode" checked={mode === 'fast'} disabled={!fastOk} onChange={() => setChoice('fast')} />
               <span>
                 <strong>Gyors</strong>
-                <span>{picture ? 'Most nem választható: a képjavításhoz minden képkockát újra kell kódolni.' : fastText(fast, fastOk, enhance !== null)}</span>
+                <span>{redraw ? `Most nem választható: ${zooming ? 'a vágások elrejtéséhez' : 'a képjavításhoz'} minden képkockát újra kell kódolni.` : fastText(fast, fastOk, enhance !== null)}</span>
               </span>
             </label>
             <label className={`option${mode === 'precise' ? ' on' : ''}${canEncode ? '' : ' off'}`}>
@@ -233,6 +241,9 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
           )}
           {canPicture && canEncode && (
             <PictureOptions segments={segments} sources={sources} time={time} checked={picture} onChange={setWantsPicture} />
+          )}
+          {canPicture && canEncode && jumps > 0 && (
+            <ZoomOptions segments={segments} sources={sources} jumps={jumps} value={zoom} onChange={onZoom} />
           )}
           {audible && canSound && (
             <SoundOptions segments={segments} sources={sources} time={time} value={wanted} onChange={changeEnhance} />
