@@ -3,11 +3,12 @@ import { findBloopers } from '../audio/bloopers';
 import { ClapListener, findHits, findSignals } from '../audio/claps';
 import { prepareEnhancer, through } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
-import { renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
+import { measureSong, measureSpeech } from '../audio/music';
+import { placedLength, renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
 import { findSilences, isNoisy, silenceMeter } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
-import { openMedia } from '../media/open';
-import type { Destination, ExportJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import { openMedia, openSong } from '../media/open';
+import type { Destination, ExportJob, MeasureJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -21,10 +22,11 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
+  else if ('file' in data) void measure(data);
   else void listen(data);
 };
 
@@ -123,11 +125,20 @@ async function listen({ type, sound, files }: SilenceJob) {
       energies = await measure(cleaner.stages());
     }
     const audible = sound.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
-    const isAudible = (t: number) => audible.some((s) => t >= s.outStart && t < s.outStart + s.end - s.start);
+    const isAudible = (t: number) => audible.some((s) => t >= s.outStart && t < s.outStart + placedLength(s));
     const silences = findSilences(energies, isAudible);
     if (type === 'silence') return send({ type, silences });
     const signals = findSignals(findHits(claps.highs));
     send({ type, bloopers: findBloopers(signals, silences, soundDuration(sound), (x, y) => voice.distance(x, y)) });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+async function measure({ type, file }: MeasureJob) {
+  try {
+    if (type === 'song') return send({ type, song: await measureSong((await openSong(file)).audio) });
+    send({ type, speech: await measureSpeech(await openMedia(file), (ratio) => rarely({ type: 'analysis', ratio })) });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
   }
@@ -148,6 +159,7 @@ async function start(job: ExportJob) {
       enhance: job.enhance,
       picture: job.picture,
       zoom: job.zoom,
+      music: job.music,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
       onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),
     });

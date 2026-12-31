@@ -1,9 +1,11 @@
 import type { Enhance } from '../audio/enhance';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
+import type { Song, Speech } from '../audio/music';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
 import type { Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
+import type { MusicTrack } from './audio';
 import type { PreciseSettings } from './run';
 
 export type Destination =
@@ -22,6 +24,7 @@ export interface ExportJob {
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
+  music: MusicTrack | null;
 }
 
 export interface PreviewJob {
@@ -40,6 +43,12 @@ export interface SilenceJob {
   files: { id: string; file: File }[];
 }
 
+/** Háttérzenéhez: egy zene hangereje és hossza, vagy a beszéd helye egy felvételben. */
+export interface MeasureJob {
+  type: 'song' | 'speech';
+  file: File;
+}
+
 export interface SoundPreview {
   before: Pcm;
   after: Pcm;
@@ -50,6 +59,8 @@ export type WorkerMessage =
   | { type: 'preview'; preview: SoundPreview }
   | { type: 'silence'; silences: Range[] }
   | { type: 'bloopers'; bloopers: Blooper[] }
+  | { type: 'song'; song: Song }
+  | { type: 'speech'; speech: Speech }
   | { type: 'progress'; done: number; total: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
@@ -75,11 +86,12 @@ export interface ExportSettings {
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
+  music: MusicTrack | null;
   onProgress: (done: number, total: number) => void;
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, music, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -104,12 +116,12 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom, music } satisfies ExportJob);
   return { result, cancel };
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -144,6 +156,17 @@ export const detectBloopers = (
   if (message.type === 'bloopers') resolve(message.bloopers);
   else if (message.type === 'analysis') onProgress(message.ratio);
 });
+
+export const measureSong = (file: File, signal: AbortSignal) => ask<Song>({ type: 'song', file }, signal, (message, resolve) => {
+  if (message.type === 'song') resolve(message.song);
+});
+
+/** Mikor beszélnek a felvételben; a zene ezeken a részeken halkul le. */
+export const measureSpeech = (file: File, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Speech>({ type: 'speech', file }, signal, (message, resolve) => {
+    if (message.type === 'speech') resolve(message.speech);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
 
 /** A korábbi, már nem kellő exportok törlése a böngésző tárhelyéről. */
 export async function clearStoredExports() {

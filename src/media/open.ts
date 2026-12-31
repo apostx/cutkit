@@ -1,5 +1,5 @@
 import {
-  BlobSource, Input, MATROSKA, MP4, QTFF, WEBM,
+  ADTS, BlobSource, FLAC, Input, MATROSKA, MP3, MP4, OGG, QTFF, WAVE, WEBM,
   type InputAudioTrack, type InputVideoTrack,
 } from 'mediabunny';
 
@@ -20,6 +20,19 @@ export async function openMedia(file: Blob): Promise<OpenMedia> {
     if (!video) throw new Error('Ebben a fájlban nincs videósáv.');
     const audio = await input.getPrimaryAudioTrack();
     return { input, video, audio };
+  } catch (error) {
+    input.dispose();
+    throw error;
+  }
+}
+
+/** Megnyit egy hangfájlt háttérzenének; videó hangja is jó. */
+export async function openSong(file: Blob): Promise<{ input: Input; audio: InputAudioTrack }> {
+  const input = new Input({ source: new BlobSource(file), formats: [MP3, MP4, QTFF, WAVE, OGG, FLAC, ADTS, WEBM, MATROSKA] });
+  try {
+    const audio = await input.getPrimaryAudioTrack();
+    if (!audio) throw new Error('Ebben a fájlban nincs hang.');
+    return { input, audio };
   } catch (error) {
     input.dispose();
     throw error;

@@ -724,6 +724,93 @@ test('gyorsítás 2×: a lejátszó is gyorsít, és a beszéd a képpel együtt
   expect(alike(best)).toBeGreaterThan(0.9);
 });
 
+const tune = join(import.meta.dirname, '../fixtures/zene.mp3');
+const musicButton = (page: Page) => page.getByTitle('Háttérzene, ami beszéd alatt lehalkul');
+
+test('háttérzene: beszéd alatt halk, szünetben hangosabb, ismétlődik, és megmarad a projekttel', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await page.addInitScript(() => {
+    const connect = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function (el) {
+      Object.assign(window, { song: el });
+      return connect.call(this, el);
+    };
+  });
+  await open(page, [talk]);
+  await musicButton(page).click();
+  const dialog = page.getByRole('dialog');
+  await page.getByTestId('music-input').setInputFiles({ name: 'rossz.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('ez nem zene') });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByTestId('music-input').setInputFiles(tune);
+  await expect(dialog).toContainText('zene');
+  await expect(dialog).toContainText('Amikor beszélsz, magától lehalkul', { timeout: 15_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // A lejátszóban is szól, a videóval együtt.
+  await page.getByRole('button', { name: 'Meghallgatom' }).click();
+  await page.waitForTimeout(1200);
+  const heard = await page.evaluate(() => {
+    const { song } = window as unknown as { song: HTMLAudioElement };
+    const film = [...document.querySelectorAll<HTMLVideoElement>('.stage video')].find((v) => !v.paused)!;
+    return { paused: song.paused, apart: Math.abs(song.currentTime - film.currentTime) };
+  });
+  expect(heard.paused).toBe(false);
+  expect(heard.apart).toBeLessThan(0.3);
+  await dialog.getByRole('button', { name: 'Szünet' }).click();
+  expect(await page.evaluate(() => (window as unknown as { song: HTMLAudioElement }).song.paused)).toBe(true);
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+
+  const path = await save(page, info, 'Gyors', 'beszed-zajos-vagott.mp4');
+  const samples = sound(path);
+  /** A 3000 Hz-es hang szintje dB-ben az adott időpont körül. */
+  const tone = (at: number, x = samples) => {
+    const n = 9600;
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < n; i++) {
+      const window = 1 - Math.cos((2 * Math.PI * i) / n);
+      re += x[Math.round(at * 48000) + i - n / 2] * window * Math.cos((2 * Math.PI * 3000 * i) / 48000);
+      im += x[Math.round(at * 48000) + i - n / 2] * window * Math.sin((2 * Math.PI * 3000 * i) / 48000);
+    }
+    return 10 * Math.log10((re * re + im * im) / (n * n) + 1e-12);
+  };
+  const [spoken, pause] = [tone(1.5), tone(12.75)];
+  // Szünetben 9 dB-lel hangosabb, de a videó vége előtt 1,8 mp-cel már 1,7 dB-t halkult.
+  expect(Math.abs(pause - spoken - 7.3)).toBeLessThan(1);
+  expect(Math.abs(tone(9.5) - spoken)).toBeLessThan(1.5); // a zene 5 mp-es, itt már másodszor ismétlődik
+  expect(spoken - tone(1.5, sound(talk))).toBeGreaterThan(6); // és tényleg a zene, nem a beszéd
+  expect((await inspect(path)).count).toBe((await inspect(talk)).count);
+
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  await musicButton(page).click();
+  await expect(dialog).toContainText('0:05');
+  await expect(page.getByRole('button', { name: 'Közepes' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Zene törlése' }).click();
+  await expect(page.getByRole('button', { name: 'Zene kiválasztása' })).toBeVisible();
+});
+
+test('háttérzene néma videó alá, újrakódolással', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page);
+  await page.getByTitle('Az aktuális darab hangja').click();
+  await musicButton(page).click();
+  await page.getByTestId('music-input').setInputFiles(tune);
+  await expect(page.getByRole('dialog')).toContainText('Amikor beszélsz');
+  await page.getByRole('button', { name: 'Hangos', exact: true }).click();
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  const path = await save(page, info, 'Újrakódolás');
+  const result = await inspect(path);
+  expect(result.count).toBe(100);
+  expect(result.audioDuration!).toBeCloseTo(result.duration, 1);
+  const samples = sound(path);
+  const loud = (from: number, to: number) => Math.sqrt(samples.subarray(from * 48000, to * 48000).reduce((s, v) => s + v * v, 0) / ((to - from) * 48000));
+  expect(loud(0.5, 1.5)).toBeGreaterThan(0.05);
+  expect(loud(3.1, 3.3)).toBeLessThan(loud(0.5, 1.5) / 3); // a végén elhalkul
+});
+
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
   test.skip(info.project.name !== 'telefon');
   await open(page);

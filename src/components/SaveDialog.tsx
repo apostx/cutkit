@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
+import type { MusicTrack } from '../export/audio';
 import type { Chapters } from '../model/chapters';
 import { formatBytes, formatRemaining } from '../model/format';
 import { isMuted } from '../model/timeline';
@@ -21,6 +22,7 @@ export interface SaveProps {
   time: number;
   zoom: Zoom;
   onZoom: (zoom: Zoom) => void;
+  music: MusicTrack | null;
 }
 
 /** Amit minden mentés közösen használ: mit tud a böngésző, és mit kért a felhasználó. */
@@ -63,7 +65,7 @@ interface Props extends SaveProps {
 }
 
 export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
-  const { clips, sources } = props;
+  const { clips, sources, music } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport();
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('video');
@@ -74,7 +76,7 @@ export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
   useEffect(() => dialog.current?.showModal(), []);
 
   const audible = clips.some((c) => !isMuted(c) && sources.get(c.sourceId)!.hasAudio);
-  const canEncode = canVideo && (canSound || !audible);
+  const canEncode = canVideo && (canSound || (!audible && !music));
   const settings: SaveSettings = {
     audible, canVideo, canSound, canEncode, canPicture, wanted,
     onWanted: (next) => {

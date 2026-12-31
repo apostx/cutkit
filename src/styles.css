@@ -205,6 +205,12 @@ button:disabled { cursor: default; }
 .bookend-tools .choice { background: var(--surface); padding: 0 12px; }
 .bookend-tools .choice.strong { background: var(--primary); color: #fff; }
 .choice:disabled { opacity: 0.5; }
+.song { display: flex; align-items: center; gap: 14px; padding: 12px 8px 12px 16px; border-radius: 16px; background: var(--sunken); }
+.song > div { flex: 1; min-width: 0; }
+.song strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song span { color: var(--muted); }
+.song-tools { display: flex; gap: 8px; }
+.song-tools .choice.strong { background: var(--primary); color: #fff; }
 .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: stretch; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sunken); }
 .tabs button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 11px; background: none; font-weight: 600; font-size: 0.9375rem; }
 .tabs button[aria-selected='true'] { background: var(--surface); box-shadow: 0 1px 4px rgb(21 33 43 / 0.18); }
@@ -269,7 +275,7 @@ progress::-moz-progress-bar { background: var(--primary); }
 }
 
 /* Keskenyebb ablak: a gombok ikonja fent, hogy egy sorban elférjenek */
-@media (max-width: 1240px) {
+@media (max-width: 1360px) {
   .tools { flex-wrap: nowrap; }
   .tool { flex: 1 1 0; min-width: 0; max-width: 116px; flex-direction: column; gap: 4px; min-height: 62px; padding: 4px 2px; font-size: 0.875rem; }
   .tool-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

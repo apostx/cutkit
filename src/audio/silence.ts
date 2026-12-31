@@ -39,6 +39,12 @@ export function isNoisy(energies: readonly number[]): boolean {
   return speech > -65 && speech - floor < 20;
 }
 
+/** Szünetekkel tagolt, beszédszerű a hang? Az egyenletes zúgás, szél vagy zene nem az. */
+export function seemsSpeech(energies: readonly number[]): boolean {
+  const { speech, floor } = extremes(smoothLevels(energies));
+  return speech >= -65 && speech - floor >= 9;
+}
+
 /**
  * A szünetek az idősávon, másodpercben. A küszöb a felvételhez igazodik: a háttérzaj és a beszéd
  * szintje között van, így zajos szobában is működik. Üres, ha nincs köztük elég különbség.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
 import { ExportCanceled, clearStoredExports, startExport, type Destination, type RunningExport } from '../export/client';
+import type { MusicTrack } from '../export/audio';
 import type { PreciseSettings } from '../export/run';
 import { formatBytes } from '../model/format';
 import { clipLength } from '../model/timeline';
@@ -24,6 +25,7 @@ export interface ExportRequest {
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
+  music: MusicTrack | null;
 }
 
 interface SaveFilePicker {
@@ -88,7 +90,7 @@ export function useExport() {
     const total = segments.reduce((sum, s) => sum + clipLength(s), 0);
     const startedAt = performance.now();
     let videoStartedAt: number | null = null;
-    setStage({ name: 'running', step: picture ? 'picture' : enhance ? 'sound' : 'video', done: 0, total, startedAt });
+    setStage({ name: 'running', step: picture ? 'picture' : enhance || request.music ? 'sound' : 'video', done: 0, total, startedAt });
     // Ne aludjon el a képernyő mentés közben: telefonon az leállítaná.
     const lock = await navigator.wakeLock?.request('screen').catch(() => null);
     try {

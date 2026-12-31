@@ -7,7 +7,7 @@ import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -54,7 +54,7 @@ export function ShortsTab({ clips, sources, time, zoom, canEncode, canPicture, e
         </p>
         <button type="button" className="btn primary big" disabled={!canEncode || problem !== null || segments.length === 0}
           onClick={() => start({
-            segments, sources, estimate, enhance, picture: picture && canPicture, smart: false,
+            segments, sources, estimate, enhance, music, picture: picture && canPicture, smart: false,
             fileName: `${first.name}-shorts.mp4`,
             zoom: zooming ? zoom : null,
             precise: { ...size, bitrate, crop: { x: position } },

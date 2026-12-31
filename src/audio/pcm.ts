@@ -67,7 +67,7 @@ export function sliceSound(sound: PlacedSegment[], from: number, to: number, out
 const FADE = 0.004;
 
 export async function* renderPcm(
-  segments: PlacedSegment[], media: Map<string, OpenMedia>, sampleRate: number,
+  segments: PlacedSegment[], media: Map<string, Pick<OpenMedia, 'audio'>>, sampleRate: number,
 ): AsyncGenerator<Pcm, void, void> {
   let written = 0; // ennyi minta ment ki eddig
   for (const [index, segment] of segments.entries()) {

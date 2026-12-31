@@ -1,3 +1,5 @@
+import type { MusicVolume, Song } from '../audio/music';
+
 /** Egy behozott videófájl. A fájl a lemezen marad, csak hivatkozunk rá. */
 export interface Source {
   id: string;
@@ -30,3 +32,11 @@ export interface Clip {
 
 /** Amit az export kap: ugyanaz, mint a Clip, UI-azonosító nélkül. */
 export type Segment = Omit<Clip, 'id'>;
+
+/** Háttérzene a teljes videó alatt. */
+export interface Music extends Song {
+  id: string;
+  file: File;
+  name: string;
+  volume: MusicVolume;
+}

@@ -3,11 +3,11 @@ import {
   getFirstEncodableVideoCodec, type Target, type VideoSample,
 } from 'mediabunny';
 import { isEnhancing, type Enhance } from '../audio/enhance';
-import { placeSound, soundDuration } from '../audio/pcm';
+import { placeSound, soundDuration, type PlacedSegment } from '../audio/pcm';
 import { hevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
-import { copyAudio, encodeAudio, type AudioOutput } from './audio';
+import { copyAudio, encodeAudio, type AudioOutput, type MusicTrack } from './audio';
 import { analyzePicture } from '../picture/analyze';
 import { NEUTRAL } from '../picture/correction';
 import { PictureRenderer, WHOLE } from '../picture/renderer';
@@ -36,6 +36,7 @@ export interface RunOptions {
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
+  music?: MusicTrack | null;
   /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
   picture?: boolean;
   /** Vágások elrejtése váltakozó ráközelítéssel; ez is újrakódolással jár. */
@@ -81,6 +82,10 @@ function audioFollower(audio: AudioOutput | null) {
   };
 }
 
+/** A hang újrakódolva, a kért javításokkal és háttérzenével. */
+const renderAudio = (sound: PlacedSegment[], { media, enhance, music, onAnalysis, signal }: RunOptions) =>
+  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music);
+
 async function exportFast(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;
   const result = await planFast(segments, media);
@@ -90,9 +95,9 @@ async function exportFast(output: Output, options: RunOptions) {
   const first = media.get(segments[0].sourceId)!.video;
   const video = new EncodedVideoPacketSource((await first.getCodec())!);
   output.addVideoTrack(video, { rotation: await first.getRotation() });
-  const audio = plan.audio === 'none' ? null
-    : plan.audio === 'copy' && !isEnhancing(options.enhance) ? await copyAudio(plan.sound, media)
-      : await encodeAudio(plan.sound, media, options.enhance, { onProgress: (ratio) => options.onAnalysis?.('sound', ratio), signal });
+  const audio = plan.audio === 'none' && !options.music ? null
+    : plan.audio === 'copy' && !isEnhancing(options.enhance) && !options.music ? await copyAudio(plan.sound, media)
+      : await renderAudio(plan.sound, options);
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 
@@ -131,10 +136,9 @@ async function exportSmart(output: Output, options: RunOptions) {
     const sound = placeSound(segments);
     const planned = await planAudio(segments, media);
     // Az illesztéseknél a másolt hang kattanhat, ezért ha lehet, újrakódoljuk, átúsztatással.
-    const copy = planned === 'copy' && !isEnhancing(options.enhance)
+    const copy = planned === 'copy' && !isEnhancing(options.enhance) && !options.music
       && (sound.length === 1 || typeof AudioDecoder === 'undefined');
-    const audio = planned === 'none' ? null : copy ? await copyAudio(sound, media)
-      : await encodeAudio(sound, media, options.enhance, { onProgress: (ratio) => options.onAnalysis?.('sound', ratio), signal });
+    const audio = planned === 'none' && !options.music ? null : copy ? await copyAudio(sound, media) : await renderAudio(sound, options);
     if (audio) output.addAudioTrack(audio.source);
     await output.start();
 
@@ -219,8 +223,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   output.addVideoTrack(video);
 
   const audible = placed.some((s) => !s.muted && media.get(s.sourceId)!.audio);
-  const audio = audible
-    ? await encodeAudio(placed, media, options.enhance, { onProgress: (ratio) => options.onAnalysis?.('sound', ratio), signal }) : null;
+  const audio = audible || options.music ? await renderAudio(placed, options) : null;
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 

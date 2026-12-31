@@ -1,4 +1,4 @@
-import type { Clip, Source } from '../model/types';
+import type { Clip, Music, Source } from '../model/types';
 import type { Chapters } from '../model/chapters';
 import type { Zoom } from '../model/zoom';
 import { reopen } from './files';
@@ -20,6 +20,8 @@ export interface SavedProject {
   sources: SavedSource[];
   zoom?: Zoom;
   chapters?: Chapters;
+  /** A zenefájl külön, a videók mellett van eltéve. */
+  music?: Omit<Music, 'file'> | null;
 }
 
 /** Állandó intró vagy outró: egyszer kell beállítani, utána bármelyik videóba egy gombbal bekerül. */
@@ -90,7 +92,7 @@ const finished = (transaction: IDBTransaction) => new Promise<void>((resolve, re
 });
 
 export async function saveProject(
-  id: string, clips: readonly Clip[], sources: Map<string, Source>, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters'>,
+  id: string, clips: readonly Clip[], sources: Map<string, Source>, song: Music | null, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters'>,
 ) {
   const db = await open();
   // A visszavonással még visszahozható forrásokat is megtartjuk, ezért nem csak a használtakat mentjük.
@@ -100,6 +102,7 @@ export async function saveProject(
     savedAt: Date.now(),
     clips: [...clips],
     ...extras,
+    music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
     sources: all.map(({ id: sourceId, name, file, duration, handle }) => ({
       id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }),
     })),
@@ -109,7 +112,8 @@ export async function saveProject(
   await finished(write);
 
   const stored = new Set(await result(db.transaction('files').objectStore('files').getAllKeys()));
-  for (const source of all) {
+  const copies: { id: string; file: File; handle?: FileSystemFileHandle }[] = [...(song ? [song] : []), ...all];
+  for (const source of copies) {
     if (source.handle || stored.has(source.id) || source.file.size > COPY_LIMIT) continue;
     try {
       const copy = db.transaction('files', 'readwrite');
@@ -127,7 +131,7 @@ export async function listProjects(): Promise<SavedProject[]> {
   const all = await result(db.transaction('projects').objectStore('projects').getAll() as IDBRequest<SavedProject[]>);
   all.sort((a, b) => b.savedAt - a.savedAt);
   const kept = all.slice(0, KEEP);
-  const used = new Set(kept.flatMap((p) => p.sources.map((s) => s.id)));
+  const used = new Set(kept.flatMap((p) => [...p.sources.map((s) => s.id), ...(p.music ? [p.music.id] : [])]));
   const clean = db.transaction(['projects', 'files'], 'readwrite');
   for (const old of all.slice(KEEP)) clean.objectStore('projects').delete(old.id);
   const files = clean.objectStore('files');
@@ -155,6 +159,13 @@ export async function findFiles(project: SavedProject): Promise<Map<string, { fi
     }
   }
   return found;
+}
+
+/** A mentett vágás háttérzenéje; null, ha nincs, vagy nem fért el a másolata. */
+export async function findSong({ music }: SavedProject): Promise<Music | null> {
+  if (!music) return null;
+  const file = await result((await open()).transaction('files').objectStore('files').get(music.id) as IDBRequest<File | undefined>);
+  return file ? { ...music, file } : null;
 }
 
 /** Melyik hiányzó forrás lehet ez a fájl? A telefon átnevezheti, ezért a név csak az egyik támpont. */
