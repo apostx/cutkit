@@ -16,6 +16,7 @@ export interface ExportJob {
   files: { id: string; file: File }[];
   destination: Destination;
   precise: PreciseSettings | null;
+  smart: boolean;
   enhance: Enhance | null;
 }
 
@@ -64,12 +65,13 @@ export interface ExportSettings {
   sources: Map<string, Source>;
   destination: Destination;
   precise: PreciseSettings | null;
+  smart: boolean;
   enhance: Enhance | null;
   onProgress: (done: number, total: number) => void;
   onAnalysis: (ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, enhance, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, enhance, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -94,7 +96,7 @@ export function startExport({ segments, sources, destination, precise, enhance, 
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, enhance } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance } satisfies ExportJob);
   return { result, cancel };
 }
 

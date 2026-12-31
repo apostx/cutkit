@@ -77,7 +77,7 @@ async function align(media: OpenMedia, segment: { in: number; out: number }) {
   return { start: startKey.timestamp, end: end.end, lastSequence: end.sequence };
 }
 
-function sameBytes(a: AllowSharedBufferSource | undefined, b: AllowSharedBufferSource | undefined): boolean {
+export function sameBytes(a: AllowSharedBufferSource | undefined, b: AllowSharedBufferSource | undefined): boolean {
   if (!a || !b) return a === b;
   const view = (x: AllowSharedBufferSource) =>
     ArrayBuffer.isView(x) ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : new Uint8Array(x);
@@ -86,38 +86,43 @@ function sameBytes(a: AllowSharedBufferSource | undefined, b: AllowSharedBufferS
   return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
-/** Megnézi, összefűzhetők-e a szakaszok újrakódolás nélkül, és mennyit csúsznak közben a vágások. */
-export async function planFast(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastResult> {
-  const used = [...new Set(segments.map((s) => s.sourceId))].map((id) => media.get(id)!);
-
-  const first = used[0];
-  const codec = await first.video.getCodec();
-  if (!codec || !MP4_VIDEO.includes(codec)) {
-    return { ok: false, reason: 'Ezt a videóformátumot csak újrakódolva lehet MP4-be menteni.' };
-  }
-  const config = await first.video.getDecoderConfig();
-  const rotation = await first.video.getRotation();
-  for (const other of used.slice(1)) {
-    const c = await other.video.getDecoderConfig();
-    const same = c && config
-      && c.codec === config.codec
-      && c.codedWidth === config.codedWidth
-      && c.codedHeight === config.codedHeight
-      && sameBytes(c.description, config.description)
-      && (await other.video.getRotation()) === rotation;
-    if (!same) {
-      return { ok: false, reason: 'A behozott videók felvételi beállításai eltérnek, ezért össze kell őket kódolni.' };
-    }
-  }
-
-  // Ami a forrásban is folytatódik, az a kép szempontjából egy szakasz, akkor is, ha a hang némára vált.
+/** Ami a forrásban is folytatódik, az a kép szempontjából egy szakasz, akkor is, ha a hang némára vált. */
+export function groupRuns(segments: Segment[]): Segment[][] {
   const groups: Segment[][] = [];
   for (const segment of segments) {
     const group = groups[groups.length - 1];
     if (group && continues(group[group.length - 1], segment)) group.push(segment);
     else groups.push([segment]);
   }
+  return groups;
+}
 
+/** Miért nem fűzhető össze ezeknek a videóknak a képe változtatás nélkül? Null, ha összefűzhető. */
+export async function videoMismatch(segments: Segment[], media: Map<string, OpenMedia>): Promise<string | null> {
+  const [first, ...others] = [...new Set(segments.map((s) => s.sourceId))].map((id) => media.get(id)!.video);
+  const codec = await first.getCodec();
+  if (!codec || !MP4_VIDEO.includes(codec)) return 'Ezt a videóformátumot csak újrakódolva lehet MP4-be menteni.';
+  const config = await first.getDecoderConfig();
+  const rotation = await first.getRotation();
+  for (const other of others) {
+    const c = await other.getDecoderConfig();
+    const same = c && config
+      && c.codec === config.codec
+      && c.codedWidth === config.codedWidth
+      && c.codedHeight === config.codedHeight
+      && sameBytes(c.description, config.description)
+      && (await other.getRotation()) === rotation;
+    if (!same) return 'A behozott videók felvételi beállításai eltérnek, ezért össze kell őket kódolni.';
+  }
+  return null;
+}
+
+/** Megnézi, összefűzhetők-e a szakaszok újrakódolás nélkül, és mennyit csúsznak közben a vágások. */
+export async function planFast(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastResult> {
+  const mismatch = await videoMismatch(segments, media);
+  if (mismatch) return { ok: false, reason: mismatch };
+
+  const groups = groupRuns(segments);
   const runs: FastRun[] = [];
   const sound: PlacedSegment[] = [];
   let maxDrift = 0;
@@ -144,7 +149,7 @@ export async function planFast(segments: Segment[], media: Map<string, OpenMedia
   return { ok: true, plan: { runs, sound, duration: outStart, maxDrift, audio: await planAudio(segments, media) } };
 }
 
-async function planAudio(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastPlan['audio']> {
+export async function planAudio(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastPlan['audio']> {
   const audible = segments.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
   if (audible.length === 0) return 'none';
   if (audible.length < segments.length) return 'encode';

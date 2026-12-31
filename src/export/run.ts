@@ -7,7 +7,10 @@ import { placeSound, soundDuration } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
 import { copyAudio, encodeAudio, type AudioOutput } from './audio';
-import { planFast } from './fastPlan';
+import { planAudio, planFast } from './fastPlan';
+import { BrowserCoder } from './coder';
+import { planSmart, smartPackets } from './smart';
+import { snapSegments } from './snap';
 
 export interface PreciseSettings {
   width: number;
@@ -21,6 +24,8 @@ export interface RunOptions {
   target: Target;
   /** null = gyors mód (csomagmásolás), különben újrakódolás. */
   precise: PreciseSettings | null;
+  /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
+  smart?: boolean;
   enhance?: Enhance | null;
   onProgress?: (done: number, total: number) => void;
   /** A hang elemzése a mentés előtt, 0 és 1 között. */
@@ -31,10 +36,12 @@ export interface RunOptions {
 /** Ennyivel járhat a hang a kép előtt. */
 const AUDIO_LEAD = 0.5;
 
-export async function runExport(options: RunOptions): Promise<void> {
+export async function runExport(requested: RunOptions): Promise<void> {
+  const options = { ...requested, segments: await snapSegments(requested.segments, requested.media) };
   const output = new Output({ format: new Mp4OutputFormat(), target: options.target });
   try {
     if (options.precise) await exportPrecise(output, options, options.precise);
+    else if (options.smart) await exportSmart(output, options);
     else await exportFast(output, options);
     options.signal?.throwIfAborted();
     await output.finalize();
@@ -95,6 +102,43 @@ async function exportFast(output: Output, options: RunOptions) {
   }
   video.close();
   await follow(Infinity);
+}
+
+async function exportSmart(output: Output, options: RunOptions) {
+  const { segments, media, onProgress, signal } = options;
+  const plan = await planSmart(segments, media);
+  const coder = await BrowserCoder.create(plan, media);
+  try {
+    const track = media.get(segments[0].sourceId)!.video;
+    const video = new EncodedVideoPacketSource(plan.codec);
+    output.addVideoTrack(video, { rotation: await track.getRotation() });
+
+    const sound = placeSound(segments);
+    const planned = await planAudio(segments, media);
+    // Az illesztéseknél a másolt hang kattanhat, ezért ha lehet, újrakódoljuk, átúsztatással.
+    const copy = planned === 'copy' && !isEnhancing(options.enhance)
+      && (sound.length === 1 || typeof AudioDecoder === 'undefined');
+    const audio = planned === 'none' ? null : copy ? await copyAudio(sound, media)
+      : await encodeAudio(sound, media, options.enhance, { onProgress: options.onAnalysis, signal });
+    if (audio) output.addAudioTrack(audio.source);
+    await output.start();
+
+    const follow = audioFollower(audio);
+    let meta: EncodedVideoChunkMetadata | undefined = {
+      decoderConfig: { ...(await track.getDecoderConfig())!, ...(coder?.description && { description: coder.description }) },
+    };
+    for await (const packet of smartPackets(plan, media, coder)) {
+      signal?.throwIfAborted();
+      await follow(packet.timestamp + AUDIO_LEAD);
+      await video.add(packet, meta);
+      meta = undefined;
+      onProgress?.(packet.timestamp, plan.duration);
+    }
+    video.close();
+    await follow(Infinity);
+  } finally {
+    coder?.close();
+  }
 }
 
 async function exportPrecise(output: Output, options: RunOptions, settings: PreciseSettings) {

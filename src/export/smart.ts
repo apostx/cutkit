@@ -1,0 +1,127 @@
+import { EncodedPacket, EncodedPacketSink, type InputVideoTrack } from 'mediabunny';
+import { Unsupported, isIdr } from '../bitstream/avc';
+import type { OpenMedia } from '../media/open';
+import type { Segment } from '../model/types';
+import { groupRuns, videoMismatch } from './fastPlan';
+
+const META = { metadataOnly: true } as const;
+/** Ennél közelebbi időpontok ugyanazt a képkockát jelentik. */
+export const SAME = 2e-3;
+
+/** A kész videó egy darabja: a kép újrakódolandó, vagy csomagonként átmásolható. */
+export type SmartPart =
+  | { kind: 'encode'; sourceId: string; from: number; to: number; outStart: number }
+  | {
+    kind: 'copy'; sourceId: string; outStart: number;
+    /** A kulcskocka ideje a forrásban, ahonnan másolunk. */
+    from: number;
+    /** Az első már nem kellő csomag sorszáma. */
+    stop: number;
+  };
+
+export interface SmartPlan {
+  codec: 'avc' | 'vp9';
+  parts: SmartPart[];
+  duration: number;
+}
+
+/** Az újrakódolt kocka, a forrás idejében. */
+export interface CodedFrame {
+  data: Uint8Array;
+  type: 'key' | 'delta';
+  timestamp: number;
+  duration: number;
+}
+
+export interface FrameCoder {
+  encode(track: InputVideoTrack, from: number, to: number): AsyncIterable<CodedFrame>;
+}
+
+/**
+ * Megtervezi, mely részeket kell a pontos vágáshoz újrakódolni. Lefelé csak kulcskockától lehet másolni,
+ * ezért a szakasz elejétől az első kulcskockáig kódolunk; a végén csak akkor, ha a kockák sorrendje miatt
+ * nem lehet pont ott megállni.
+ */
+export async function planSmart(segments: Segment[], media: Map<string, OpenMedia>): Promise<SmartPlan> {
+  const mismatch = await videoMismatch(segments, media);
+  if (mismatch) throw new Unsupported(mismatch);
+  const firstTrack = media.get(segments[0].sourceId)!.video;
+  const codec = await firstTrack.getCodec();
+  if (codec !== 'avc' && codec !== 'vp9') throw new Unsupported('Ehhez a videóformátumhoz még nincs okos mentés.');
+  const { num, den } = await firstTrack.getPixelAspectRatio();
+  if (num !== den) throw new Unsupported('A videó képpontjai nem négyzetesek.');
+
+  const parts: SmartPart[] = [];
+  let outStart = 0;
+  for (const group of groupRuns(segments)) {
+    const { sourceId, in: from } = group[0];
+    const { out: to } = group[group.length - 1];
+    const sink = new EncodedPacketSink(media.get(sourceId)!.video);
+    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from });
+    const length = to - from;
+
+    const before = await sink.getKeyPacket(from + SAME, META);
+    const first = !before ? await sink.getFirstKeyPacket(META)
+      : before.timestamp >= from - SAME ? before : await sink.getNextKeyPacket(before, META);
+    if (!first || first.timestamp >= to - SAME) {
+      encode(from, to);
+      outStart += length;
+      continue;
+    }
+    if (codec === 'avc') {
+      const packet = await sink.getKeyPacket(first.timestamp + 1e-6);
+      if (!packet || !isIdr(packet.data, 4)) throw new Unsupported('A felvétel kulcskockái nem önállóak.');
+    }
+
+    // A vége: megállhatunk-e pont itt, vagyis minden kért kocka megvan-e az első fölösleges előtt?
+    const lastKey = (await sink.getKeyPacket(to - SAME, META))!;
+    const gop: EncodedPacket[] = [];
+    let stop = Infinity;
+    for await (const packet of sink.packets(lastKey, undefined, META)) {
+      if (packet.type === 'key' && packet.sequenceNumber !== lastKey.sequenceNumber) {
+        stop = packet.sequenceNumber;
+        break;
+      }
+      gop.push(packet);
+    }
+    const wanted = gop.filter((p) => p.timestamp < to - SAME).length;
+    const clean = gop.slice(0, wanted).every((p) => p.timestamp < to - SAME);
+    if (clean) stop = gop[wanted]?.sequenceNumber ?? stop;
+    else stop = lastKey.sequenceNumber;
+
+    if (stop <= first.sequenceNumber) {
+      encode(from, to);
+    } else {
+      // Ha a felvétel képe eleve később kezdődik (telefonnál gyakori), nincs mit kódolni előtte.
+      if (before && first.timestamp > from + SAME) encode(from, first.timestamp);
+      parts.push({ kind: 'copy', sourceId, from: first.timestamp, stop, outStart: outStart + Math.max(0, first.timestamp - from) });
+      if (!clean) encode(lastKey.timestamp, to);
+    }
+    outStart += length;
+  }
+  return { codec, parts, duration: outStart };
+}
+
+/** A kész képsáv csomagjai, sorban. */
+export async function* smartPackets(
+  plan: SmartPlan, media: Map<string, OpenMedia>, coder: FrameCoder | null,
+): AsyncGenerator<EncodedPacket, void, void> {
+  for (const part of plan.parts) {
+    const track = media.get(part.sourceId)!.video;
+    const at = (time: number) => part.outStart + Math.max(0, time - part.from);
+    if (part.kind === 'encode') {
+      if (!coder) throw new Error('Nincs kódoló.');
+      for await (const { data, type, timestamp, duration } of coder.encode(track, part.from, part.to)) {
+        yield new EncodedPacket(data, type, at(timestamp), duration);
+      }
+      continue;
+    }
+    const sink = new EncodedPacketSink(track);
+    const start = await sink.getKeyPacket(part.from + 1e-6);
+    if (!start) throw new Error('A vágási pont nem olvasható.');
+    for await (const packet of sink.packets(start)) {
+      if (packet.sequenceNumber >= part.stop) break;
+      yield packet.clone({ timestamp: at(packet.timestamp) });
+    }
+  }
+}

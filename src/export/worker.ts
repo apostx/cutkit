@@ -136,6 +136,7 @@ async function start(job: ExportJob) {
       media,
       target: new StreamTarget(destination.writable, { chunked: true }),
       precise: job.precise,
+      smart: job.smart,
       signal: abort.signal,
       enhance: job.enhance,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),

@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
 import { ExportCanceled, clearStoredExports, startExport, type Destination, type RunningExport } from '../export/client';
-import { planFast, type FastResult } from '../export/fastPlan';
-import { openMedia } from '../media/open';
+import { checkFast, type FastCheck } from '../export/check';
 import { formatBytes, formatRemaining, resolutionLabel } from '../model/format';
 import { toSegments, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
@@ -66,7 +65,7 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef<RunningExport | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'setup' });
-  const [fast, setFast] = useState<FastResult | null>(null);
+  const [fast, setFast] = useState<FastCheck | null>(null);
   const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
   const [sizeIndex, setSizeIndex] = useState(0);
   const [wanted, setWanted] = useState(savedEnhance);
@@ -88,17 +87,10 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
 
   useEffect(() => {
     let stale = false;
-    (async () => {
-      const media = new Map(await Promise.all(used.map(async (s) => [s.id, await openMedia(s.file)] as const)));
-      try {
-        return await planFast(segments, media);
-      } finally {
-        media.forEach((m) => m.input.dispose());
-      }
-    })().catch((error): FastResult => ({ ok: false, reason: String(error?.message ?? error) }))
-      .then((result) => { if (!stale) setFast(result); });
+    setFast(null);
+    checkFast(segments, sources).then((result) => { if (!stale) setFast(result); });
     return () => { stale = true; };
-  }, [segments, used]);
+  }, [segments, sources]);
 
   const audible = clips.some((c) => !c.muted && sources.get(c.sourceId)!.hasAudio);
   const enhance = audible && canSound && isEnhancing(wanted) ? wanted : null;
@@ -112,12 +104,12 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
   };
 
   const canEncode = canVideo && (canSound || !audible);
-  const fastOk = fast?.ok === true && (fast.plan.audio !== 'encode' || canSound);
+  const fastOk = fast?.ok === true && (fast.audio !== 'encode' || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
   const tolerance = canEncode ? (heavy ? 2 : 0.5) : Infinity;
-  const mode = choice ?? (fastOk && fast.plan.maxDrift <= tolerance ? 'fast' : 'precise');
+  const mode = choice ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
 
   const size = sizes[sizeIndex];
   const bitrate = bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used);
@@ -172,6 +164,7 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
       const job = startExport({
         segments, sources, destination, enhance,
         precise: mode === 'precise' ? { ...size, bitrate } : null,
+        smart: mode === 'fast' && fast?.ok === true && fast.smart,
         onAnalysis: (ratio) => setStage({ name: 'running', step: 'sound', done: ratio, total: 1, startedAt }),
         onProgress: (done, total) => {
           videoStartedAt ??= performance.now();
@@ -216,9 +209,9 @@ export function ExportDialog({ clips, sources, time, onClose }: Props) {
             <label className={`option${mode === 'precise' ? ' on' : ''}${canEncode ? '' : ' off'}`}>
               <input type="radio" name="mode" checked={mode === 'precise'} disabled={!canEncode} onChange={() => setChoice('precise')} />
               <span>
-                <strong>Pontos</strong>
+                <strong>Újrakódolás</strong>
                 <span>{canEncode
-                  ? 'Képkockára pontos vágás, választható felbontás. Újra kell kódolni a videót, ez tovább tart.'
+                  ? 'Választható felbontás, képkockára pontos vágás. A teljes videó újra elkészül, ez tovább tart.'
                   : canVideo
                     ? 'Ez a böngésző még nem tudja feldolgozni a videó hangját. Frissítsd (iPhone-on iOS 26 kell), vagy némítsd el a videót.'
                     : 'Ez a böngésző nem tud videót kódolni. Frissítsd, vagy próbáld Chrome-mal.'}</span>
@@ -257,14 +250,13 @@ async function isSameFile(handle: FileSystemFileHandle, file: File) {
   return existing.size > 0 && existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified;
 }
 
-function fastText(fast: FastResult | null, ok: boolean, enhanced: boolean) {
+function fastText(fast: FastCheck | null, ok: boolean, enhanced: boolean) {
   if (!fast) return 'Ellenőrzöm a vágási pontokat…';
   if (!fast.ok) return `Most nem választható. ${fast.reason}`;
   if (!ok) return 'Most nem választható: a némításhoz a hangot újra kellene kódolni, és ezt ez a böngésző nem tudja.';
   const base = enhanced ? 'A kép az eredeti marad, csak a hang készül újra.' : 'Eredeti minőség és felbontás, gyorsan kész.';
-  const { maxDrift } = fast.plan;
-  if (maxDrift < 0.05) return `${base} A vágások a helyükön maradnak.`;
-  return `${base} A vágások legfeljebb ${maxDrift.toLocaleString('hu', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} másodperccel csúszhatnak el.`;
+  if (fast.drift < 0.05) return `${base} A vágások képkockára pontosak.`;
+  return `${base} A vágások legfeljebb ${fast.drift.toLocaleString('hu', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} másodperccel csúszhatnak el.`;
 }
 
 function Progress({ step, done, total, startedAt, onCancel }: Extract<Stage, { name: 'running' }> & { onCancel: () => void }) {

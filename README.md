@@ -3,8 +3,8 @@
 Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. Nincs szerver: a videó nem hagyja el az eszközt.
 
 - Több videó behozása, kettévágás, a széle levágása, törlés, sorrend, némítás, visszavonás
-- **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. A vágás a legközelebbi megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés.
-- **Pontos mentés:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
+- **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264 és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Más formátumnál (pl. HEVC) a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
+- **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Automatikus mentés:** az utolsó öt félkész vágás a kezdőlapról folytatható. Gépen, Chrome-ban a videó magától megnyílik; máshol a 200 MB-nál nagyobb fájlt újra ki kell választani
@@ -23,6 +23,15 @@ npm run e2e     # teljes folyamat böngészőben, gépen és telefonnézetben
 ```
 
 A képkockára pontos ellenőrzésekhez a tesztek `ffmpeg`-et használnak, ha telepítve van; nélküle ezek kimaradnak.
+Az okos mentést a GStreamer `openh264dec` elemével is ellenőrzik, ha elérhető.
+
+### Hogyan működik az okos mentés?
+
+Másolni csak kulcskockától lehet, ezért a vágás és a következő kulcskocka közti kockákat a böngésző újrakódolja.
+Ezek más paraméterkészlettel (SPS) készülnek, mint a felvétel. Két SPS egy sávban szabályos, de a váltásnál több
+dekódoló kockákat dob el, ezért az újrakódolt szeletek fejlécét az eredeti SPS szerint írjuk újra; a tömörített
+képadat nem változik. A mentőlap megnyitásakor a program ezen az eszközön ki is próbál egy illesztést, és ha
+kocka veszne el vagy a színek eltérnének, visszavált a kulcskockás módra.
 
 ## Közzététel
 
@@ -37,14 +46,15 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
+| `src/bitstream` | H.264 szeletfejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
 | `src/audio` | Szünetkeresés és hangjavítás: zajtanulás és -szűrés, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
-| `src/export` | Mentés Web Workerben: `fastPlan` + másolás, vagy újrakódolás; a kimenet közvetlenül lemezre megy |
+| `src/export` | Mentés Web Workerben: `smart` (okos), `fastPlan` (kulcskockás) vagy teljes újrakódolás; a kimenet közvetlenül lemezre megy |
 
 A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást a böngésző WebCodecs API-ja végzi.
 
 ## Böngészők
 
-| | Gyors mentés | Pontos mentés |
+| | Gyors mentés | Újrakódolás |
 | --- | --- | --- |
 | Chrome, Edge (gép, Android) | igen | igen |
 | Safari 26+ (Mac, iPhone) | igen | igen |
