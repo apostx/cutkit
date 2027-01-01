@@ -3,8 +3,9 @@ import {
   type CSSProperties, type PointerEvent as ReactPointerEvent, type Ref,
 } from 'react';
 import type { ThumbStore } from '../media/ThumbStore';
+import type { WaveStore } from '../media/waves';
 import { formatSpeed, formatTime } from '../model/format';
-import { MIN_CLIP, clipLength, clipStart, isMuted, speedOf, totalDuration } from '../model/timeline';
+import { MIN_CLIP, clipLength, clipStart, gainOf, isMuted, speedOf, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { Icon, type IconName } from './icons';
 
@@ -21,6 +22,7 @@ interface Props {
   sources: Map<string, Source>;
   current: number;
   thumbs: ThumbStore;
+  waves: WaveStore;
   /** Telefonon a lejátszófej középen áll, és a filmszalag mozog alatta. */
   centered: boolean;
   onScrub: (time: number) => void;
@@ -54,7 +56,7 @@ interface TrimDrag {
 }
 
 export function Timeline(props: Props) {
-  const { ref, clips, sources, current, thumbs, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd, onMark, onDissolve } = props;
+  const { ref, clips, sources, current, thumbs, waves, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd, onMark, onDissolve } = props;
   const lanes = props.lanes.filter(({ marks }) => marks.length > 0);
   const scroller = useRef<HTMLDivElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
@@ -270,7 +272,7 @@ export function Timeline(props: Props) {
               }
               const source = sources.get(clip.sourceId)!;
               return (
-                <ClipView key={clip.id} clip={shown} source={source} x={x} pps={pps} thumbs={thumbs}
+                <ClipView key={clip.id} clip={shown} source={source} x={x} pps={pps} thumbs={thumbs} waves={waves}
                   viewFrom={viewFrom + pad} viewTo={viewTo + pad} current={i === current} label={`${i + 1}. ${source.name}`}
                   onTrimStart={(e, edge) => startTrim(e, i, edge)} />
               );
@@ -298,6 +300,7 @@ interface ClipViewProps {
   x: number;
   pps: number;
   thumbs: ThumbStore;
+  waves: WaveStore;
   viewFrom: number;
   viewTo: number;
   current: boolean;
@@ -305,7 +308,7 @@ interface ClipViewProps {
   onTrimStart: (event: ReactPointerEvent<HTMLElement>, edge: 'in' | 'out') => void;
 }
 
-function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, label, onTrimStart }: ClipViewProps) {
+function ClipView({ clip, source, x, pps, thumbs, waves, viewFrom, viewTo, current, label, onTrimStart }: ClipViewProps) {
   const width = clipLength(clip) * pps;
   /** Képpont a felvétel egy másodpercére; gyorsított darabnál sűrűbben követik egymást a képek. */
   const scale = pps / speedOf(clip);
@@ -324,7 +327,9 @@ function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, lab
           <Tile key={k} left={(k * step - clip.in) * scale} source={source} thumbs={thumbs}
             time={Math.min((k + 0.5) * step, source.duration)} step={step} />
         ))}
+        {source.hasAudio && !isMuted(clip) && tiles.map((k) => <Wave key={k} left={(k * step - clip.in) * scale} source={source} waves={waves} from={k * step} step={step} gain={gainOf(clip)} />)}
       </div>
+      <div className="clip-head">
       {clip.speed && width > (current ? 96 : 40) && (
         <span className="clip-speed">{clip.freeze ? <Icon name="freeze" size={14} /> : <><Icon name="speed" size={14} />{formatSpeed(clip.speed)}</>}</span>
       )}
@@ -335,6 +340,7 @@ function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, lab
           <span>{formatTime(clipLength(clip))}</span>
         </span>
       )}
+      </div>
       {current && !clip.freeze && (['in', 'out'] as const).map((edge) => (
         <div key={edge} className={`handle ${edge}`} onPointerDown={(e) => onTrimStart(e, edge)}>
           <Icon name="grip" size={16} />
@@ -356,4 +362,37 @@ function Tile({ left, source, thumbs, time, step }: { left: number; source: Sour
     el.getContext('2d')!.drawImage(thumb, (el.width - w) / 2, (el.height - h) / 2, w, h);
   }), [thumbs, source, time, step]);
   return <canvas ref={canvas} className="tile" width={TILE * 1.5} height={126} style={{ left, width: TILE + 0.5 }} />;
+}
+
+/** Ennyi képpontonként egy oszlop. */
+const BAR = 3;
+
+function Wave({ left, source, waves, from, step, gain }: { left: number; source: Source; waves: WaveStore; from: number; step: number; gain: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const draw = () => {
+      frame = 0;
+      const el = canvas.current;
+      if (!el) return;
+      const context = el.getContext('2d')!;
+      context.clearRect(0, 0, el.width, el.height);
+      context.fillStyle = '#fff';
+      const count = Math.ceil(TILE / BAR);
+      for (let i = 0; i < count; i++) {
+        const level = waves.height(source, from + (i / count) * step, Math.min(from + ((i + 1) / count) * step, source.duration));
+        if (level === null) continue;
+        const height = Math.max(1, Math.min(1, level * gain) ** 0.9 * el.height);
+        context.fillRect((i * el.width) / count, el.height - height, (el.width / count) * 0.66, height);
+      }
+    };
+    draw();
+    // Egy széles csempéhez sok darab érkezhet egymás után: kockánként elég egyszer rajzolni.
+    const cancel = waves.request(source, from, from + step, () => { frame ||= requestAnimationFrame(draw); });
+    return () => {
+      cancel();
+      cancelAnimationFrame(frame);
+    };
+  }, [waves, source, from, step, gain]);
+  return <canvas ref={canvas} className="wave" aria-hidden="true" width={TILE * 2} height={56} style={{ left, width: TILE + 0.5 }} />;
 }

@@ -218,3 +218,17 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
   }
   return out;
 }
+
+/** Több darab együtt máshová, a köztük lévő sorrenddel; az intró az elején, az outró a végén marad. */
+export function moveMany(clips: readonly Clip[], ids: ReadonlySet<string>, where: 'first' | 'last' | -1 | 1): Clip[] {
+  const chosen = clips.filter((c) => ids.has(c.id) && !c.fixed);
+  if (chosen.length === 0) return [...clips];
+  const rest = clips.filter((c) => !chosen.includes(c));
+  const low = rest.findIndex((c) => c.fixed !== 'intro');
+  const [from, to] = [low < 0 ? rest.length : low, rest.length - (rest[rest.length - 1]?.fixed === 'outro' ? 1 : 0)];
+  /** Hány maradó darab van az első, illetve az utolsó kijelölt előtt. */
+  const before = (clip: Clip) => clips.slice(0, clips.indexOf(clip)).filter((c) => rest.includes(c)).length;
+  const at = where === 'first' ? from : where === 'last' ? to : where < 0 ? before(chosen[0]) - 1 : before(chosen[chosen.length - 1]) + 1;
+  const place = Math.min(Math.max(at, from), to);
+  return [...rest.slice(0, place), ...chosen, ...rest.slice(place)];
+}

@@ -44,6 +44,8 @@ export interface PreciseSettings {
   audioBitrate?: number;
   /** Shorts: a kép kitölti az álló keretet, a szélei lemaradnak. */
   crop?: Crop | null;
+  /** Ennyi másodpercenként legyen kulcskocka; alapból kettő. */
+  keyFrames?: number;
 }
 
 export interface RunOptions {
@@ -417,7 +419,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const video = new VideoSampleSource({
     codec,
     quality,
-    keyFrameInterval: 2,
+    keyFrameInterval: settings.keyFrames ?? 2,
     ...((transform || redraw) && {
       transform: { ...(transform && !portrait && { width, height, fit: 'contain' as const, force: true }), ...(redraw && { process }) },
     }),

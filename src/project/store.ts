@@ -2,6 +2,8 @@ import type { Clip, Music, Source } from '../model/types';
 import { turnFile } from '../media/turn';
 import type { Logo } from '../model/logo';
 import { EMPTY_PROJECT, type Project } from '../model/project';
+import { newId, totalDuration } from '../model/timeline';
+import { PROXY, finishedProxies, removeProxies } from '../media/proxy';
 import { reopen } from './files';
 
 export interface SavedSource {
@@ -72,13 +74,14 @@ function open(): Promise<IDBDatabase> {
     blocked = new Promise<never>((_, reject) => { refuse = reject; });
     blocked.catch(() => {});
     database = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('cutkit', 2);
+      const request = indexedDB.open('cutkit', 3);
       request.onupgradeneeded = ({ oldVersion }) => {
         if (oldVersion < 1) {
           request.result.createObjectStore('projects', { keyPath: 'id' });
           request.result.createObjectStore('files');
         }
         if (oldVersion < 2) request.result.createObjectStore('library', { keyPath: 'kind' });
+        if (oldVersion < 3) request.result.createObjectStore('versions', { keyPath: 'id' }).createIndex('project', 'projectId');
       };
       // A kérés közben él tovább, és a másik lap bezárása után magától teljesül. Újat indítani nem szabad: az is csak várna.
       request.onblocked = () => refuse(new OldTabOpen());
@@ -149,8 +152,11 @@ export async function listProjects(): Promise<SavedProject[]> {
   const all = await result(db.transaction('projects').objectStore('projects').getAll() as IDBRequest<SavedProject[]>);
   all.sort((a, b) => b.savedAt - a.savedAt);
   const kept = all.slice(0, KEEP);
-  const used = new Set(kept.flatMap((p) => [...p.sources.map((s) => s.id), ...(p.music ? [p.music.id] : [])]));
-  const clean = db.transaction(['projects', 'files'], 'readwrite');
+  const versions = await result(db.transaction('versions').objectStore('versions').getAll() as IDBRequest<Version[]>);
+  const owned = versions.filter((v) => kept.some((p) => p.id === v.projectId));
+  const used = new Set([...kept.flatMap((p) => p.sources.map((s) => s.id)), ...[...kept, ...owned.map((v) => v.edits)].flatMap(({ music }) => (music ? [music.id] : []))]);
+  const clean = db.transaction(['projects', 'files', 'versions'], 'readwrite');
+  for (const old of versions) if (!owned.includes(old)) clean.objectStore('versions').delete(old.id);
   for (const old of all.slice(KEEP)) clean.objectStore('projects').delete(old.id);
   const files = clean.objectStore('files');
   for (const key of await result(files.getAllKeys())) if (!used.has(String(key))) files.delete(key);
@@ -162,6 +168,48 @@ export async function listProjects(): Promise<SavedProject[]> {
 export async function deleteProject(id: string) {
   const transaction = (await open()).transaction('projects', 'readwrite');
   transaction.objectStore('projects').delete(id);
+  await finished(transaction);
+}
+
+/** Egy vágás korábbi állapota, amihez vissza lehet térni. */
+export interface Version {
+  id: string;
+  projectId: string;
+  at: number;
+  name: string;
+  /** A program tette el, magától; ezekből csak az utolsó pár marad meg. */
+  auto: boolean;
+  /** Ekkora volt a kész videó. */
+  clips: number;
+  length: number;
+  /** A leírt szöveg és a megtalált arcok nem szerkesztések, azok maradnak a mostaniak. */
+  edits: Partial<Omit<Project, 'music' | 'transcript' | 'faces'>> & { music: Omit<Music, 'file'> | null };
+}
+
+const AUTO_VERSIONS = 5;
+
+export async function addVersion(projectId: string, { music: song, transcript: _, faces: _f, ...edits }: Project, { name, auto, at = Date.now() }: { name: string; auto: boolean; at?: number }): Promise<void> {
+  const old = await listVersions(projectId);
+  if (auto && old.some((v) => v.at >= at)) return; // ez az állapot már megvan
+  const version: Version = {
+    id: newId(), projectId, at, name, auto, clips: edits.clips.length, length: totalDuration(edits.clips),
+    edits: { ...edits, music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness } },
+  };
+  const transaction = (await open()).transaction('versions', 'readwrite');
+  transaction.objectStore('versions').put(version);
+  for (const extra of auto ? old.filter((v) => v.auto).slice(AUTO_VERSIONS - 1) : []) transaction.objectStore('versions').delete(extra.id);
+  await finished(transaction);
+}
+
+/** Egy vágás eltett változatai, a legfrissebb elöl. */
+export async function listVersions(projectId: string): Promise<Version[]> {
+  const found = await result((await open()).transaction('versions').objectStore('versions').index('project').getAll(projectId) as IDBRequest<Version[]>);
+  return found.sort((a, b) => b.at - a.at);
+}
+
+export async function removeVersion(id: string) {
+  const transaction = (await open()).transaction('versions', 'readwrite');
+  transaction.objectStore('versions').delete(id);
   await finished(transaction);
 }
 
@@ -186,7 +234,7 @@ export async function findFiles(project: SavedProject): Promise<Map<string, { fi
 }
 
 /** A mentett vágás háttérzenéje; null, ha nincs, vagy nem fért el a másolata. */
-export async function findSong({ music }: SavedProject): Promise<Music | null> {
+export async function findSong({ music }: Pick<SavedProject, 'music'>): Promise<Music | null> {
   if (!music) return null;
   const file = await result((await open()).transaction('files').objectStore('files').get(music.id) as IDBRequest<File | undefined>);
   return file ? { ...music, file } : null;
@@ -227,8 +275,12 @@ async function cleanMade(used: ReadonlySet<string>) {
   try {
     const root = await navigator.storage.getDirectory();
     const names: string[] = [];
+    const ready = finishedProxies();
     for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+    await removeProxies([...ready].filter((id) => !used.has(id)));
     for (const name of names) {
+      const copy = PROXY.exec(name)?.[1];
+      if (copy && !ready.has(copy)) await root.removeEntry(name).catch(() => {}); // félbemaradt; ami épp készül, azt a böngésző nem engedi
       const id = MADE.exec(name)?.[1];
       // A félbemaradt képernyőfelvétel nyers fájlja is mehet; amelyik épp készül, azt a böngésző nem engedi törölni.
       if (id ? !used.has(id) : /^felvetel-.+\.render$/.test(name)) await root.removeEntry(name).catch(() => {});

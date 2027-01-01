@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
@@ -24,9 +24,12 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     tools: [
       { id: 'check', icon: 'checkup', name: 'Ellenőrzés mentés előtt', short: 'Ellenőriz', about: 'Megkeresi a fekete képet, a hosszú csendet, a recsegő hangot és az ott maradt morzsákat.' },
       { id: 'leftovers', icon: 'drawer', name: 'Kivágott részek', short: 'Kivágott', about: 'Amit kidobtál, azt itt megnézheted, és visszateheted a helyére.' },
-      { id: 'overview', icon: 'cards', name: 'Képes áttekintő', short: 'Áttekint', about: 'Minden darab egymás mellett, képpel; húzással átrendezheted.' },
+      { id: 'overview', icon: 'cards', name: 'Képes áttekintő', short: 'Áttekint', about: 'Minden darab egymás mellett, képpel; átrendezheted, vagy többet kijelölve egyszerre módosíthatod.' },
       { id: 'note', icon: 'note', name: 'Jegyzet', about: 'Emlékeztető magadnak az idősávon, például „ide kell még egy kép”.' },
       { id: 'copy', icon: 'copy', name: 'Beállítás átvitele', short: 'Átvitel', about: 'A kijelölt darab hangereje, igazítása vagy tempója a többire is.' },
+      { id: 'versions', icon: 'versions', name: 'Mentett változatok', short: 'Változat', about: 'Eltett korábbi állapotok, amikhez bármikor visszatérhetsz.' },
+      { id: 'proxy', icon: 'proxy', name: 'Könnyű előnézet', short: 'Előnézet', about: 'Ha a 4K-s videó akadozik vágás közben, kisebb másolatot játszik le helyette.' },
+      { id: 'keys', icon: 'keys', name: 'Gyorsbillentyűk', short: 'Billentyű', about: 'Melyik gomb mit csinál a billentyűzeten.' },
     ],
   },
   {

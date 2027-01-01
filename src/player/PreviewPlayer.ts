@@ -8,6 +8,7 @@ import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 interface Slot {
   el: HTMLVideoElement;
   sourceId: string | null;
+  url: string | null;
   /** Ide kell még ugrani; amíg egy ugrás tart, csak a legutolsó kérés számít. */
   want: number | null;
   zoomed: boolean;
@@ -55,7 +56,7 @@ export class PreviewPlayer {
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
     this.slots = [a, b].map((el) => {
-      const slot: Slot = { el, sourceId: null, want: null, zoomed: false, gain: 1, view: undefined };
+      const slot: Slot = { el, sourceId: null, url: null, want: null, zoomed: false, gain: 1, view: undefined };
       el.playsInline = true;
       el.preload = 'auto';
       el.addEventListener('loadedmetadata', () => {
@@ -307,10 +308,12 @@ export class PreviewPlayer {
   }
 
   private load(slot: Slot, sourceId: string, time: number) {
-    if (slot.sourceId !== sourceId) {
-      const source = this.sources.get(sourceId);
+    const source = this.sources.get(sourceId);
+    // Ugyanannak a felvételnek is változhat a címe: közben elkészülhetett a könnyű előnézete.
+    if (slot.sourceId !== sourceId || (source && slot.url !== source.url)) {
       if (!source) return;
       slot.sourceId = sourceId;
+      slot.url = source.url;
       slot.el.src = source.url;
     }
     slot.want = time;

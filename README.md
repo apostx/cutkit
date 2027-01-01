@@ -14,7 +14,11 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Vezetett mód és bemutató:** a kezdőlapról indítva lépésenként végigvezet egy YouTube-videón vagy egy Shortson, a mintavideón pedig ki is próbálható a vágás
 - **Ellenőrzés mentés előtt:** fekete kép, hosszú csend, recsegő hang, felvillanó darab, halk vagy néma videó, megmaradt jegyzet; a fölösleges részek pipával kivághatók. A torz hangot tömörített beszéden mértem ki: téves riasztás nem volt, az erős torzítást megfogja, az enyhét nem
 - **Kivágott részek:** minden, ami a felvételekből kimaradt, megnézhető, és egy gombbal visszatehető a helyére
-- **Képes áttekintő:** a darabok képpel, húzással átrendezve; **jegyzetek** az idősávon; **beállítás átvitele** a többi darabra
+- **Hullámforma az idősávon:** a darabok alján látszik, hol szól a hang; a felvétel hangos részeihez mérve, így a halkan felvett beszéd is látszik
+- **Könnyű előnézet:** nagy (jellemzően 4K-s) felvételről kisebb, 960 képpontos másolat készül a háttérben, sűrű kulcskockákkal; a lejátszó azt mutatja, a mentés mindig az eredetiből készül
+- **Mentett változatok:** a vágás korábbi állapotai, névvel; folytatáskor a program magától is eltesz egyet
+- **Gyorsbillentyűk:** J-K-L, ugrás vágásról vágásra, szélek levágása; a `?` mutatja a listát
+- **Képes áttekintő:** a darabok képpel, húzással átrendezve, több darab egyszerre is kijelölhető (áthelyezés, hangerő, némítás, törlés); **jegyzetek** az idősávon; **beállítás átvitele** a többi darabra
 - **Gyors válogatás:** nézés közben (akár 2×-es sebességgel) két gombbal jelölhető, mi kell és mi nem
 - **Jelenetekre darabolás:** ott vágja ketté az anyagot, ahol a kép vált. Próbán, 30 valódi felvételből összevágott videóban mind a 29 váltást megtalálta, téves nélkül; a lassú átúszást nem ismeri fel
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
