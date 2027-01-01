@@ -1184,6 +1184,95 @@ test('logó: végig a sarokban van, és elmondja, miért lassabb a mentés', asy
   }
 });
 
+/** Egy tiszta hang erőssége a kész hangban, `at` körül 0,1 mp-en. */
+const pitch = (x: Float32Array, hz: number, at: number) => {
+  const n = 4800;
+  let [re, im] = [0, 0];
+  for (let i = 0; i < n; i++) {
+    const v = (x[Math.round(at * 48000) - n / 2 + i] ?? 0) * (1 - Math.cos((2 * Math.PI * i) / n));
+    re += v * Math.cos((2 * Math.PI * hz * i) / 48000);
+    im += v * Math.sin((2 * Math.PI * hz * i) / 48000);
+  }
+  return (2 * Math.hypot(re, im)) / n;
+};
+
+test('hangeffekt és külön mikrofon: a helyén szól, és a két hang egymáshoz van igazítva', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  // „Diktafon”: ugyanaz a beszéd 2,345 mp-cel később, más hangszínnel, zajjal, és egy 3000 Hz-es jellel, amiről felismerhető.
+  const external = info.outputPath('diktafon.wav');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', talk, '-f', 'lavfi', '-i', 'anoisesrc=a=0.01:r=44100:d=18', '-f', 'lavfi', '-i', 'sine=f=3000:r=44100:d=18',
+    '-filter_complex', '[0:a]adelay=2345:all=1,highpass=f=200,volume=1.6[a];[2]volume=0.15[t];[a][1][t]amix=inputs=3:normalize=0', '-ar', '44100', '-ac', '1', external]);
+  await open(page, [talk]);
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Külön mikrofon' }).click();
+  await page.getByTestId('mic-input').setInputFiles({ name: 'zene.wav', mimeType: 'audio/wav', buffer: execFileSync('ffmpeg', ['-v', 'error', '-i', tune, '-f', 'wav', '-']) });
+  await expect(page.getByRole('alert')).toContainText('Nem találtam egyezést', { timeout: 15_000 });
+  await page.getByTestId('mic-input').setInputFiles({ name: 'diktafon.wav', mimeType: 'audio/wav', buffer: readFileSync(external) });
+  await expect(page.getByRole('dialog')).toContainText('A két hang összeillik', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Kész' }).click();
+
+  await expect(page.getByRole('dialog')).toHaveCount(0); // amíg nyitva van, a billentyűk nem az idősávnak szólnak
+  await step(page, 90);
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Hangeffekt' }).click();
+  await page.getByRole('button', { name: 'Csengő' }).click();
+  await page.getByRole('button', { name: 'Beteszem ide: 0:03,0' }).click();
+  await expect(page.getByRole('button', { name: 'Hang módosítása: Csengő' })).toBeVisible();
+
+  const path = await save(page, info, 'Gyors', 'beszed-zajos-vagott.mp4');
+  const samples = sound(path);
+  expect((await inspect(path)).count).toBe((await inspect(talk)).count);
+  expect(pitch(samples, 3000, 7)).toBeGreaterThan(0.01); // a külső hang szól
+  expect(Math.abs(offset(sound(talk), samples))).toBeLessThanOrEqual(240); // 5 ms-on belül az eredeti helyén
+  expect(pitch(samples, 1318.5, 3.15)).toBeGreaterThan(0.08);
+  expect(pitch(samples, 1318.5, 2.9)).toBeLessThan(0.02);
+
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.getByRole('button', { name: 'Hang módosítása: Csengő' }).click();
+  await page.getByRole('button', { name: 'Törlés' }).last().click();
+  await expect(page.getByRole('button', { name: /Hang módosítása/ })).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Külön mikrofon' }).click();
+  await page.getByRole('button', { name: 'Eredeti hang' }).click();
+  expect(pitch(sound(await save(page, info, 'Gyors', 'beszed-zajos-vagott.mp4')), 3000, 7)).toBeLessThan(0.005);
+});
+
+test('narráció: felvétel a videó alatt, a helyére kerül, és a videó hangja lehalkul', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const film = info.outputPath('zugas.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=8', '-f', 'lavfi', '-i', 'sine=f=300:r=48000:d=8', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '30', '-c:a', 'aac', film]);
+  await open(page, []);
+  await page.getByTestId('file-input').setInputFiles({ name: 'zugas.mp4', mimeType: 'video/mp4', buffer: readFileSync(film) });
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await step(page, 60);
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Narráció' }).click();
+  await page.getByRole('button', { name: 'Felvétel indítása innen: 0:02,0' }).click();
+  await expect(page.getByRole('status')).toContainText(/Felvétel: 0:02/, { timeout: 10_000 });
+  await page.getByRole('button', { name: 'Kész, állj' }).click();
+  await expect(page.getByRole('dialog')).toContainText('innen: 0:02,0');
+  await page.getByRole('button', { name: 'Megtartom' }).click();
+  await expect(page.getByRole('button', { name: 'Hang módosítása: Narráció' })).toBeVisible({ timeout: 10_000 });
+
+  const path = await save(page, info, 'Gyors', 'zugas-vagott.mp4');
+  const [before, after] = [sound(film), sound(path)];
+  const kept = (at: number) => pitch(after, 300, at) / pitch(before, 300, at);
+  expect(kept(1)).toBeGreaterThan(0.9);
+  expect(kept(3.2)).toBeLessThan(0.35);
+  expect(kept(6)).toBeGreaterThan(0.9);
+  // A próbamikrofon csipogása csak a felvett részen hallatszik.
+  const extra = (from: number, to: number) => {
+    let most = 0;
+    for (let i = from * 48000; i < to * 48000; i++) most = Math.max(most, Math.abs(after[i]));
+    return most;
+  };
+  expect(extra(2, 4)).toBeGreaterThan(extra(0.3, 1.5) + 0.05);
+});
+
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
   test.skip(info.project.name !== 'telefon');
   await open(page);

@@ -74,7 +74,7 @@ export function sliceSound(sound: PlacedSegment[], from: number, to: number, out
 const FADE = 0.004;
 
 export async function* renderPcm(
-  segments: PlacedSegment[], media: Map<string, Pick<OpenMedia, 'audio'>>, sampleRate: number,
+  segments: PlacedSegment[], media: Map<string, Pick<OpenMedia, 'audio' | 'shift'>>, sampleRate: number,
 ): AsyncGenerator<Pcm, void, void> {
   let written = 0; // ennyi minta ment ki eddig
   for (const [index, segment] of segments.entries()) {
@@ -85,7 +85,7 @@ export async function* renderPcm(
     const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
     const target = Math.round((segment.outStart + placedLength(segment)) * sampleRate);
     const fadeTo = index < segments.length - 1 && !joins(segment, segments[index + 1]) ? target : Infinity;
-    const audio = media.get(segment.sourceId)!.audio;
+    const { audio, shift = 0 } = media.get(segment.sourceId)!;
     const [slowIn, slowOut] = [(segment.fadeIn ?? 0) * sampleRate, (segment.fadeOut ?? 0) * sampleRate];
     const volume = (frame: number) => {
       const [since, left] = [frame - fadeFrom, fadeTo - 1 - frame];
@@ -105,14 +105,14 @@ export async function* renderPcm(
       const base = Math.round(segment.outStart * sampleRate);
       const channels = await audio.getNumberOfChannels();
       let carry: number[] | null = null; // az előző blokk utolsó mintái, az átmenethez
-      for await (const sample of new AudioSampleSink(audio).samples(segment.start, segment.end)) {
+      for await (const sample of new AudioSampleSink(audio).samples(segment.start + shift, segment.end + shift)) {
         const { numberOfFrames: n, sampleRate: rate } = sample;
         const planes = Array.from({ length: channels }, (_, planeIndex) => {
           const plane = new Float32Array(n);
           sample.copyTo(plane, { planeIndex, format: 'f32-planar' });
           return plane;
         });
-        const t0 = sample.timestamp - segment.start;
+        const t0 = sample.timestamp - shift - segment.start;
         sample.close();
 
         // Mely kimeneti minták esnek ebbe a blokkba?

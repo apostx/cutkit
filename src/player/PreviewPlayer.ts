@@ -31,6 +31,8 @@ export class PreviewPlayer {
   private waiting = false;
   private unlocked = false;
   private raf = 0;
+  /** Hang nélküli lejátszás, például narráció felvételekor. */
+  silent = false;
   private zoom: Zoom = NO_ZOOM;
   private plan: boolean[] = [];
   private readonly resize = new ResizeObserver(() => this.slots.forEach((slot) => this.frame(slot)));
@@ -80,6 +82,11 @@ export class PreviewPlayer {
   private onHidden = () => {
     if (document.hidden) this.pause();
   };
+
+  /** Narráció alatt a videó hangja lehalkul. (Az iPhone ezt nem engedi, ott csak a kész videóban halkul.) */
+  set volume(value: number) {
+    for (const { el } of this.slots) if (Math.abs(el.volume - value) > 0.01) el.volume = value;
+  }
 
   /** Az épp látszó videó; a fölé kerülő rétegek ehhez igazodnak. */
   get visible(): HTMLVideoElement {
@@ -248,7 +255,8 @@ export class PreviewPlayer {
   /** A darab hangja, sebessége és ráközelítése. */
   private dress(slot: Slot, index: number) {
     const clip = this.clips[index];
-    slot.el.muted = isMuted(clip);
+    // A külön mikrofon hangját más szólaltatja meg, olyankor a videóé hallgat.
+    slot.el.muted = this.silent || isMuted(clip) || this.sources.get(clip.sourceId)?.dub !== undefined;
     // Új videó betöltésekor a böngésző az alapértékre áll vissza, ezért azt is állítjuk.
     slot.el.defaultPlaybackRate = speedOf(clip);
     slot.el.playbackRate = speedOf(clip);

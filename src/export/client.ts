@@ -1,6 +1,8 @@
 import type { Enhance } from '../audio/enhance';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
+import type { Alignment } from '../audio/align';
 import type { Song, Speech } from '../audio/music';
+import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
 import type { Segment, Source } from '../model/types';
@@ -21,7 +23,7 @@ export type Destination =
 export interface ExportJob {
   type: 'export';
   segments: Segment[];
-  files: { id: string; file: File }[];
+  files: ({ id: string } & SourceFile)[];
   destination: Destination;
   precise: PreciseSettings | null;
   smart: boolean;
@@ -41,7 +43,7 @@ export interface PreviewJob {
   /** Az első `seconds` másodpercet kell meghallgathatóvá tenni; a többi csak a méréshez kell. */
   sound: PlacedSegment[];
   seconds: number;
-  files: { id: string; file: File }[];
+  files: ({ id: string } & SourceFile)[];
   enhance: Enhance;
 }
 
@@ -49,13 +51,21 @@ export interface SilenceJob {
   /** Szünetek, vagy tapssal megjelölt bakik keresése. */
   type: 'silence' | 'bloopers';
   sound: PlacedSegment[];
-  files: { id: string; file: File }[];
+  files: ({ id: string } & SourceFile)[];
 }
 
 /** Háttérzenéhez: egy zene hangereje és hossza, vagy a beszéd helye egy felvételben. */
 export interface MeasureJob {
   type: 'song' | 'speech';
   file: File;
+  dub?: SourceFile['dub'];
+}
+
+/** Külön mikrofon hangjának igazítása a videóhoz. */
+export interface AlignJob {
+  type: 'align';
+  video: File;
+  external: File;
 }
 
 export interface SoundPreview {
@@ -70,6 +80,7 @@ export type WorkerMessage =
   | { type: 'bloopers'; bloopers: Blooper[] }
   | { type: 'song'; song: Song }
   | { type: 'speech'; speech: Speech }
+  | { type: 'align'; alignment: Alignment }
   | { type: 'progress'; done: number; total: number }
   | { type: 'done' }
   | { type: 'error'; message: string };
@@ -83,8 +94,9 @@ export interface RunningExport {
 export class ExportCanceled extends Error {}
 
 const startWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-const filesOf = (used: { sourceId: string }[], sources: Map<string, Source>) =>
-  [...new Set(used.map((s) => s.sourceId))].map((id) => ({ id, file: sources.get(id)!.file }));
+const fileOf = ({ file, dub }: Source): SourceFile => ({ file, ...(dub && { dub: { file: dub.file, offset: dub.offset } }) });
+export const filesOf = (used: { sourceId: string }[], sources: Map<string, Source>) =>
+  [...new Set(used.map((s) => s.sourceId))].map((id) => ({ id, ...fileOf(sources.get(id)!) }));
 
 export interface ExportSettings {
   segments: Segment[];
@@ -135,7 +147,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -176,9 +188,15 @@ export const measureSong = (file: File, signal: AbortSignal) => ask<Song>({ type
 });
 
 /** Mikor beszélnek a felvételben; a zene ezeken a részeken halkul le. */
-export const measureSpeech = (file: File, signal: AbortSignal, onProgress: (ratio: number) => void) =>
-  ask<Speech>({ type: 'speech', file }, signal, (message, resolve) => {
+export const measureSpeech = (source: Source, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Speech>({ type: 'speech', ...fileOf(source) }, signal, (message, resolve) => {
     if (message.type === 'speech') resolve(message.speech);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
+
+export const alignSound = (video: File, external: File, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Alignment>({ type: 'align', video, external }, signal, (message, resolve) => {
+    if (message.type === 'align') resolve(message.alignment);
     else if (message.type === 'analysis') onProgress(message.ratio);
   });
 

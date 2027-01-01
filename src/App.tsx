@@ -4,6 +4,9 @@ import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
 import { DissolveDialog } from './components/DissolveDialog';
+import { MicDialog } from './components/MicDialog';
+import { NarrationDialog } from './components/NarrationDialog';
+import { SoundDialog } from './components/SoundDialog';
 import { LogoDialog } from './components/LogoDialog';
 import { CoverDialog } from './components/CoverDialog';
 import { InsertDialog } from './components/InsertDialog';
@@ -27,8 +30,10 @@ import { placeCovers } from './model/covers';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
 import { logoRange } from './model/logo';
 import { insertAt, placeInserts } from './model/inserts';
+import { placeSounds, soundAt, withDubs } from './model/sounds';
 import { placeTitles, titleAt } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
+import { SoundPlayer } from './player/SoundPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
 import { CoverLayer } from './player/CoverLayer';
 import { StageLayer } from './player/StageLayer';
@@ -54,11 +59,12 @@ async function makeBookend(item: LibraryItem): Promise<{ source: Source; clip: C
 
 export function App() {
   const [history, dispatch] = useReducer(historyReducer, emptyHistory);
-  const [sources, setSources] = useState<Map<string, Source>>(() => new Map());
+  /** A behozott fájlok; a lejátszás és a mentés a `sources`-t használja, ami a külön mikrofonokat is tudja. */
+  const [library, setSources] = useState<Map<string, Source>>(() => new Map());
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -88,16 +94,20 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs } = project;
+  const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
   const clipsRef = useRef(clips);
   clipsRef.current = clips;
   const timeRef = useRef(time);
   timeRef.current = time;
-  const sourcesRef = useRef(sources);
-  sourcesRef.current = sources;
+  const sourcesRef = useRef(library);
+  sourcesRef.current = library;
   const musicPlayer = useRef<MusicPlayer | null>(null);
+  const soundPlayer = useRef<SoundPlayer | null>(null);
+  /** A megnyitott hang azonosítója; null, ha új effekt. */
+  const [editedSound, setEditedSound] = useState<string | null>(null);
   const stageLayer = useRef<StageLayer | null>(null);
   const coverLayer = useRef<CoverLayer | null>(null);
   const [editedCover, setEditedCover] = useState<string | null>(null);
@@ -160,7 +170,7 @@ export function App() {
     if (!projectId.current || project.clips.length === 0) return;
     const timer = setTimeout(save, 300);
     return () => clearTimeout(timer);
-  }, [project, sources, save]);
+  }, [project, library, save]);
   useEffect(() => {
     const leave = () => { if (document.hidden) void save(); };
     document.addEventListener('visibilitychange', leave);
@@ -207,7 +217,7 @@ export function App() {
     for (const { file, handle } of picked) {
       try {
         const source: Source = { ...(await probe(file)), ...(handle && { handle }) };
-        if (!resume && source.still) {
+        if (!resume && (source.still || source.sound)) {
           URL.revokeObjectURL(source.url);
           photos++;
           continue;
@@ -256,7 +266,7 @@ export function App() {
     if (failed.length > 0) {
       setMessage(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
     } else if (photos > 0) {
-      setMessage('Fotót előbb egy videóra lehet tenni: nyisd meg a videót, aztán Hozzáad, Kép vagy videó a képre.');
+      setMessage('Fotót és hangot egy videóhoz lehet tenni: előbb nyisd meg a videót, aztán nyomd meg a Hozzáadás gombot.');
     } else if (strangers.length > 0) {
       setMessage(`Ez nem ugyanaz a videó: ${strangers.join(', ')}.`);
     }
@@ -328,6 +338,8 @@ export function App() {
     const p = new PreviewPlayer(a, b);
     p.onTime = (t) => {
       musicPlayer.current?.sync(t);
+      soundPlayer.current?.sync(t);
+      p.volume = soundPlayer.current?.videoVolume(t) ?? 1;
       stageLayer.current?.draw(t, p.isPlaying);
       coverLayer.current?.draw(t, p.visible);
       timeline.current?.setTime(t);
@@ -336,10 +348,17 @@ export function App() {
     };
     const m = new MusicPlayer();
     musicPlayer.current = m;
+    const more = new SoundPlayer();
+    soundPlayer.current = more;
     p.onPlaying = (value) => {
       setPlaying(value);
-      if (value) m.play(timeRef.current);
-      else m.pause();
+      if (value) {
+        m.play(timeRef.current);
+        more.play(timeRef.current);
+      } else {
+        m.pause();
+        more.pause();
+      }
       stageLayer.current?.draw(timeRef.current, value);
     };
     const layer = new StageLayer(node.querySelector('canvas')!);
@@ -352,6 +371,8 @@ export function App() {
       p.destroy();
       m.destroy();
       musicPlayer.current = null;
+      more.destroy();
+      soundPlayer.current = null;
       layer.destroy();
       hiding.destroy();
       coverLayer.current = null;
@@ -364,13 +385,15 @@ export function App() {
     player.current?.setTimeline(clips, sources, timeRef.current, zoom);
   }, [clips, sources, zoom]);
 
+  const placedSounds = useMemo(() => placeSounds(sounds, clips).filter(({ item }) => library.has(item.mediaId)), [sounds, clips, library]);
+
   // Háttérzenéhez egyszer végighallgatjuk a felvételeket, a háttérben; vágás után nem kell újra.
   const unheard = music ? clips.find((c) => !c.fixed && !c.muted && !speech.has(c.sourceId) && sources.get(c.sourceId)?.hasAudio)?.sourceId : undefined;
   useEffect(() => {
     if (!unheard) return;
     const abort = new AbortController();
     setProgress(0);
-    measureSpeech(sourcesRef.current.get(unheard)!.file, abort.signal, setProgress)
+    measureSpeech(sources.get(unheard)!, abort.signal, setProgress)
       // Ha nem sikerül, a zene ennél a felvételnél nem halkul; a mentés ettől még működik.
       .catch((): Speech => ({ ranges: [], loudness: -Infinity }))
       .then((heard) => { if (!abort.signal.aborted) setSpeech((old) => new Map(old).set(unheard, heard)); });
@@ -378,8 +401,11 @@ export function App() {
   }, [unheard]);
 
   useEffect(() => {
-    musicPlayer.current?.set(music, music && planMusic(placeSound(toSegments(clips)), speech, music, music.volume, false));
-  }, [music, clips, speech]);
+    musicPlayer.current?.set(music, music && planMusic(placeSound(toSegments(clips)), speech, music, music.volume, false, placedSounds.filter(({ item }) => item.kind === 'voice')));
+  }, [music, clips, speech, placedSounds]);
+  useEffect(() => soundPlayer.current?.set({ clips, sources, sounds: placedSounds }), [clips, sources, placedSounds]);
+  // Más hanggal máshol lehet beszéd.
+  useEffect(() => setSpeech((old) => (old.size ? new Map() : old)), [dubs]);
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
@@ -420,7 +446,7 @@ export function App() {
   };
 
   // Telefonon kevés a videódekódoló: amíg a mentőlap saját lejátszója dolgozik, ez elengedi az övét.
-  const saving = dialog === 'export' || dialog === 'cover';
+  const saving = dialog === 'export' || dialog === 'cover' || dialog === 'narration';
   useEffect(() => {
     if (!saving || !isPhone()) return;
     player.current?.suspend();
@@ -528,13 +554,13 @@ export function App() {
     // Gépen olyan választót nyitunk, ami hivatkozást is ad a fájlra, így legközelebb magától megnyílik.
     // Telefonon a galéria a kényelmesebb.
     if (canPickHandles() && !isPhone()) {
-      pickWithHandles({ photos: missing?.some((s) => s.duration === 0) }).then(addFiles).catch((error) => setMessage(`Nem sikerült megnyitni: ${(error as Error).message}`));
+      pickWithHandles({ photos: !!missing, sounds: !!missing }).then(addFiles).catch((error) => setMessage(`Nem sikerült megnyitni: ${(error as Error).message}`));
     } else {
       fileInput.current?.click();
     }
   };
   const picker = (
-    <input ref={fileInput} type="file" accept={missing?.some((s) => s.duration === 0) ? 'image/*,video/*,.mkv' : 'video/*,.mkv'} multiple hidden data-testid="file-input"
+    <input ref={fileInput} type="file" accept={missing ? 'image/*,audio/*,video/*,.mkv' : 'video/*,.mkv'} multiple hidden data-testid="file-input"
       onChange={(event) => {
         void addFiles([...(event.target.files ?? [])].map((file) => ({ file })));
         event.target.value = '';
@@ -563,6 +589,8 @@ export function App() {
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
   const atEnd = !position || currentClip!.out - position.sourceTime < 0.001;
+  const addMedia = (media: Source) => setSources((old) => new Map([...old, [media.id, media]]));
+  const openedSound = placedSounds.find(({ item }) => item.id === editedSound);
   const openedPlace = placedCovers.find(({ id }) => id === editedCover);
   const openedCover = openedPlace ? { cover: covers.find(({ id }) => id === editedCover)!, from: openedPlace.from, to: openedPlace.to } : null;
   const openedInsert = placedInserts.find(({ insert }) => insert.id === editedInsert);
@@ -646,6 +674,10 @@ export function App() {
             marks: placedInserts.filter(({ insert }) => (insert.place === 'full') === full)
               .map(({ from, to, insert }) => ({ id: insert.id, from, to, label: sources.get(insert.mediaId)?.name ?? '' })),
           })),
+          ...(['voice', 'effect'] as const).map((kind) => ({
+            icon: kind === 'voice' ? 'mic' as const : 'effect' as const, name: 'Hang',
+            marks: placedSounds.filter(({ item }) => item.kind === kind).map(({ from, to, item }) => ({ id: item.id, from, to, label: item.name })),
+          })),
           { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
         ]}
         onDissolve={(index) => { pause(); setEditedCut(index); setDialog('dissolve'); }}
@@ -654,6 +686,9 @@ export function App() {
           if (titles.some((t) => t.id === id)) {
             setEditedTitle(id);
             setDialog('title');
+          } else if (sounds.some((s) => s.id === id)) {
+            setEditedSound(id);
+            setDialog('sound');
           } else if (covers.some((c) => c.id === id)) {
             setEditedCover(id);
             setDialog('cover');
@@ -674,7 +709,8 @@ export function App() {
       {dialog === 'add' && (
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
           onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('cover'); }}
-          onDissolve={() => { setEditedCut(nearestCut(clips, time)); setDialog('dissolve'); }} onLogo={() => setDialog('logo')} onAdd={addBookend} onClose={() => setDialog(null)} />
+          onDissolve={() => { setEditedCut(nearestCut(clips, time)); setDialog('dissolve'); }} onLogo={() => setDialog('logo')}
+          onNarration={() => setDialog('narration')} onEffect={() => { setEditedSound(null); setDialog('sound'); }} onMic={() => setDialog('mic')} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
         <TitleDialog value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
@@ -703,6 +739,34 @@ export function App() {
             change(({ inserts: old }) => ({ inserts: [...old, insert] }));
           }}
           onRemove={() => change(({ inserts: old }) => ({ inserts: old.filter((i) => i.id !== editedInsert) }))} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'narration' && (
+        <NarrationDialog clips={clips} sources={sources} time={time} onClose={() => setDialog(null)}
+          onKeep={(from, draft, media) => {
+            const item = soundAt(clips, from, draft);
+            if (!item) return;
+            addMedia(media);
+            change(({ sounds: old }) => ({ sounds: [...old, item] }));
+          }} />
+      )}
+      {dialog === 'sound' && (
+        <SoundDialog value={openedSound?.item ?? null} at={time} onRead={probe} onClose={() => setDialog(null)}
+          onAdd={(media, gain) => {
+            const item = soundAt(clips, time, { kind: 'effect', name: media.name, mediaId: media.id, start: 0, length: media.duration, gain });
+            if (!item) return;
+            addMedia(media);
+            change(({ sounds: old }) => ({ sounds: [...old, item] }));
+          }}
+          onGain={(gain) => change(({ sounds: old }) => ({ sounds: old.map((s) => (s.id === editedSound ? { ...s, gain } : s)) }))}
+          onRemove={() => change(({ sounds: old }) => ({ sounds: old.filter((s) => s.id !== editedSound) }))} />
+      )}
+      {dialog === 'mic' && currentClip && (
+        <MicDialog source={sources.get(currentClip.sourceId)!} value={dubs[currentClip.sourceId] ?? null} onRead={probe} onClose={() => setDialog(null)}
+          onSave={(dub, media) => {
+            if (media) addMedia(media);
+            change(({ dubs: old }) => ({ dubs: { ...old, [currentClip.sourceId]: dub } }));
+          }}
+          onRemove={() => change(({ dubs: { [currentClip.sourceId]: _, ...rest } }) => ({ dubs: rest }))} />
       )}
       {dialog === 'dissolve' && clips[editedCut] && (
         <DissolveDialog between={[editedCut - 1, editedCut].map((i) => `${i + 1}. ${sources.get(clips[i].sourceId)!.name}`) as [string, string]} many={clips.length > 2}
@@ -735,7 +799,7 @@ export function App() {
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
-          music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo}
+          music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}

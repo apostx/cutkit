@@ -1,4 +1,5 @@
 import type { PlacedSegment } from '../audio/pcm';
+import { filesOf } from '../export/client';
 import type { Source } from '../model/types';
 import type { Line } from './lines';
 import type { CaptionJob, CaptionMessage, CaptionStep } from './worker';
@@ -16,7 +17,6 @@ export function writeCaptions(
       else reject(new Error(data.message));
     };
     worker.onerror = (event) => reject(new Error(event.message || 'A beszédfelismerés váratlanul leállt. Lehet, hogy kevés a memória: zárj be más lapokat, és próbáld újra.'));
-    const files = [...new Set(sound.map((s) => s.sourceId))].map((id) => ({ id, file: sources.get(id)!.file }));
-    worker.postMessage({ sound, files } satisfies CaptionJob);
+    worker.postMessage({ sound, files: filesOf(sound, sources) } satisfies CaptionJob);
   }).finally(() => worker.terminate());
 }

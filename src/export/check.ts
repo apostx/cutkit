@@ -1,5 +1,5 @@
 import type { OpenMedia } from '../media/open';
-import { openMedia } from '../media/open';
+import { openSource } from '../media/open';
 import type { Range } from '../audio/silence';
 import { placeDissolves } from '../model/dissolves';
 import { splitPainted } from '../model/titles';
@@ -28,7 +28,7 @@ export async function checkFast(requested: Segment[], sources: Map<string, Sourc
   const media = new Map<string, OpenMedia>();
   try {
     for (const { sourceId } of requested) {
-      if (!media.has(sourceId)) media.set(sourceId, await openMedia(sources.get(sourceId)!.file));
+      if (!media.has(sourceId)) media.set(sourceId, await openSource(sources.get(sourceId)!));
     }
     const segments = await snapSegments(requested, media);
     const fast: FastResult = painted.length ? { ok: false, reason: 'Ezen az eszközön a képre tett elemek miatt a teljes videót újra kell kódolni.' } : await planFast(segments, media);

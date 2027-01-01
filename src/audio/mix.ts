@@ -10,6 +10,25 @@ export interface SoundJob {
   from: number;
   to: number;
   gain: number;
+  /** Közben a videó hangja lehalkul, hogy érteni lehessen. */
+  duck?: boolean;
+}
+
+/** Ennyire halkul a videó hangja narráció alatt, és ennyi idő alatt. */
+export const DUCKED = 0.22;
+const RAMP = 0.35;
+/** Ennyi mintánként számoljuk újra. */
+const GRID = 480;
+
+/** A videó hangjának erősítése a narrációk körül. */
+export function duckAt(items: readonly Pick<SoundJob, 'from' | 'to' | 'duck'>[], time: number): number {
+  let gain = 1;
+  for (const { from, to, duck } of items) {
+    if (!duck || time < from - RAMP || time > to + RAMP) continue;
+    const near = Math.min(1, (time - from + RAMP) / RAMP, (to + RAMP - time) / RAMP);
+    gain = Math.min(gain, 1 - (1 - DUCKED) * near);
+  }
+  return gain;
 }
 
 const FADE = 0.015;
@@ -18,11 +37,27 @@ const FADE = 0.015;
 export async function* mixSounds(voice: AsyncIterable<Pcm>, items: readonly SoundJob[], rate: number): AsyncGenerator<Pcm, void, void> {
   const waiting = [...items].filter((s) => s.to > 0).sort((a, b) => a.from - b.from);
   const playing: { at: number; end: number; begin: number; gain: number; blocks: AsyncGenerator<Pcm, void, void>; rest: Pcm; used: number; close(): void }[] = [];
+  const ducking = items.some((s) => s.duck);
   let position = 0;
   try {
     for await (const block of voice) {
       const length = block[0].length;
       const out: Pcm = [block[0].slice(), block[1].slice()];
+      if (ducking) {
+        for (let i = 0; i < length;) {
+          const cell = Math.floor((position + i) / GRID) * GRID;
+          const count = Math.min(length - i, cell + GRID - position - i);
+          const [a, b] = [duckAt(items, cell / rate), duckAt(items, (cell + GRID) / rate)];
+          if (a < 1 || b < 1) {
+            for (let k = i; k < i + count; k++) {
+              const gain = a + ((b - a) * (position + k - cell)) / GRID;
+              out[0][k] *= gain;
+              out[1][k] *= gain;
+            }
+          }
+          i += count;
+        }
+      }
       while (waiting.length && waiting[0].from * rate < position + length) {
         const item = waiting.shift()!;
         const { input, audio } = await openSong(item.file);

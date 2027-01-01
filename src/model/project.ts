@@ -3,6 +3,7 @@ import type { Cover } from './covers';
 import type { Insert } from './inserts';
 import type { Logo } from './logo';
 import type { PathPoint } from './path';
+import type { Dub, SoundItem } from './sounds';
 import type { Title } from './titles';
 import type { Clip, Music } from './types';
 import { NO_ZOOM, type Zoom } from './zoom';
@@ -22,6 +23,10 @@ export interface Project {
   /** A Shorts keretének útja; üres, ha a keret egy helyben áll. */
   framePath: PathPoint[];
   logo: Logo | null;
+  /** Narráció és hangeffektek. */
+  sounds: SoundItem[];
+  /** Külön mikrofonok hangja, felvételenként. */
+  dubs: Record<string, Dub>;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {} };

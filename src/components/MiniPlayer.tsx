@@ -6,10 +6,13 @@ import type { Clip, Source } from '../model/types';
 import { NO_ZOOM } from '../model/zoom';
 import { CoverLayer } from '../player/CoverLayer';
 import { PreviewPlayer } from '../player/PreviewPlayer';
+import { SoundPlayer } from '../player/SoundPlayer';
 import { Icon } from './icons';
 
 export interface MiniPlayerHandle {
   seek(time: number): void;
+  play(): void;
+  pause(): void;
 }
 
 interface Props {
@@ -23,18 +26,23 @@ interface Props {
   onPoint?: (x: number, y: number) => void;
   /** Kitakart részletek. */
   covers?: readonly PlacedCover[];
+  silent?: boolean;
   /** A kép fölé kerülő jelölések. */
   children?: ReactNode;
 }
 
 /** Kis lejátszó a mentőlapon: ezzel lehet képkockát vagy szakaszt választani. */
-export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, children }: Props) {
+export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, children }: Props) {
   const player = useRef<PreviewPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const callbacks = useRef({ onTime, onPlaying });
   callbacks.current = { onTime, onPlaying };
   const start = useRef(time);
   const coverLayer = useRef<CoverLayer | null>(null);
+  /** A külön mikrofonok hangja. */
+  const dubbing = useRef<SoundPlayer | null>(null);
+  const latest = useRef(time);
+  latest.current = time;
   const total = totalDuration(clips);
   const first = sources.get(mainSourceId(clips))!;
 
@@ -42,9 +50,17 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
     if (!node) return;
     const [a, b] = node.querySelectorAll('video');
     const p = new PreviewPlayer(a, b);
-    p.onTime = (t) => callbacks.current.onTime(t);
+    p.silent = silent;
+    const sound = new SoundPlayer();
+    dubbing.current = silent ? null : sound;
+    p.onTime = (t) => {
+      dubbing.current?.sync(t);
+      callbacks.current.onTime(t);
+    };
     p.onPlaying = (value) => {
       setPlaying(value);
+      if (value) dubbing.current?.play(latest.current);
+      else dubbing.current?.pause();
       callbacks.current.onPlaying?.(value);
     };
     player.current = p;
@@ -53,12 +69,17 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
     return () => {
       p.destroy();
       layer.destroy();
+      sound.destroy();
+      dubbing.current = null;
       player.current = null;
     };
   }, []);
   useEffect(() => coverLayer.current?.set(covers ?? [], first.width / first.height), [covers, first]);
   useEffect(() => coverLayer.current?.draw(time), [time]);
+  useEffect(() => dubbing.current?.set({ clips, sources, sounds: [] }), [clips, sources]);
   useImperativeHandle(ref, () => ({
+    play: () => player.current?.play(),
+    pause: () => player.current?.pause(),
     seek: (t) => {
       player.current?.pause();
       player.current?.seek(t);

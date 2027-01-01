@@ -26,6 +26,9 @@ export interface Speech {
   loudness: number;
 }
 
+/** A narráció felvételkor erre a hangerőre áll be. */
+export const NARRATION_LUFS = -16;
+
 /** Ennyi idő alatt halkul le a zene, és ennyivel a mondat kezdete előtt éri el a halk szintet. */
 const DOWN = 0.4;
 const EARLY = 0.05;
@@ -39,11 +42,11 @@ const FADE_OUT = 2.5;
 /** Ismétléskor ennyi ideig szól egyszerre a zene vége és eleje. */
 const CROSS = 2;
 
-const audioOf = async (audio: NonNullable<OpenMedia['audio']>, sourceId: string) => {
+const audioOf = async (audio: NonNullable<OpenMedia['audio']>, sourceId: string, shift = 0) => {
   if (!(await audio.canDecode())) throw new Error('Ezt a hangot ez a böngésző nem tudja feldolgozni.');
-  const duration = await audio.computeDuration();
+  const duration = (await audio.computeDuration()) - shift;
   const whole: PlacedSegment = { sourceId, start: 0, end: duration, outStart: 0, muted: false };
-  return { duration, blocks: (rate: number) => renderPcm([whole], new Map([[sourceId, { audio }]]), rate) };
+  return { duration, blocks: (rate: number) => renderPcm([whole], new Map([[sourceId, { audio, shift }]]), rate) };
 };
 
 export async function measureSong(audio: NonNullable<OpenMedia['audio']>): Promise<Song> {
@@ -70,9 +73,9 @@ export function speechFrom(energies: readonly number[]): Speech {
 }
 
 /** Egy felvétel végighallgatása: mikor beszélnek benne. */
-export async function measureSpeech({ audio }: Pick<OpenMedia, 'audio'>, onProgress?: (ratio: number) => void, signal?: AbortSignal): Promise<Speech> {
+export async function measureSpeech({ audio, shift }: Pick<OpenMedia, 'audio' | 'shift'>, onProgress?: (ratio: number) => void, signal?: AbortSignal): Promise<Speech> {
   if (!audio) return { ranges: [], loudness: -Infinity };
-  const { duration, blocks } = await audioOf(audio, 'beszéd');
+  const { duration, blocks } = await audioOf(audio, 'beszéd', shift);
   const meter = silenceMeter();
   let position = 0;
   for await (const block of blocks(RATE)) {
@@ -100,8 +103,10 @@ const smooth = (x: number) => {
 /** A zene hangerőgörbéje. Ugyanez szól a lejátszóban és kerül a kész videóba. */
 export function planMusic(
   sound: readonly PlacedSegment[], speech: ReadonlyMap<string, Speech>, song: Song, volume: MusicVolume, leveled: boolean,
+  /** Narrációk a kész videó idejében: alattuk is lehalkul. */
+  narrated: readonly Range[] = [],
 ): MusicPlan {
-  const talk: Range[] = [];
+  const spoken: Range[] = narrated.map(({ from, to }) => ({ from, to }));
   const own: Range[] = [];
   let energy = 0;
   let weight = 0;
@@ -115,23 +120,28 @@ export function planMusic(
     const heard = speech.get(s.sourceId);
     if (s.muted || !heard?.ranges.length) continue;
     const place = (time: number) => s.outStart + (time - s.start) / speedOf(s);
-    let spoken = false;
+    let heardHere = false;
     for (const { from, to } of heard.ranges) {
       const a = place(Math.max(from, s.start));
       const b = place(Math.min(to, s.end));
       if (b <= a) continue;
-      spoken = true;
-      const last = talk[talk.length - 1];
-      if (last && a - last.to < GAP) last.to = b;
-      else talk.push({ from: a, to: b });
+      heardHere = true;
+      spoken.push({ from: a, to: b });
     }
-    if (!spoken) continue;
+    if (!heardHere) continue;
     energy += 10 ** (heard.loudness / 10) * (end - s.outStart);
     weight += end - s.outStart;
   }
 
+  const talk: Range[] = [];
+  for (const range of spoken.sort((a, b) => a.from - b.from)) {
+    const last = talk[talk.length - 1];
+    if (last && range.from - last.to < GAP) last.to = Math.max(last.to, range.to);
+    else talk.push(range);
+  }
+
   const level = VOLUMES[volume];
-  const voice = leveled ? TARGET_LUFS : 10 * Math.log10(energy / weight);
+  const voice = leveled ? TARGET_LUFS : weight > 0 ? 10 * Math.log10(energy / weight) : NARRATION_LUFS;
   const loudness = talk.length ? { under: voice + level.under, open: voice + level.open } : { under: level.alone, open: level.alone };
   const [under, open] = [loudness.under - song.loudness, loudness.open - song.loudness];
 

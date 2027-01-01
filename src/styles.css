@@ -125,6 +125,7 @@ button:disabled { cursor: default; }
 }
 .tl-lane.insert button { background: var(--primary); }
 .tl-lane.cover button { background: #55636e; }
+.tl-lane.mic button, .tl-lane.effect button { background: #7a4b12; }
 .tl-lane button::after { content: ''; position: absolute; inset: -3px 0; }
 .tl-lane span { overflow: hidden; text-overflow: ellipsis; }
 .tl-lane .icon { flex: none; }
@@ -237,6 +238,11 @@ button:disabled { cursor: default; }
 .caption-tools { display: flex; gap: 8px; }
 .add-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .add-more .choice { padding: 0 10px; }
+.recording { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.recording span { width: 14px; height: 14px; border-radius: 50%; background: var(--cut); }
+@media (prefers-reduced-motion: no-preference) { .recording span { animation: pulse 1s ease-in-out infinite alternate; } @keyframes pulse { to { opacity: 0.25; } } }
+.nudge { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.nudge strong { min-width: 7em; text-align: center; font-variant-numeric: tabular-nums; }
 .between { display: flex; align-items: center; gap: 10px; }
 .speeds { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; }
 .speeds legend { grid-column: 1 / -1; }

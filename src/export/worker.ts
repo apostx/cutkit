@@ -1,4 +1,5 @@
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
+import { align } from '../audio/align';
 import { findBloopers } from '../audio/bloopers';
 import { ClapListener, findHits, findSignals } from '../audio/claps';
 import { prepareEnhancer, through } from '../audio/enhance';
@@ -7,8 +8,8 @@ import { measureSong, measureSpeech } from '../audio/music';
 import { placedLength, renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
 import { findSilences, isNoisy, silenceMeter } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
-import { openMedia, openSong } from '../media/open';
-import type { Destination, ExportJob, MeasureJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import { openSong, openSource } from '../media/open';
+import type { AlignJob, Destination, ExportJob, MeasureJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -22,10 +23,11 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
+  else if (data.type === 'align') void pair(data);
   else if ('file' in data) void measure(data);
   else void listen(data);
 };
@@ -70,7 +72,7 @@ async function openDestination(destination: Destination): Promise<OpenDestinatio
 }
 
 const openAll = async (files: ExportJob['files']) =>
-  new Map(await Promise.all(files.map(async ({ id, file }) => [id, await openMedia(file)] as const)));
+  new Map(await Promise.all(files.map(async ({ id, ...source }) => [id, await openSource(source)] as const)));
 
 async function preview({ sound, seconds, files, enhance }: PreviewJob) {
   try {
@@ -135,10 +137,21 @@ async function listen({ type, sound, files }: SilenceJob) {
   }
 }
 
-async function measure({ type, file }: MeasureJob) {
+async function measure({ type, file, dub }: MeasureJob) {
   try {
     if (type === 'song') return send({ type, song: await measureSong((await openSong(file)).audio) });
-    send({ type, speech: await measureSpeech(await openMedia(file), (ratio) => rarely({ type: 'analysis', ratio })) });
+    send({ type, speech: await measureSpeech(await openSource({ file, dub }), (ratio) => rarely({ type: 'analysis', ratio })) });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+async function pair({ video, external }: AlignJob) {
+  try {
+    const own = (await openSong(video)).audio;
+    const other = (await openSong(external)).audio;
+    for (const audio of [own, other]) if (!(await audio.canDecode())) throw new Error('Ezt a hangot ez a böngésző nem tudja feldolgozni.');
+    send({ type: 'align', alignment: await align(own, other, (ratio) => rarely({ type: 'analysis', ratio }), abort.signal) });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
   }

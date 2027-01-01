@@ -79,7 +79,7 @@ export async function encodeAudio(
     }
   }
   const song = music && await openSong(music.file);
-  const plan = music && planMusic(segments, speech, music, music.volume, enhance?.level === true);
+  const plan = music && planMusic(segments, speech, music, music.volume, enhance?.level === true, sounds.filter((s) => s.duck));
 
   if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate }))) {
     // Linuxos Chrome-ban és Firefoxban nincs beépített AAC-kódoló, ott a WASM-os változat ugrik be.

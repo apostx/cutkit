@@ -7,6 +7,8 @@ export interface OpenMedia {
   input: Input;
   video: InputVideoTrack;
   audio: InputAudioTrack | null;
+  /** Külön mikrofon hangja: ennyivel tart később, mint a videó. */
+  shift?: number;
 }
 
 /**
@@ -24,6 +26,17 @@ export async function openMedia(file: Blob): Promise<OpenMedia> {
     input.dispose();
     throw error;
   }
+}
+
+/** Egy felvétel azzal a hanggal, ami a kész videóban is szól majd. */
+export interface SourceFile {
+  file: File;
+  dub?: { file: File; offset: number };
+}
+
+export async function openSource({ file, dub }: SourceFile): Promise<OpenMedia> {
+  const media = await openMedia(file);
+  return dub ? { ...media, audio: (await openSong(dub.file)).audio, shift: dub.offset } : media;
 }
 
 /** Megnyit egy hangfájlt háttérzenének; videó hangja is jó. */

@@ -11,6 +11,7 @@ import type { PlacedCover } from '../model/covers';
 import { placeDissolves } from '../model/dissolves';
 import type { PlacedLogo } from '../model/logo';
 import type { PlacedInsert } from '../model/inserts';
+import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
 import { renderTitles } from '../picture/titles';
@@ -36,6 +37,7 @@ export interface ExportRequest {
   inserts: PlacedInsert[];
   covers: PlacedCover[];
   logo: PlacedLogo | null;
+  sounds: PlacedSound[];
 }
 
 interface SaveFilePicker {
@@ -117,8 +119,10 @@ export function useExport() {
           ...request.logo.range, place: request.logo.place, start: 0, still: true, logo: request.logo, file: request.sources.get(request.logo.mediaId)!.file,
         }] : [])],
         ghosts: placeDissolves(segments).map((ghost) => ({ ...ghost, file: ghost.sourceId ? request.sources.get(ghost.sourceId)!.file : null })),
-        sounds: request.inserts.filter(({ insert }) => insert.sound).map(({ from, to, insert: { mediaId, start } }) => (
-          { from, to, start, file: request.sources.get(mediaId)!.file, gain: 1 })),
+        sounds: [...request.sounds.map(({ from, to, item }) => (
+          { from, to, start: item.start, file: request.sources.get(item.mediaId)!.file, gain: item.gain, duck: item.kind === 'voice' })),
+        ...request.inserts.filter(({ insert }) => insert.sound).map(({ from, to, insert: { mediaId, start } }) => (
+          { from, to, start, file: request.sources.get(mediaId)!.file, gain: 1 }))],
         destination,
         onAnalysis: (step, ratio) => setStage({ name: 'running', step, done: ratio, total: 1, startedAt }),
         onProgress: (done, all) => {

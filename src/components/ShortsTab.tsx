@@ -14,7 +14,7 @@ import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, framePath, onFramePath, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -111,7 +111,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
           onClick={() => start({
             segments, sources, estimate, enhance, music, titles: shownTitles, inserts: sliceRange(inserts, from, to),
             covers: sliceRange(covers, from, to).map((c) => ({ ...c, path: shiftPath(c.path, from) })),
-            logo: logo && { ...logo, range: { from: logo.range.from - from, to: logo.range.to - from } }, picture: picture && canPicture, smart: false,
+            sounds: sliceRange(sounds, from, to), logo: logo && { ...logo, range: { from: logo.range.from - from, to: logo.range.to - from } }, picture: picture && canPicture, smart: false,
             fileName: `${first.name}-shorts.mp4`,
             zoom: zooming ? zoom : null,
             precise: { ...size, bitrate, crop: { x, ...(path.length > 0 && { path: shiftPath(path, from) }) } },

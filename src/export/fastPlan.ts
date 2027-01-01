@@ -159,7 +159,7 @@ export async function planFast(segments: Segment[], media: Map<string, OpenMedia
 export async function planAudio(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastPlan['audio']> {
   const audible = segments.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
   if (audible.length === 0) return 'none';
-  if (audible.length < segments.length || audible.some((s) => speedOf(s) !== 1)) return 'encode';
+  if (audible.length < segments.length || audible.some((s) => speedOf(s) !== 1 || media.get(s.sourceId)!.shift !== undefined)) return 'encode';
   const tracks = [...new Set(audible.map((s) => media.get(s.sourceId)!.audio!))];
   const codec = await tracks[0].getCodec();
   if (!codec || !MP4_AUDIO.includes(codec)) return 'encode';

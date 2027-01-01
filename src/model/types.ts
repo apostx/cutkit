@@ -17,6 +17,10 @@ export interface Source {
   hasAudio: boolean;
   /** Fotó; csak a videó fölé tehető, darab nem lehet belőle. */
   still?: boolean;
+  /** Csak hang: narráció, effekt vagy külön mikrofon felvétele. */
+  sound?: boolean;
+  /** Külön mikrofonnal felvett hang, ami a videóé helyett szól; `offset` másodperccel később tart. */
+  dub?: { file: File; url: string; offset: number };
 }
 
 /** Egy darab az idősávon: a forrás [in, out) szakasza, másodpercben. */

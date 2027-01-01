@@ -2,7 +2,7 @@ import * as ort from 'onnxruntime-web/wasm';
 import { placedLength, renderPcm, soundDuration, type PlacedSegment } from '../audio/pcm';
 import { RATE } from '../audio/loudness';
 import { findSilences, silenceMeter } from '../audio/silence';
-import { openMedia } from '../media/open';
+import { openSource, type SourceFile } from '../media/open';
 import { snapWords, toLines, type Line } from './lines';
 import { loadModel } from './model';
 import { Recognizer, SPEECH_RATE, toWords, type Word } from './recognizer';
@@ -10,7 +10,7 @@ import { Thirds, chunks } from './sound';
 
 export interface CaptionJob {
   sound: PlacedSegment[];
-  files: { id: string; file: File }[];
+  files: ({ id: string } & SourceFile)[];
 }
 export type CaptionStep = 'download' | 'prepare' | 'write';
 export type CaptionMessage =
@@ -29,7 +29,7 @@ const progress = (step: CaptionStep, ratio: number) => {
 
 /** A részlet hangja 16 kHz-en, egy csatornán, és benne a szünetek. */
 async function listen({ sound, files }: CaptionJob) {
-  const media = new Map(await Promise.all(files.map(async ({ id, file }) => [id, await openMedia(file)] as const)));
+  const media = new Map(await Promise.all(files.map(async ({ id, ...source }) => [id, await openSource(source)] as const)));
   const audible = sound.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
   for (const { sourceId } of audible) {
     if (!(await media.get(sourceId)!.audio!.canDecode())) throw new Error('A videó hangját ez a böngésző nem tudja feldolgozni.');

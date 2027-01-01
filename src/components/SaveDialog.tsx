@@ -9,6 +9,7 @@ import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedLogo } from '../model/logo';
 import type { PathPoint } from '../model/path';
+import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle, Title } from '../model/titles';
 import type { Clip, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
@@ -32,6 +33,7 @@ export interface SaveProps {
   inserts: PlacedInsert[];
   covers: PlacedCover[];
   logo: PlacedLogo | null;
+  sounds: PlacedSound[];
   /** A Shorts mozgó keretének pontjai; üres, ha egy helyben áll. */
   framePath: PathPoint[];
   onFramePath: (points: PathPoint[], merge?: string) => void;
@@ -81,7 +83,7 @@ interface Props extends SaveProps {
 }
 
 export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
-  const { clips, sources, music, inserts } = props;
+  const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport();
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('video');
@@ -92,7 +94,7 @@ export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
   useEffect(() => dialog.current?.showModal(), []);
 
   const audible = clips.some((c) => !isMuted(c) && sources.get(c.sourceId)!.hasAudio);
-  const canEncode = canVideo && (canSound || (!audible && !music && !inserts.some(({ insert }) => insert.sound)));
+  const canEncode = canVideo && (canSound || (!audible && !music && sounds.length === 0 && !inserts.some(({ insert }) => insert.sound)));
   const settings: SaveSettings = {
     audible, canVideo, canSound, canEncode, canPicture, wanted,
     onWanted: (next) => {

@@ -17,6 +17,9 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Kép vagy videó a képre:** bevágókép teljes képen, vagy kép a képben valamelyik sarokban, miközben az eredeti hang megy tovább; a bevágott videó hangja is bekeverhető. A fotó lassan közelít
 - **Kitakarás:** arc, rendszám vagy más részlet elmosva vagy feketén. A helyét koppintással adod meg, a pontok között magától mozog. Automatikus felismerés nincs
 - **Háttérzene:** MP3, M4A, WAV, OGG vagy FLAC. Beszéd alatt magától lehalkul (közepes hangerőnél 20 dB-lel a beszéd alá), a rövid zene átúsztatva ismétlődik, a végén elhalkul. A lejátszóban is hallatszik, és a kép ettől még újrakódolás nélkül menthető
+- **Narráció:** felvétel a programban, a videót nézve; alatta a videó hangja és a zene lehalkul
+- **Hangeffektek:** hat beépített, kóddal előállított hang, vagy saját fájl
+- **Külön mikrofon:** a diktafonnal vagy telefonnal felvett hang a két hang mintázata alapján a videóhoz igazodik, és annak hangja helyett szól
 - **Állandó intró és outró:** egyszer kell beállítani, utána új videónál magától bekerül (kikapcsolható). Ha más a formátuma, mint a felvételé, H.264, HEVC és VP9 esetén gyors mentésnél csak az intró kódolódik újra, a felvétel érintetlen marad. Legfeljebb 200 MB; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **YouTube-hoz** (a Mentés ablak fülein):
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc
