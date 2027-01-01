@@ -46,9 +46,12 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**
 - **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
 - **Angol felirat a magyarból (gépen):** a javított magyar sorokból, külön SRT-fájlba. A fordító (118 MB) egyszer, külön gombbal töltődik le, és a gépen fut. Vázlatot ad: 15 mondatos próbán nagyjából háromnegyede lett jó; a számot, mértéket, nevet tartalmazó sorokat megjelöli, mert ott téved a legtöbbet
+- **Angol hangalámondás (gépen):** a kijavított angol sorokat gépi hang olvassa fel a mondatok helyén, és egy a videóval pontosan egyforma hosszú M4A-fájl készül, kérésre a zenével együtt. A felolvasó (93 MB) külön gombbal töltődik le. Próbán a 18 felolvasott mondat szavainak 98%-át ismerte vissza a beszédfelismerő; egy szálon kb. annyi idő alatt készül el, ameddig a beszéd tart
 - **Remegés elsimítása:** megméri a kamera mozgását, és kockánként visszaigazítja a képet. A kép méretének ±3%-ánál kisebb rázkódás gyakorlatilag eltűnik, a nagyobbnak csak egy része. A kép széléből 6 vagy 15% marad le; a hullámzó (rolling shutter) torzulást nem javítja
 - **Zöld háttér cseréje:** a zöld vagy kék vászon helyére szín vagy saját kép kerül, a beszélőre vetülő zöldet is kiveszi
 - **Háttér elmosása vagy cseréje zöld vászon nélkül:** a beszélő éles marad, mögé elmosott háttér, kép vagy szín kerül. A gépen fut (kb. 10 MB, első használatkor töltődik le). A kamerának beszélő, közeli embernél jó; távoli vagy több embernél, zsúfolt képen téved. Videókártya nélküli próbagépen 6 mp 1080p 23 mp alatt készült el
+- **Szöveg az ember mögött:** nagy felirat, amit a beszélő feje és válla eltakar; ugyanaz a kivágó modell készíti, mint a háttér elmosását
+- **Felvétel súgógéppel:** kamerafelvétel a programban, közben a szöveg a kép tetején gördül; telefonon is megy, ha a böngésző tud a saját tárhelyére írni
 - **Két kamera:** a két, egyszerre készült felvételt a hangjuk alapján összeigazítja; lejátszás közben a képre koppintva váltható. Végig az első felvétel hangja szól, megszakítás nélkül
 - **Képernyőfelvétel (gépen):** képernyő, mikrofon és a gép hangja, mellette külön a kamera képe a sarokban. A kamera a vágásokat is követi, utólag áthelyezhető vagy kivehető
 - **Nyíl, karika, keret:** ujjal vagy egérrel rajzolt jel a képre, magyarázáshoz
@@ -123,6 +126,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
 | `src/speech` | Beszédfelismerés: letöltés, dekódolás, hezitálás keresése, a felirat tördelése |
+| `src/speak` | Angol felolvasás: számok kiírása, kiejtés, időzítés |
 | `src/module` | Nagy, külön letöltendő modellek: folytatható, ujjlenyomattal ellenőrzött letöltés, állapot, törlés |
 | `src/translate` | Magyar–angol fordítás: darabolás, mondatok, időzítés |
 | `src/matte` | Az ember kivágása a háttérből, több szálon |
@@ -147,8 +151,10 @@ Az arckeresés modelljei: [YuNet](https://huggingface.co/opencv/face_detection_y
 | Erős zajszűrés | [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (Hendrik Schröter), [soniqo ONNX-változata](https://huggingface.co/soniqo/DeepFilterNet3-ONNX) | MIT |
 | Háttér elmosása | [Longpipe](https://huggingface.co/Longpipe/longpipe) „medium” (Sam Bhattacharyya) | MIT, a súlyokra is |
 | Angol felirat | [OPUS-MT hu-en](https://huggingface.co/Helsinki-NLP/opus-mt-hu-en) (Helsinki-NLP), [Xenova ONNX-változata](https://huggingface.co/Xenova/opus-mt-hu-en) | Apache 2.0 |
+| Angol hang | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (hexgrad), [onnx-community ONNX-változata](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) | Apache 2.0 |
+| Angol kiejtés | a [misaki](https://pypi.org/project/misaki/) szótára (hexgrad) | Apache 2.0 |
 
-Az első kettő ennek a tárolónak a része, 16 bites súlyokkal (`src/audio/models`, `src/matte/models`); a fordítót a böngésző a Hugging Face-ről tölti le.
+Az első kettő és a szótár ennek a tárolónak a része, 16 bites súlyokkal (`src/audio/models`, `src/matte/models`, `src/speak/data`); a fordítót és a felolvasót a böngésző a Hugging Face-ről tölti le.
 
 ## Böngészők
 

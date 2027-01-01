@@ -4,6 +4,7 @@ import {
 } from 'mediabunny';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import type { SoundJob } from '../audio/mix';
+import type { Range } from '../audio/silence';
 import { placeSound, soundDuration, type PlacedSegment } from '../audio/pcm';
 import { hevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
@@ -26,6 +27,7 @@ import { focusView, type PlacedFocus } from '../model/focus';
 import { warpTime, type WarpKind } from '../model/warp';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { drawFitted, hasBars } from '../picture/fill';
+import { behindMotion } from '../picture/behind';
 import { MattePainter, type MatteBack } from '../picture/matte';
 import { unpackMatte, type PackedMatte } from '../matte/pack';
 import { KeyPainter, type KeySettings } from '../picture/key';
@@ -75,6 +77,8 @@ export interface RunOptions {
   soundOnly?: boolean;
   /** Az ember mögötti háttér elmosása vagy cseréje. */
   matte?: MatteJob | null;
+  /** Szöveg a beszélő mögött. */
+  behind?: BehindJob | null;
   /** Szemcsés kép tisztítása. */
   grain?: GrainStrength | null;
   /** Osztott képernyő. */
@@ -95,6 +99,8 @@ export interface RunOptions {
   covers?: PlacedCover[];
   /** Hangok a videó hangja mellett. */
   sounds?: SoundJob[];
+  /** Mikor beszélnek, ha ezt nem a felvételekből kell megtudni. */
+  speech?: Range[];
   /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
   picture?: boolean;
   /** Vágások elrejtése váltakozó ráközelítéssel; ez is újrakódolással jár. */
@@ -118,6 +124,15 @@ export interface MatteJob {
   width: number;
   height: number;
   back: MatteBack;
+}
+
+/** A szöveg képe teljes méretben, és a maszkok a felvétel idejében. */
+export interface BehindJob {
+  mattes: PackedMatte[];
+  width: number;
+  height: number;
+  image: ImageBitmap;
+  length: number;
 }
 
 export type { SplitJob };
@@ -163,8 +178,8 @@ function audioFollower(audio: AudioOutput | null) {
 }
 
 /** A hang újrakódolva, a kért javításokkal és háttérzenével. */
-const renderAudio = (sound: PlacedSegment[], { media, enhance, music, sounds, onAnalysis, signal, precise }: RunOptions) =>
-  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds, precise?.audioBitrate);
+const renderAudio = (sound: PlacedSegment[], { media, enhance, music, sounds, speech, onAnalysis, signal, precise }: RunOptions) =>
+  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds, precise?.audioBitrate, speech);
 
 /** Van-e a videóén kívül más hang is. */
 const hasExtraSound = ({ music, sounds }: RunOptions) => !!music || !!sounds?.length;
@@ -337,7 +352,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     return style;
   };
   const renderer = correction || look || grades || (view && !portrait) ? new PictureRenderer(width, height) : null;
-  const { steady, key, matte, grain, split } = options;
+  const { steady, key, matte, grain, split, behind } = options;
   let matter: MattePainter | null = null;
   let cleaner: GrainCleaner | null = null;
   const parts = split ? new SplitReel(split, duration) : null;
@@ -351,7 +366,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       if (hasBars(ratio, width, height)) ratios.set(sourceId, ratio);
     }
   }
-  const framed = !!steady || !!key || !!matte || !!grain || !!split || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
+  const framed = !!steady || !!key || !!matte || !!grain || !!split || !!behind || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
   let keyer: KeyPainter | null = null;
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
@@ -399,6 +414,17 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       plain.drawImage(straight.canvas, 0, 0);
       await parts.draw(straight, plain.canvas, sample.timestamp, w, h);
       return straight.canvas;
+    }
+    if (behind) {
+      const { start, outStart } = placed[part];
+      const since = sample.timestamp - outStart;
+      const { alpha, drop } = behindMotion(since, behind.length);
+      matter ??= new MattePainter(w, h, { kind: 'live' });
+      plain.drawImage(straight.canvas, 0, 0);
+      plain.globalAlpha = alpha;
+      plain.drawImage(behind.image, 0, drop * h);
+      plain.globalAlpha = 1;
+      return matter.draw(straight.canvas, await unpackMatte(nudgeAt(behind.mattes, start + since)), behind.width, behind.height, plain.canvas);
     }
     if (matte) {
       const { start, outStart } = placed[part];

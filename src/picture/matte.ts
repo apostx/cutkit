@@ -1,7 +1,7 @@
 import { startProgram } from './renderer';
 
-/** Mi kerüljön az ember mögé: a saját háttere elmosva, vagy más kép, szín. */
-export type MatteBack = { kind: 'blur'; strength: 1 | 2 | 3 } | { kind: 'image'; image: ImageBitmap };
+/** Mi kerüljön az ember mögé: a saját háttere elmosva, más kép vagy szín, vagy kockánként más (a `draw` kapja meg). */
+export type MatteBack = { kind: 'blur'; strength: 1 | 2 | 3 } | { kind: 'image'; image: ImageBitmap } | { kind: 'live' };
 
 const COPY = `#version 300 es
 precision highp float;
@@ -89,7 +89,7 @@ export class MattePainter {
     gl.activeTexture(gl.TEXTURE0);
   }
 
-  draw(source: OffscreenCanvas | HTMLCanvasElement, alpha: Uint8Array, maskWidth: number, maskHeight: number): OffscreenCanvas {
+  draw(source: OffscreenCanvas | HTMLCanvasElement, alpha: Uint8Array, maskWidth: number, maskHeight: number, behind?: OffscreenCanvas): OffscreenCanvas {
     const { gl, back, mix, copy, size, targets } = this;
     if (gl.isContextLost()) throw new Error('A grafikus gyorsítás megszakadt. Próbáld újra.');
     gl.activeTexture(gl.TEXTURE1);
@@ -129,6 +129,7 @@ export class MattePainter {
     gl.uniform1f(mix.uniform('blurred'), back.kind === 'blur' ? 1 : 0);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, back.kind === 'blur' ? targets[0].texture : this.imageTexture);
+    if (behind) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, behind);
     gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return this.canvas;

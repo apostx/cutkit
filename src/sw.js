@@ -6,7 +6,7 @@ const FILES = __FILES__;
 // az új változat a következő megnyitáskor veszi át a helyét.
 // A nagy, igény szerint letöltött részek (futtató, modellek) első használat után net nélkül is megvannak.
 const LARGE = 'nagy-reszek';
-const isLarge = (url) => /\.(wasm|onnx)$/.test(new URL(url).pathname);
+const isLarge = (url) => /\.(wasm|onnx|dic)$/.test(new URL(url).pathname);
 /** A fájlnév a buildben kapott ujjlenyomat nélkül: új változatnál a régi törölhető. */
 const plain = (url) => new URL(url).pathname.replace(/-[\w-]{8}(\.\w+)$/, '$1');
 

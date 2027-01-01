@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { formatBytes } from '../model/format';
 import { totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, type PlacedTitle, type Title } from '../model/titles';
@@ -6,6 +6,7 @@ import type { Clip } from '../model/types';
 import { translate, translator, translatorBytes } from '../translate/client';
 import { timed, toSentences } from '../translate/sentences';
 import { CaptionLines } from './CaptionLines';
+import { EnglishVoice } from './EnglishVoice';
 import { Icon } from './icons';
 import { ModuleGate, useModule } from './ModuleGate';
 
@@ -18,10 +19,12 @@ interface Props {
   time: number;
   onSeek: (time: number) => void;
   onDownload: (lines: readonly Title[]) => void;
+  /** Az angol hanghoz: a videó többi hangja. */
+  sound: Pick<ComponentProps<typeof EnglishVoice>, 'sources' | 'music' | 'sounds' | 'name'>;
 }
 
 /** Angol felirat a magyarból, a gépen futó fordítóval; vázlat, amit át kell olvasni. */
-export function EnglishSubtitles({ clips, hungarian, lines, onLines, time, onSeek, onDownload }: Props) {
+export function EnglishSubtitles({ clips, hungarian, lines, onLines, time, onSeek, onDownload, sound }: Props) {
   const ready = useModule(translator).name === 'ready';
   const drafts = useMemo(() => placeDrafts(lines, clips), [lines, clips]);
   const doubtful = drafts.filter(({ title }) => title.unsure).length;
@@ -71,6 +74,7 @@ export function EnglishSubtitles({ clips, hungarian, lines, onLines, time, onSee
           </div>
         </>
       )}
+      {drafts.length > 0 && !done && <EnglishVoice clips={clips} lines={drafts} {...sound} />}
       <ModuleGate module={translator} bytes={translatorBytes} name="Fordító" object="a fordítót">A gépeden fut, a szöveged nem megy sehová.</ModuleGate>
       {drafts.length === 0 && !done && (
         <p className="note">A magyar sorokból fordítok, ezért előbb azokat javítsd ki: a hibás szóból hibás fordítás lesz. Próbán a mondatok nagyjából háromnegyede lett jó, a többit javítani kell.</p>

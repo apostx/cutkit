@@ -8,6 +8,7 @@ import { planMusic, type MusicVolume, type Song, type SongWindow, type Speech } 
 import { loopSong, measureSpeech, mixMusic } from '../audio/song';
 import { limited, mixSounds, type SoundJob } from '../audio/mix';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
+import type { Range } from '../audio/silence';
 import { renderPcm } from '../audio/render';
 import { openSong, type OpenMedia } from '../media/open';
 
@@ -58,7 +59,7 @@ export async function copyAudio(segments: PlacedSegment[], media: Map<string, Op
 /** Dekódolás, közös formátumra hozás (sztereó), csend a néma részekre, igény szerint javítás, majd újrakódolás. */
 export async function encodeAudio(
   segments: PlacedSegment[], media: Map<string, OpenMedia>, enhance: Enhance | null = null, analysis: AnalysisOptions = {},
-  music: MusicTrack | null = null, sounds: SoundJob[] = [], bitrate = 192_000,
+  music: MusicTrack | null = null, sounds: SoundJob[] = [], bitrate = 192_000, spoken: readonly Range[] = [],
 ): Promise<AudioOutput> {
   const rates = new Set<number>();
   for (const s of segments) {
@@ -81,7 +82,7 @@ export async function encodeAudio(
   }
   const songs = await Promise.all((music?.songs ?? []).map(async (song) => ({
     audio: (await openSong(song.file)).audio,
-    plan: planMusic(segments, speech, song, song.volume, enhance?.level === true, sounds.filter((s) => s.duck === true), song),
+    plan: planMusic(segments, speech, song, song.volume, enhance?.level === true, [...sounds.filter((s) => s.duck === true), ...spoken], song),
   })));
 
   if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate }))) {

@@ -912,6 +912,10 @@ const fakeSpeech = (page: Page, words: { text: string; from: number; to: number;
         const { sentences } = message as { sentences: string[] };
         sentences.forEach((text, index) => answer(100 * (index + 1), { type: 'sentence', index, text: `EN ${text}` }));
         answer(100 * (sentences.length + 1), { type: 'done' });
+      } else if (type === 'say') {
+        // A felolvasó helyett mondatonként egyre magasabb hang, amilyen hosszú a szöveg.
+        const { index, text } = message as { index: number; text: string };
+        answer(100, { type: 'said', index, sound: Float32Array.from({ length: text.length * 1200 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 400 * (index + 1) * i) / 24_000)) });
       } else {
         super.postMessage(message, ...rest);
       }
@@ -1724,6 +1728,30 @@ test('angol felirat: mondatonként lefordítva, javítható, a vágást követi,
   const path = info.outputPath('angol.srt');
   await download.saveAs(path);
   expect(readFileSync(path, 'utf8')).toMatch(/^1\r\n00:00:00,[12]\d\d --> 00:00:01,\d{3}\r\nEN Szép napot mindenkinek!\r\n\r\n2\r\n00:00:01,[78]\d\d --> [^\r]+\r\nThree decilitres of water\.\r\n$/);
+
+  // Angol hang: a mondatok a helyükön, a fájl pont olyan hosszú, mint a videó.
+  const voice = dialog.getByRole('region', { name: 'Angol hang' });
+  await expect(voice.getByRole('button', { name: 'Elkészítem az angol hangot' })).toBeDisabled();
+  await voice.getByRole('button', { name: 'Letöltöm' }).click();
+  await voice.getByRole('button', { name: 'Elkészítem az angol hangot' }).click({ timeout: 10_000 });
+  const [spoken] = await Promise.all([page.waitForEvent('download'), voice.getByRole('link', { name: 'Angol hang letöltése (M4A)' }).click({ timeout: 20_000 })]);
+  expect(spoken.suggestedFilename()).toBe('sotet-en.m4a');
+  const sounds = info.outputPath('angol.m4a');
+  await spoken.saveAs(sounds);
+  if (hasFfmpeg) {
+    const heard = sound(sounds);
+    expect(heard.length / 48_000).toBeCloseTo(2.7, 1);
+    const power = (hz: number, from: number) => {
+      const part = heard.subarray(from * 48_000, (from + 0.2) * 48_000);
+      const [re, im] = [Math.cos, Math.sin].map((f) => part.reduce((sum, v, i) => sum + v * f((2 * Math.PI * hz * i) / 48_000), 0) / part.length);
+      return Math.hypot(re, im);
+    };
+    expect(power(400, 0.5)).toBeGreaterThan(20 * power(800, 0.5));
+    expect(power(800, 2)).toBeGreaterThan(20 * power(400, 2));
+  }
+  await dialog.getByRole('textbox').last().fill('Three cups of water.');
+  await expect(voice.getByRole('button', { name: 'Elkészítem az angol hangot' })).toBeEnabled(); // más szöveghez új hang kell
+
   await dialog.getByRole('button', { name: 'Angol felirat törlése' }).click();
   await expect(go).toBeVisible();
 });
@@ -2872,6 +2900,68 @@ test('osztott képernyő: balra a saját videó, jobbra a választott kép, a ha
   expect(Math.abs(colorAt(slider, 2, '60:20:30:10')[0] - grey(2))).toBeLessThan(8);
   expect(colorAt(slider, 50, '60:20:50:10')[0]).toBeGreaterThan(175);
   expect(Math.abs(colorAt(slider, 97, '60:20:30:10')[1] - grey(97))).toBeLessThan(8);
+});
+
+test('felvétel súgógéppel: a szöveg gördül, a felvétel rögtön vágható', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Felvétel súgógéppel' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('A szöveged').fill(Array.from({ length: 30 }, (_, i) => `szó${i}`).join(' '));
+  await expect(dialog).toContainText('30 szó, ebben a tempóban kb. 0:15.');
+  await dialog.getByRole('button', { name: 'Gyors' }).click();
+  await expect(dialog).toContainText('kb. 0:12.');
+  await dialog.getByRole('button', { name: 'Tovább a kamerához' }).click();
+  await expect.poll(() => dialog.getByLabel('A kamera képe').evaluate((el: HTMLVideoElement) => el.videoWidth)).toBeGreaterThan(300);
+  await dialog.getByRole('button', { name: 'Felvétel indítása' }).click();
+  const roll = dialog.getByLabel('A szöveged', { exact: true });
+  const at = () => roll.evaluate((el) => el.scrollTop);
+  await expect(dialog.getByRole('button', { name: 'Kész' })).toBeVisible({ timeout: 8_000 });
+  await expect.poll(at, { timeout: 5_000 }).toBeGreaterThan(20);
+  await dialog.getByRole('button', { name: 'Szöveg áll' }).click();
+  await page.waitForTimeout(200);
+  const held = await at();
+  await page.waitForTimeout(500);
+  expect(Math.abs(await at() - held)).toBeLessThan(2);
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.locator('.summary')).toContainText('Kamerafelvétel');
+  // A szöveget megjegyzi.
+  await useTool(page, 'Felvétel súgógéppel');
+  await expect(dialog.getByLabel('A szöveged')).toHaveValue(/^szó0 szó1/);
+});
+
+test('szöveg az ember mögött: a szöveg látszik mellette, őt viszont nem takarja', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(90_000);
+  await open(page, [fixture('arc-mozog.mp4')]);
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowRight'); // itt az ember a kép közepén van
+  await useTool(page, 'Szöveg az ember mögött');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Elkészítem' })).toBeDisabled();
+  await dialog.getByLabel('Szöveg', { exact: true }).fill('HELLÓKA');
+  await dialog.getByRole('button', { name: 'Piros' }).click();
+  await dialog.getByRole('button', { name: '3 mp' }).click();
+  await dialog.getByRole('button', { name: 'Elkészítem' }).click({ timeout: 30_000 });
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator('.clip')).toHaveCount(3);
+  await expect(page.locator('.time span')).toHaveText(/0:0(6,0|5,9)/);
+  const path = await save(page, info, 'Gyors', 'arc-mozog-vagott.mp4');
+  /** Hány élénkpiros képpont van egy téglalapban, arányosan. */
+  const red = (file: string, frame: number, crop: string) => {
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${frame}),crop=${crop}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    let count = 0;
+    for (let i = 0; i < rgb.length; i += 3) if (rgb[i] > 190 && rgb[i + 1] < 130 && rgb[i + 2] < 110) count++;
+    return count / (rgb.length / 3);
+  };
+  const frame = 12 * 3.5;
+  expect(red(path, frame, '440:130:20:40')).toBeGreaterThan(0.12);
+  // Az arc helyén nincs szöveg; ugyanott az eredeti és a kész kép egyforma.
+  const face = '50:60:156:80';
+  expect(red(path, frame, face)).toBeLessThan(0.02);
+  const far = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  expect(far(colorAt(path, frame, face), colorAt(fixture('arc-mozog.mp4'), frame, face))).toBeLessThan(8);
+  expect(red(path, 12, '440:130:20:40')).toBeLessThan(0.01); // előtte még nincs ott
 });
 
 test('képes áttekintő: húzással és gombbal is átrendezhető', async ({ page, isMobile }) => {

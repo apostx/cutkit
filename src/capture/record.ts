@@ -97,6 +97,55 @@ async function repack(raw: File, title: string, onProgress: (ratio: number) => v
   }
 }
 
+const titled = (name: string) => `${name} ${new Date().toLocaleString('hu', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`.replace(/[:/\\]/g, '.');
+
+export interface CameraRecording {
+  view: MediaStream;
+  /** Innentől rögzít; előtte csak a kép látszik, hogy be lehessen állni. */
+  start(): void;
+  stop(onProgress: (ratio: number) => void): Promise<Source>;
+  cancel(): void;
+}
+
+/** Kamera és mikrofon egy fájlba, a súgógéphez. Telefonon is megy. */
+export async function openCamera(facing: 'user' | 'environment'): Promise<CameraRecording> {
+  let view: MediaStream;
+  try {
+    view = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (error) {
+    throw new Error(recordError(error, 'camera')!);
+  }
+  const release = () => view.getTracks().forEach((track) => track.stop());
+  const { width = 1920, height = 1080 } = view.getVideoTracks()[0].getSettings();
+  try {
+    const film = await tape(view, Math.min(16e6, Math.max(5e6, width * height * 5)));
+    return {
+      view,
+      start: film.start,
+      async stop(onProgress) {
+        try {
+          const raw = await film.finish();
+          release();
+          return await repack(raw, titled('Kamerafelvétel'), onProgress);
+        } finally {
+          release();
+          await film.remove();
+        }
+      },
+      cancel() {
+        void film.discard();
+        release();
+      },
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
 /** A képernyő rögzítése, mellette külön fájlba a kamera. `onEnd`: a böngésző sávján állították le a megosztást. */
 export async function startRecording(options: RecordOptions, onEnd: () => void): Promise<Recording> {
   const streams: MediaStream[] = [];
@@ -140,8 +189,7 @@ export async function startRecording(options: RecordOptions, onEnd: () => void):
         try {
           const [files, [screenAt, faceAt]] = await Promise.all([Promise.all([screen.finish(), face?.finish() ?? null]), starts]);
           release();
-          const title = `Képernyőfelvétel ${new Date().toLocaleString('hu', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`.replace(/[:/\\]/g, '.');
-          const source = await repack(files[0], title, (ratio) => onProgress(face ? ratio * 0.7 : ratio));
+          const source = await repack(files[0], titled('Képernyőfelvétel'), (ratio) => onProgress(face ? ratio * 0.7 : ratio));
           const camera = files[1] && { source: await repack(files[1], 'Kamera', (ratio) => onProgress(0.7 + ratio * 0.3)), lag: (faceAt - screenAt) / 1000 };
           return { screen: source, camera };
         } finally {

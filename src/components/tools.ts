@@ -4,7 +4,7 @@ import type { IconName } from './icons';
 export type ToolId =
   | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'pace' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
-  | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
+  | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
 
 export interface ToolInfo {
@@ -56,6 +56,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'A képre',
     tools: [
       { id: 'title', icon: 'title', name: 'Cím', about: 'Névtábla, nagy cím, soronként megjelenő lista vagy visszaszámláló.' },
+      { id: 'behind', icon: 'behind', name: 'Szöveg az ember mögött', short: 'Mögé', about: 'Nagy szöveg, amit a beszélő feje és válla eltakar, mintha a szobában volna.' },
       { id: 'sticker', icon: 'sticker', name: 'Tetszik és Feliratkozás', short: 'Tetszik', about: 'Mozgó gomb a képen, amit egy kurzor meg is nyom.' },
       { id: 'focus', icon: 'focus', name: 'Ráközelítés egy részletre', short: 'Ráközelít', about: 'A kép lágyan odaúszik, ahová koppintasz, aztán vissza.' },
       { id: 'sign', icon: 'arrow', name: 'Nyíl és karika', short: 'Nyíl', about: 'Rajzolj a képre, hogy megmutasd, mire figyeljenek.' },
@@ -72,6 +73,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'split', icon: 'splitscreen', name: 'Osztott képernyő', short: 'Osztott', about: 'Két–négy videó egymás mellett, vagy előtte-utána csúszkával.' },
       { id: 'look', icon: 'look', name: 'Színstílus', short: 'Színek', about: 'Meleg, hideg, fakó film, fekete-fehér és társaik.' },
       { id: 'record', icon: 'screen', name: 'Képernyőfelvétel', short: 'Képernyő', about: 'Felveszi, amit a gépeden mutatsz, a kamerád képével a sarokban.' },
+      { id: 'prompter', icon: 'prompter', name: 'Felvétel súgógéppel', short: 'Súgógép', about: 'Felveszed magad a kamerával, közben a szöveged gördül a képen.' },
       { id: 'insert', icon: 'insert', name: 'Kép vagy videó a képre', short: 'Bevágás', about: 'Fotót vagy másik videót mutat, miközben a hangod megy tovább.' },
       { id: 'cover', icon: 'cover', name: 'Kitakarás', about: 'Elmossa az arcokat, a rendszámot vagy amit nem akarsz mutatni.' },
       { id: 'logo', icon: 'logo', name: 'Logó', about: 'A logód végig ott van a kép sarkában.' },

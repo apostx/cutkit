@@ -5,7 +5,7 @@ import { LookContext, LookDialog, LookFilters } from './components/Looks';
 import { gradeOf, type Tint } from './model/grade';
 import { STRENGTHS, nudgeAt, nudgeMatrix, type Strength } from './picture/steady';
 import { PictureRenderer } from './picture/renderer';
-import { canRecordScreen } from './capture/possible';
+import { canRecordCamera, canRecordScreen } from './capture/possible';
 import type { Recorded } from './capture/record';
 import { derive } from './export/derive';
 import { turnFile, type Turn } from './media/turn';
@@ -73,6 +73,8 @@ const ViewDialog = lazily(() => import('./components/ViewDialog').then((m) => m.
 const BeatDialog = lazily(() => import('./components/BeatDialog').then((m) => m.BeatDialog));
 const ScenesDialog = lazily(() => import('./components/ScenesDialog').then((m) => m.ScenesDialog));
 const SignDialog = lazily(() => import('./components/SignDialog').then((m) => m.SignDialog));
+const PrompterDialog = lazily(() => import('./components/PrompterDialog').then((m) => m.PrompterDialog));
+const BehindDialog = lazily(() => import('./components/BehindDialog').then((m) => m.BehindDialog));
 const GradeDialog = lazily(() => import('./components/GradeDialog').then((m) => m.GradeDialog));
 const GrainDialog = lazily(() => import('./components/GrainDialog').then((m) => m.GrainDialog));
 const SplitDialog = lazily(() => import('./components/SplitDialog').then((m) => m.SplitDialog));
@@ -157,7 +159,7 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'grade' | 'grain' | 'split' | 'retakes' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -852,14 +854,21 @@ export function App() {
     </div>
   );
 
+  const prompter = dialog === 'prompter' && (
+    <PrompterDialog onClose={() => setDialog(null)} onDone={(source) => {
+      setDialog(null); // a kezdőlapról indítva a szerkesztő már új ablakot nyitna
+      void addSources([source]);
+    }} />
+  );
+
   if (!editing) {
     return <>{picker}<input ref={bundleInput} type="file" accept=".cutkit" hidden data-testid="bundle-input" onChange={(event) => {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (file) void openBundle(file);
-    }} /><Start busy={busy} recent={recent} missing={missing} onPick={() => { setGuide(null); pick(); }} onSample={() => { setGuide('tour'); addSample(); }} onGuide={(kind) => { setGuide(kind); pick(); }} onRecord={canRecordScreen() ? () => setDialog('record') : undefined} onBundle={() => bundleInput.current?.click()}
+    }} /><Start busy={busy} recent={recent} missing={missing} onPick={() => { setGuide(null); pick(); }} onSample={() => { setGuide('tour'); addSample(); }} onGuide={(kind) => { setGuide(kind); pick(); }} onRecord={canRecordScreen() ? () => setDialog('record') : undefined} onPrompter={canRecordCamera() ? () => setDialog('prompter') : undefined} onBundle={() => bundleInput.current?.click()}
       onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
-      onCancelResume={() => { resuming.current = null; setMissing(null); }} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{notice}</>;
+      onCancelResume={() => { resuming.current = null; setMissing(null); }} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{notice}</>;
   }
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
@@ -963,6 +972,7 @@ export function App() {
     green: { run: () => openTool('green'), blocked: remake ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     turn: { run: now(() => void turn()), blocked: noClip ?? (currentClip?.fixed ? 'Az intrót és az outrót nem lehet elforgatni.' : undefined), used: clips.some((c) => library.get(c.sourceId)?.turned) },
     level: { run: () => openTool('level'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró képe nem igazítható.' : undefined), used: clips.some((c) => c.view) },
+    behind: { run: () => openTool('behind'), blocked: remake ?? (currentClip!.speed ? 'Gyorsított darabon nem működik.' : PictureRenderer.supported() && typeof CompressionStream !== 'undefined' ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     grade: { run: () => openTool('grade'), blocked: footage.length < 2 ? 'Legalább két különböző felvétel kell hozzá.' : PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.', used: Object.keys(tint.grades).length > 0 },
     grain: { run: () => openTool('grain'), blocked: remake ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     split: { run: () => openTool('split'), blocked: remake },
@@ -986,6 +996,7 @@ export function App() {
     },
     narration: { run: () => openTool('narration'), used: sounds.some((s) => s.kind === 'voice') },
     effect: { run: () => { setEditedSound(null); openTool('sound'); }, used: sounds.some((s) => s.kind === 'effect') },
+    ...(canRecordCamera() && { prompter: { run: () => openTool('prompter') } }),
     ...(canRecordScreen() && { record: { run: () => openTool('record') } }),
     cameras: { run: () => openTool('cameras'), blocked: noClip ?? (currentClip?.fixed || currentClip?.freeze ? 'Intrón, outrón és álló képen nem működik.' : mainCamera?.hasAudio ? undefined : 'Az igazításhoz az első felvételnek is kell, hogy legyen hangja.'), used: Object.values(dubs).some((d) => d.camera) },
     mic: { run: () => openTool('mic'), blocked: noClip ?? (currentClip?.fixed || currentClip?.speed ? 'Intrón, outrón és gyorsított darabon nem használható.' : undefined), used: Object.keys(dubs).length > 0 },
@@ -1296,6 +1307,7 @@ export function App() {
           }} />
       )}
       {dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}
+      {prompter}
       {dialog === 'cameras' && mainCamera && (() => {
         const camera = secondCamera ? { id: secondCamera[0], offset: secondCamera[1].camera!.offset } : null;
         const single = camera ? oneCamera(project, mainCamera.id, camera) : project;
@@ -1348,6 +1360,17 @@ export function App() {
       {dialog === 'grade' && footage.length > 1 && (
         <GradeDialog clips={clips} footage={footage} value={tint.grades} onSave={(next) => change({ grades: next })} onClose={() => setDialog(null)} />
       )}
+      {dialog === 'behind' && currentClip && (
+        <BehindDialog source={sources.get(currentClip.sourceId)!} from={Math.min(position!.sourceTime, currentClip.out - 0.1)} until={currentClip.out} onClose={() => setDialog(null)}
+          onRender={async (behind, length, signal, onProgress) => {
+            // Csak a szöveg alatti rész készül újra: a darab előtte és utána elválik.
+            const parts = [time, time + length].reduce<Clip[]>((list, at) => (canSplit(list, at) ? split(list, at) : list), clips);
+            const piece = parts[locate(parts, time + 0.001)!.index];
+            const made = await derive(piece, sources.get(piece.sourceId)!, { behind: { ...behind, length: piece.out - piece.in }, suffix: 'szöveggel' }, signal, onProgress);
+            addMedia(made);
+            change((project) => swapClip({ ...project, clips: parts }, piece.id, made));
+          }} />
+      )}
       {dialog === 'grain' && currentClip && (
         <GrainDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} onClose={() => setDialog(null)}
           onRender={async (grain, signal, onProgress) => {
@@ -1394,7 +1417,7 @@ export function App() {
       {dialog === 'subtitles' && (
         <SubtitleDialog clips={clips} sources={sources} time={time} name={mainSource?.name ?? 'felirat'} transcript={spoken} onWrite={write}
           lines={subtitles} onLines={(next, merge) => change(({ subtitles: old }) => ({ subtitles: next(old) }), merge)}
-          english={english} onEnglish={(next, merge) => change(({ english: old }) => ({ english: next(old) }), merge)}
+          music={track} sounds={placedSounds} english={english} onEnglish={(next, merge) => change(({ english: old }) => ({ english: next(old) }), merge)}
           shown={showSubtitles} onShown={(on) => change({ showSubtitles: on })} onClose={() => setDialog(null)} />
       )}
       {dialog === 'tools' && <ToolsDialog states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} />}

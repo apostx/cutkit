@@ -304,6 +304,7 @@ async function start(job: ExportJob) {
       steady: job.steady,
       key: job.key,
       matte: job.matte,
+      behind: job.behind,
       grain: job.grain,
       split: job.split,
       grades: job.grades,
@@ -318,6 +319,7 @@ async function start(job: ExportJob) {
       covers: job.covers,
       ghosts: job.ghosts,
       sounds: job.sounds,
+      speech: job.speech,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
       onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),
     });

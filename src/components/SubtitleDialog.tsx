@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { MusicTrack } from '../export/audio';
+import type { PlacedSound } from '../model/sounds';
 import { toSrt } from '../model/srt';
 import { toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, placeTitles, type Title } from '../model/titles';
@@ -23,6 +25,8 @@ interface Props {
   onWrite: (segments: Segment[]) => void;
   lines: readonly Title[];
   onLines: (change: (old: Title[]) => Title[], merge?: string) => void;
+  music: MusicTrack | null;
+  sounds: readonly PlacedSound[];
   /** Az angol változat sorai. */
   english: readonly Title[];
   onEnglish: Props['onLines'];
@@ -33,7 +37,7 @@ interface Props {
 }
 
 /** Felirat a teljes videóhoz: fájlként a YouTube-hoz, vagy a képre írva. */
-export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, english, onEnglish, shown, onShown, onClose }: Props) {
+export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, english, onEnglish, music, sounds, shown, onShown, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const player = useRef<MiniPlayerHandle>(null);
   const [now, setNow] = useState(time);
@@ -74,7 +78,7 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
         </>
       )}
       {translated ? (
-        <EnglishSubtitles clips={clips} hungarian={drafts} lines={english} onLines={onEnglish} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-en')} />
+        <EnglishSubtitles clips={clips} hungarian={drafts} lines={english} onLines={onEnglish} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-en')} sound={{ sources, music, sounds, name }} />
       ) : drafts.length > 0 && (
         <>
           <p className="note">

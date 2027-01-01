@@ -650,3 +650,14 @@ kbd { padding: 2px 8px; border-radius: 6px; background: var(--sunken); font: 600
 .split-cells .slide { flex: 1 0 100%; }
 .grain { margin: 0; display: grid; gap: 6px; }
 .grain figcaption { display: grid; grid-template-columns: 1fr 1fr; text-align: center; font-weight: 600; }
+.prompter.live { width: min(100vw, 177dvh); max-width: none; height: 100dvh; max-height: none; margin: auto; padding: 0; border-radius: 0; background: #000; overflow: hidden; }
+.prompter.live[open] { display: block; position: fixed; }
+.prompter video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.prompter video.mirror { transform: scaleX(-1); }
+/* A kamera telefonon és gépen is fölül van: minél közelebb hozzá a szöveg, annál kevésbé látszik az olvasás. */
+.roll { position: absolute; inset: 0 0 auto; height: 46%; overflow-y: auto; scrollbar-width: none; padding: 0 7%; background: linear-gradient(rgb(0 0 0 / 0.72) 70%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
+.roll p { margin: 0; padding: 12% 0 46vh; color: #fff; font-weight: 600; font-size: clamp(18px, calc(var(--letters) * 1vw), 72px); line-height: 1.35; white-space: pre-wrap; text-align: center; }
+.prompter .count { position: absolute; inset: 50% 0 auto; margin: 0; color: #fff; text-align: center; font: 800 min(30vw, 30vh)/1 var(--display, var(--text)); text-shadow: 0 0 24px rgb(0 0 0 / 0.7); translate: 0 -20%; }
+.prompter-foot { position: absolute; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #fff; }
+.prompter-foot .choice { flex: none; background: #fff; color: var(--ink); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
