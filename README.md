@@ -3,6 +3,7 @@
 Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. Nincs szerver: a videó nem hagyja el az eszközt.
 
 - Több videó behozása, kettévágás, a széle levágása, törlés, sorrend, némítás, visszavonás
+- **Egyszerű nézet:** alapból csak a vágás gombjai látszanak. Minden más a „Több eszköz” listában van, egymondatos leírással; amit gyakran használsz, kitűzheted az eszköztárra
 - **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264, HEVC és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Ha ezt az eszköz nem tudja (pl. nincs HEVC-kódolója), a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad

@@ -9,18 +9,10 @@ import { describeStyle } from '../project/style';
 import { Icon } from './icons';
 
 interface Props {
+  part: 'bookends' | 'style';
   clips: readonly Clip[];
   /** A lejátszófejnél lévő darab: ez is beállítható intrónak vagy outrónak. */
   current: { clip: Clip; source: Source } | null;
-  onPick: () => void;
-  onMusic: () => void;
-  onInsert: () => void;
-  onCover: () => void;
-  onDissolve: () => void;
-  onLogo: () => void;
-  onNarration: () => void;
-  onEffect: () => void;
-  onMic: () => void;
   onAdd: (item: LibraryItem) => Promise<void>;
   /** A mostani videó stílusa, mentéshez; és a mentett stílus alkalmazása erre a videóra. */
   makeStyle: (auto: boolean) => StyleItem;
@@ -33,7 +25,8 @@ const KINDS = [
   { kind: 'outro', name: 'Outró' },
 ] as const;
 
-export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, onDissolve, onLogo, onNarration, onEffect, onMic, onAdd, makeStyle, onStyle, onClose }: Props) {
+/** Ami minden új videóba bekerülhet: az állandó intró és outró, vagy a saját stílus. */
+export function LibraryDialog({ part, clips, current, onAdd, makeStyle, onStyle, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,24 +53,13 @@ export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, 
   };
 
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="add-title" onClose={onClose}>
+    <dialog ref={dialog} className="sheet" aria-labelledby="library-title" onClose={onClose}>
       <div className="sheet-head">
-        <h2 id="add-title">Hozzáadás</h2>
+        <h2 id="library-title">{part === 'style' ? 'Saját stílus' : 'Intró és outró'}</h2>
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
-      <button type="button" className="btn primary big" onClick={onPick}><Icon name="plus" />Videó az eszközről</button>
-      <div className="add-more">
-        <button type="button" className="choice" onClick={onInsert}><Icon name="insert" size={20} />Kép vagy videó a képre</button>
-        <button type="button" className="choice" onClick={onMusic}><Icon name="music" size={20} />Háttérzene</button>
-        <button type="button" className="choice" onClick={onCover}><Icon name="cover" size={20} />Kitakarás</button>
-        <button type="button" className="choice" onClick={onNarration}><Icon name="mic" size={20} />Narráció</button>
-        <button type="button" className="choice" onClick={onEffect}><Icon name="effect" size={20} />Hangeffekt</button>
-        <button type="button" className="choice" disabled={!current} onClick={onMic}><Icon name="sync" size={20} />Külön mikrofon</button>
-        <button type="button" className="choice" disabled={clips.length < 2} onClick={onDissolve}><Icon name="dissolve" size={20} />Átúszás</button>
-        <button type="button" className="choice" onClick={onLogo}><Icon name="logo" size={20} />Logó</button>
-      </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {items && KINDS.map(({ kind, name }) => {
+      {part === 'bookends' && items && KINDS.map(({ kind, name }) => {
         const item = items.find((i) => i.kind === kind);
         const used = clips.some((c) => c.fixed === kind);
         const choose = (file: File, range?: { in: number; out: number }) => attempt(async () => {
@@ -125,13 +107,13 @@ export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, 
           </section>
         );
       })}
-      {items && (
+      {part === 'style' && items && (
         <section className="bookend" aria-label="Saját stílus">
           <div className="bookend-head">
             <span className="empty"><Icon name="style" /></span>
             <div>
-              <strong>Saját stílus</strong>
-              <span>{style ? `Elmentve: ${describeStyle(style) || 'üres'}` : 'A logó, a zene és a címek színe, hogy minden videód egyforma legyen.'}</span>
+              <strong>{style ? 'Elmentve' : 'Még nincs elmentve'}</strong>
+              <span>{style ? describeStyle(style) || 'üres' : 'A logó, a zene és a címek színe, hogy minden videód egyforma legyen.'}</span>
             </div>
           </div>
           {style && (
@@ -164,7 +146,7 @@ export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, 
           {!mine && !style && <p className="note">Előbb adj ehhez a videóhoz logót, zenét vagy címet, utána itt elmentheted.</p>}
         </section>
       )}
-      <p className="note">Az intrón és az outrón nem dolgozik a képjavítás, a zajszűrés és a csendkereső.</p>
+      {part === 'bookends' && <p className="note">Az intrón és az outrón nem dolgozik a képjavítás, a zajszűrés és a csendkereső.</p>}
     </dialog>
   );
 }

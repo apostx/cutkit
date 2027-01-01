@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AddDialog } from './components/AddDialog';
+import { LibraryDialog } from './components/LibraryDialog';
+import { ToolsDialog } from './components/ToolsDialog';
+import { ALL_TOOLS, usePins, type ToolId, type ToolState } from './components/tools';
 import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
@@ -87,7 +89,8 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [pins, setPins] = usePins();
+  const [dialog, setDialog] = useState<'tools' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -309,7 +312,7 @@ export function App() {
     if (failed.length > 0) {
       setMessage(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
     } else if (photos > 0) {
-      setMessage('Fotót és hangot egy videóhoz lehet tenni: előbb nyisd meg a videót, aztán nyomd meg a Hozzáadás gombot.');
+      setMessage('Fotót és hangot egy videóhoz lehet tenni: előbb nyisd meg a videót, aztán keresd a Több eszköz alatt.');
     } else if (strangers.length > 0) {
       setMessage(`Ez nem ugyanaz a videó: ${strangers.join(', ')}.`);
     }
@@ -665,6 +668,50 @@ export function App() {
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
   const atEnd = !position || currentClip!.out - position.sourceTime < 0.001;
+
+  const openTool = (next: NonNullable<typeof dialog>) => {
+    pause();
+    setDialog(next);
+  };
+  /** Azonnal kész művelet; ha a listából indul, a lista bezárul. */
+  const now = (work: () => void) => () => {
+    setDialog(null);
+    work();
+  };
+  const heard = (c: Clip) => !isMuted(c) && sources.get(c.sourceId)!.hasAudio;
+  const noClip = currentClip ? undefined : 'Előbb állj rá egy darabra az idősávon.';
+  const quiet = clips.some((c) => heard(c) && !c.speed) ? undefined : 'Nincs olyan darab, aminek szól a saját hangja.';
+  const pair = clips.length > 1 ? undefined : 'Legalább két darab kell hozzá.';
+  const silent = currentClip && (!sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false }));
+  const tools: Partial<Record<ToolId, ToolState>> = {
+    silence: { run: () => openTool('silence'), blocked: quiet },
+    bloopers: { run: () => openTool('bloopers'), blocked: quiet },
+    ...((speechPossible() || transcript.words.length > 0) && {
+      text: { run: () => openTool('text'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
+    }),
+    speed: { run: () => openTool('speed'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró tempója nem változtatható.' : undefined), used: clips.some((c) => c.speed) },
+    left: { run: now(() => actions.move(-1)), blocked: pair ?? (current <= 0 ? 'Ez már az első darab.' : undefined) },
+    right: { run: now(() => actions.move(1)), blocked: pair ?? (current < 0 || current >= clips.length - 1 ? 'Ez már az utolsó darab.' : undefined) },
+    dissolve: { run: () => { setEditedCut(nearestCut(clips, time)); openTool('dissolve'); }, blocked: pair, used: clips.some((c) => c.dissolve) },
+    title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.length > 0 },
+    insert: { run: () => { pause(); pickInsert(); }, used: inserts.length > 0 },
+    cover: { run: () => { setEditedCover(null); openTool('faces'); }, used: covers.length > 0 || hideFaces !== null },
+    logo: { run: () => openTool('logo'), used: logo !== null },
+    music: { run: () => openTool('music'), used: music !== null },
+    mute: {
+      run: now(actions.mute), blocked: noClip ?? (silent ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => c.muted),
+      ...(currentClip?.muted && { name: 'Hang vissza', short: 'Hang', icon: 'sound' as const }),
+    },
+    narration: { run: () => openTool('narration'), used: sounds.some((s) => s.kind === 'voice') },
+    effect: { run: () => { setEditedSound(null); openTool('sound'); }, used: sounds.some((s) => s.kind === 'effect') },
+    mic: { run: () => openTool('mic'), blocked: noClip ?? (currentClip?.fixed || currentClip?.speed ? 'Intrón, outrón és gyorsított darabon nem használható.' : undefined), used: Object.keys(dubs).length > 0 },
+    bookends: { run: () => openTool('bookends'), used: clips.some((c) => c.fixed) },
+    style: { run: () => openTool('style') },
+  };
+  const pinned = ALL_TOOLS.flatMap((tool) => {
+    const state = pins.includes(tool.id) && tools[tool.id];
+    return state ? [{ ...tool, state }] : [];
+  });
   const addMedia = (media: Source) => setSources((old) => new Map([...old, [media.id, media]]));
   const openedSound = placedSounds.find(({ item }) => item.id === editedSound);
   const openedPlace = placedCovers.find(({ id }) => id === editedCover);
@@ -703,6 +750,9 @@ export function App() {
         {clips.length === 0 && (
           <div className="stage-note"><p>Minden darabot töröltél.</p><button type="button" className="btn" onClick={pick}><Icon name="plus" />Videó hozzáadása</button></div>
         )}
+        {clips.length === 1 && history.past.length === 1 && atStart && !playing && (
+          <p className="stage-hint">Állítsd a piros vonalat oda, ahol vágnál, aztán koppints a Kettévágásra.</p>
+        )}
         {currentClip && noPreview.has(currentClip.sourceId) && (
           <div className="stage-note"><p>Ezt a videót a böngésző nem tudja lejátszani (például HEVC/H.265). A gyors mentés ettől még működhet, vagy próbáld Chrome-mal, Safarival.</p></div>
         )}
@@ -727,25 +777,15 @@ export function App() {
         <Tool icon="split" long="Kettévágás itt" short="Kettévág" accent title="Kettévágás a lejátszófejnél (S)" onClick={actions.split} disabled={!canSplit(clips, time)} />
         <Tool icon="trimEnd" long="Vége le" title="A darab vége a lejátszófejtől lekerül" onClick={actions.trimEnd} disabled={atEnd || position!.sourceTime - currentClip!.in < MIN_CLIP * speedOf(currentClip!)} />
         <Tool icon="trash" long="Törlés" title="Az aktuális darab törlése (Delete)" onClick={actions.remove} disabled={!currentClip} />
-        <Tool icon="left" long="Előrébb" title="A darab előrébb kerül a sorban" onClick={() => actions.move(-1)} disabled={current <= 0} />
-        <Tool icon="right" long="Hátrébb" title="A darab hátrébb kerül a sorban" onClick={() => actions.move(1)} disabled={current < 0 || current >= clips.length - 1} />
-        <Tool icon={currentClip?.muted ? 'sound' : 'mute'} long={currentClip?.muted ? 'Hang vissza' : 'Némítás'} short={currentClip?.muted ? 'Hang' : 'Némít'}
-          title="Az aktuális darab hangja" onClick={actions.mute} disabled={!currentClip || !sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false })} />
-        <Tool icon="speed" long="Sebesség" short="Sebesség" title="Az aktuális darab sebessége" onClick={() => { pause(); setDialog('speed'); }} disabled={!currentClip || !!currentClip.fixed} />
-        <Tool icon="silence" long="Csendek" title="Szünetek keresése és kivágása" onClick={() => { pause(); setDialog('silence'); }}
-          disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
-        <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
-          disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
-        {(speechPossible() || transcript.words.length > 0) && (
-          <Tool icon="text" long="Szöveg" title="Vágás a leírt szövegből, és töltelékszavak kivétele" onClick={() => { pause(); setDialog('text'); }}
-            disabled={!clips.some((c) => !c.fixed && !isMuted(c) && sources.get(c.sourceId)!.hasAudio)} />
-        )}
-        <Tool icon="title" long="Cím" title="Szöveg a képen a lejátszófejtől" onClick={() => { pause(); setEditedTitle(null); setDialog('title'); }} disabled={!currentClip} />
-        <Tool icon="plus" long="Hozzáadás" short="Hozzáad" title="Videó, kép, zene, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />
+        {pinned.map(({ id, icon, name, short, about, state }) => (
+          <Tool key={id} icon={state.icon ?? icon} long={state.name ?? name} short={state.short ?? short} title={state.blocked ?? about} onClick={state.run} disabled={!!state.blocked} />
+        ))}
+        <Tool icon="plus" long="Videó hozzáadása" short="Videó" title="Újabb videó a mostani után" onClick={() => { pause(); pick(); }} disabled={busy} />
+        <Tool icon="more" long="Több eszköz" short="Több" title="Minden más eszköz, leírással" onClick={() => openTool('tools')} />
       </div>
 
       <Timeline ref={timeline} clips={clips} sources={sources} current={current} thumbs={thumbs} centered={phone}
-        onScrub={seek} onScrubStart={pause} onAdd={() => { pause(); setDialog('add'); }}
+        onScrub={seek} onScrubStart={pause} onAdd={() => { pause(); pick(); }}
         lanes={[
           // Ami egyszerre is látszhat, külön sávot kap, különben eltakarnák egymást.
           ...(['name', 'big'] as const).map((style) => ({
@@ -792,11 +832,9 @@ export function App() {
         }} />
 
       {notice}
-      {dialog === 'add' && (
-        <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
-          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('faces'); }}
-          onDissolve={() => { setEditedCut(nearestCut(clips, time)); setDialog('dissolve'); }} onLogo={() => setDialog('logo')}
-          onNarration={() => setDialog('narration')} onEffect={() => { setEditedSound(null); setDialog('sound'); }} onMic={() => setDialog('mic')}
+      {dialog === 'tools' && <ToolsDialog states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} />}
+      {(dialog === 'bookends' || dialog === 'style') && (
+        <LibraryDialog part={dialog} clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
           makeStyle={(auto) => styleOf(project, library, auto)}
           onStyle={async (style) => {
             const { edits, media } = await applyStyle(style);
@@ -936,7 +974,7 @@ interface ToolProps {
   short?: string;
   title: string;
   accent?: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }
 

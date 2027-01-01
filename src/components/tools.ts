@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import type { IconName } from './icons';
+
+export type ToolId =
+  | 'silence' | 'bloopers' | 'text' | 'speed' | 'left' | 'right' | 'dissolve'
+  | 'title' | 'insert' | 'cover' | 'logo'
+  | 'music' | 'mute' | 'narration' | 'effect' | 'mic'
+  | 'bookends' | 'style';
+
+export interface ToolInfo {
+  id: ToolId;
+  icon: IconName;
+  name: string;
+  /** Rövidebb név a keskeny eszköztárra. */
+  short?: string;
+  /** Egy mondat kezdőknek: mire jó. */
+  about: string;
+}
+
+/** Minden, ami az alap vágáson túl van, aszerint csoportosítva, hogy mit szeretne az ember. */
+export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
+  {
+    name: 'Gyorsabb vágás',
+    tools: [
+      { id: 'silence', icon: 'silence', name: 'Csendek', about: 'Megkeresi és kiveszi a beszéd szüneteit.' },
+      { id: 'bloopers', icon: 'clap', name: 'Bakik', about: 'Kivágja, amit felvétel közben dupla tapssal elrontottnak jelöltél.' },
+      { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz, és amit áthúzol, az a videóból is kikerül.' },
+      { id: 'speed', icon: 'speed', name: 'Sebesség', about: 'Gyorsítja vagy lassítja a kijelölt darabot.' },
+      { id: 'left', icon: 'left', name: 'Előrébb', about: 'A kijelölt darabot eggyel előrébb teszi.' },
+      { id: 'right', icon: 'right', name: 'Hátrébb', about: 'A kijelölt darabot eggyel hátrébb teszi.' },
+      { id: 'dissolve', icon: 'dissolve', name: 'Átúszás', about: 'Két jelenet lágyan vált át egymásba.' },
+    ],
+  },
+  {
+    name: 'A képre',
+    tools: [
+      { id: 'title', icon: 'title', name: 'Cím', about: 'Név vagy felirat jelenik meg a képen.' },
+      { id: 'insert', icon: 'insert', name: 'Kép vagy videó a képre', short: 'Bevágás', about: 'Fotót vagy másik videót mutat, miközben a hangod megy tovább.' },
+      { id: 'cover', icon: 'cover', name: 'Kitakarás', about: 'Elmossa az arcokat, a rendszámot vagy amit nem akarsz mutatni.' },
+      { id: 'logo', icon: 'logo', name: 'Logó', about: 'A logód végig ott van a kép sarkában.' },
+    ],
+  },
+  {
+    name: 'Hang',
+    tools: [
+      { id: 'music', icon: 'music', name: 'Háttérzene', short: 'Zene', about: 'Zene a videó alá, ami beszéd közben magától lehalkul.' },
+      { id: 'mute', icon: 'mute', name: 'Némítás', short: 'Némít', about: 'Elnémítja a kijelölt darabot.' },
+      { id: 'narration', icon: 'mic', name: 'Narráció', about: 'Rámondod a szöveget, miközben nézed a videót.' },
+      { id: 'effect', icon: 'effect', name: 'Hangeffekt', short: 'Effekt', about: 'Rövid hang egy pillanathoz: csengő, pukk, taps.' },
+      { id: 'mic', icon: 'sync', name: 'Külön mikrofon', short: 'Mikrofon', about: 'Diktafonnal felvett hangot igazít a videóhoz.' },
+    ],
+  },
+  {
+    name: 'Minden videódhoz',
+    tools: [
+      { id: 'bookends', icon: 'bookend', name: 'Intró és outró', short: 'Intró', about: 'Egyszer beállítod, és minden új videódba bekerül.' },
+      { id: 'style', icon: 'style', name: 'Saját stílus', short: 'Stílus', about: 'A logó, a zene és a címek színe minden videódban ugyanaz.' },
+    ],
+  },
+];
+
+export const ALL_TOOLS = TOOL_GROUPS.flatMap(({ tools }) => tools);
+
+/** Mit tud épp most egy eszköz. */
+export interface ToolState {
+  run: () => void;
+  /** Miért nem használható most; ha használható, nincs. */
+  blocked?: string;
+  /** Ebben a videóban már használja. */
+  used?: boolean;
+  /** Más név vagy ikon, ha a dolga is más, pl. némítás helyett „Hang vissza”. */
+  name?: string;
+  short?: string;
+  icon?: IconName;
+}
+
+const KEY = 'cutkit-eszkozok';
+function savedPins(): ToolId[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    return Array.isArray(saved) ? ALL_TOOLS.map(({ id }) => id).filter((id) => saved.includes(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Az eszköztárra kitűzött eszközök, a lista sorrendjében; a böngésző megjegyzi. */
+export function usePins(): [readonly ToolId[], (pins: readonly ToolId[]) => void] {
+  const [pins, setPins] = useState(savedPins);
+  return [pins, (next) => {
+    const sorted = ALL_TOOLS.map(({ id }) => id).filter((id) => next.includes(id));
+    setPins(sorted);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(sorted));
+    } catch { /* privát ablakban csak erre az alkalomra szól */ }
+  }];
+}

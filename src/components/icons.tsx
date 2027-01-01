@@ -27,6 +27,8 @@ const paths = {
   right: <path d="M5 12h14m-6-6 6 6-6 6" />,
   undo: <><path d="M8 5 4 9l4 4" /><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3" /></>,
   redo: <><path d="m16 5 4 4-4 4" /><path d="M20 9H10a5.5 5.5 0 0 0 0 11h3" /></>,
+  pin: <><path d="M9 3h6l-1 6 3.500 3.500v1.500h-11v-1.500L10 9z" /><path d="M12 14v7" /></>,
+  more: <><circle cx="6" cy="6" r="1.800" fill="currentColor" /><circle cx="12" cy="6" r="1.800" fill="currentColor" /><circle cx="18" cy="6" r="1.800" fill="currentColor" /><circle cx="6" cy="12" r="1.800" fill="currentColor" /><circle cx="12" cy="12" r="1.800" fill="currentColor" /><circle cx="18" cy="12" r="1.800" fill="currentColor" /><circle cx="6" cy="18" r="1.800" fill="currentColor" /><circle cx="12" cy="18" r="1.800" fill="currentColor" /><circle cx="18" cy="18" r="1.800" fill="currentColor" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   download: <><path d="M12 3v10m-4-4 4 4 4-4" /><path d="M4 15v5h16v-5" /></>,
   save: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,

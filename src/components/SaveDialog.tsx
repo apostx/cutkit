@@ -152,7 +152,7 @@ export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: 
               <button type="button" key={id} role="tab" aria-selected={tab === id} onClick={() => { reset(); setTab(id); }}>{label}</button>
             ))}
           </div>
-          {props.uncheckedFaces && tab !== 'chapters' && <p className="error" role="alert">Az arcok kitakarását kérted, de van a videóban rész, amit még nem néztem át: ott minden arc látszik. A Hozzáadás, Kitakarás alatt indíthatod el.</p>}
+          {props.uncheckedFaces && tab !== 'chapters' && <p className="error" role="alert">Az arcok kitakarását kérted, de van a videóban rész, amit még nem néztem át: ott minden arc látszik. A Több eszköz, Kitakarás alatt indíthatod el.</p>}
           {tab === 'video' && <><VideoTab {...props} {...settings} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
           {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} onReady={finish} />}

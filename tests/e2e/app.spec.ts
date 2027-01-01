@@ -15,6 +15,12 @@ declare global {
   interface Window { savedFile(): Promise<number[]> }
 }
 
+/** Minden, ami nem alapgomb, a „Több eszköz” listából indul. */
+async function useTool(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Több eszköz' }).click();
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+}
+
 /** Gépen a rendszer mentés ablaka helyett a böngésző tárhelyére irányítjuk a mentést. */
 async function open(page: Page, files: string[] = [video]) {
   await page.addInitScript(() => {
@@ -194,7 +200,7 @@ test('részleges némítás: a hang hossza megegyezik a képpel', async ({ page 
   await open(page);
   await step(page, 45);
   await page.keyboard.press('s');
-  await page.getByRole('button', { name: /Némít/ }).click();
+  await useTool(page, 'Némítás');
   const result = await inspect(await save(page, info, 'Gyors'));
   expect(result.count).toBe(100);
   expect(result.audioDuration!).toBeCloseTo(result.duration, 1);
@@ -283,7 +289,7 @@ test('a javított hang mentés előtt meghallgatható, és a beállítást megje
 
 test('csendek kivágása: rövidebb lesz, és egy lépésben visszavonható', async ({ page }) => {
   await open(page, [talk]);
-  await page.getByRole('button', { name: 'Csendek', exact: true }).click();
+  await useTool(page, 'Csendek');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('2 szünetet veszek ki', { timeout: 15_000 });
   await page.getByRole('button', { name: 'fél mp' }).click();
@@ -301,7 +307,7 @@ test('csendek kivágása: rövidebb lesz, és egy lépésben visszavonható', as
 test('tapssal jelölt baki: a rossz mondat elejétől az új kezdetéig vág', async ({ page }) => {
   // „Today I will show you how to cut” 3,61-nél indul, 5,84-nél megakad, taps 7,75-nél, újra 9,28-tól.
   await open(page, [join(import.meta.dirname, '../fixtures/bakik.mp4')]);
-  await page.getByRole('button', { name: 'Bakik', exact: true }).click();
+  await useTool(page, 'Bakik');
   const dialog = page.getByRole('dialog');
   const item = dialog.getByRole('listitem');
   await expect(item).toHaveCount(1, { timeout: 15_000 });
@@ -330,7 +336,7 @@ test('tapssal jelölt baki: a rossz mondat elejétől az új kezdetéig vág', a
 
 test('ha nincs taps, elmondja, hogyan kell használni', async ({ page }) => {
   await open(page, [talk]);
-  await page.getByRole('button', { name: 'Bakik', exact: true }).click();
+  await useTool(page, 'Bakik');
   await expect(page.getByRole('dialog')).toContainText('tapsolj kettőt', { timeout: 15_000 });
 });
 
@@ -340,7 +346,7 @@ test('újratöltés után folytatható a félkész vágás', async ({ page }) =>
   await open(page);
   await step(page, 30);
   await page.keyboard.press('s');
-  await page.getByRole('button', { name: /Némít/ }).click();
+  await useTool(page, 'Némítás');
   await page.waitForTimeout(600);
   await page.reload();
   await expect(recent(page)).toContainText('h264-aac');
@@ -577,20 +583,19 @@ test('fejezetek: hozzáadás, elnevezés, ellenőrzés, és újratöltés után 
 });
 
 const intro = join(import.meta.dirname, '../fixtures/intro.mp4');
-const addButton = (page: Page) => page.getByTitle('Videó, kép, zene, intró vagy outró hozzáadása');
 
 test('állandó intró és outró: más formátummal is gyorsan menthető, a felvétel érintetlen marad', async ({ page }, info) => {
   test.skip(!hasFfmpeg);
   const film = join(import.meta.dirname, '../../public/minta.mp4');
   await open(page, [film]);
-  await addButton(page).click();
+  await useTool(page, 'Intró és outró');
   for (const name of ['Intró', 'Outró']) {
     const box = page.getByRole('region', { name });
     await page.getByTestId(`${name}-input`).setInputFiles(intro);
     await expect(box).toContainText('0:01,2');
     await box.getByRole('button', { name: 'Beteszem' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await addButton(page).click();
+    await useTool(page, 'Intró és outró');
     await expect(box.getByRole('button', { name: 'Már benne van' })).toBeDisabled();
   }
   await page.getByRole('button', { name: 'Bezárás' }).click();
@@ -626,7 +631,7 @@ test('állandó intró és outró: más formátummal is gyorsan menthető, a fel
 
 test('az állandó intró új videónál magától bekerül, és ki is kapcsolható', async ({ page }) => {
   await open(page, [talk]);
-  await addButton(page).click();
+  await useTool(page, 'Intró és outró');
   await page.getByRole('region', { name: 'Outró' }).getByRole('button', { name: 'A mostani darabból' }).click();
   await expect(page.getByRole('region', { name: 'Outró' })).toContainText('0:14,');
   await page.getByTestId('Intró-input').setInputFiles(intro);
@@ -638,7 +643,7 @@ test('az állandó intró új videónál magától bekerül, és ki is kapcsolha
   await page.getByTestId('file-input').setInputFiles([talk]);
   await expect(page.locator('.clip')).toHaveCount(3);
   // A csendkereső csak a felvételben keres: az outró ugyanaz a beszéd, de abból nem vág ki semmit.
-  await page.getByRole('button', { name: 'Csendek', exact: true }).click();
+  await useTool(page, 'Csendek');
   await expect(page.getByRole('dialog')).toContainText('2 szünetet veszek ki', { timeout: 15_000 });
   await page.keyboard.press('Escape');
   // Újabb felvétel az outró elé kerül.
@@ -646,7 +651,7 @@ test('az állandó intró új videónál magától bekerül, és ki is kapcsolha
   await expect(page.locator('.clip')).toHaveCount(4);
   await expect(page.locator('.clip').last()).toContainText('Outró');
 
-  await addButton(page).click();
+  await useTool(page, 'Intró és outró');
   for (const name of ['Intró', 'Outró']) await page.getByRole('region', { name }).getByRole('checkbox').uncheck();
   await expect(page.getByRole('region', { name: 'Outró' }).getByRole('checkbox')).not.toBeChecked();
   await page.goto('/');
@@ -663,7 +668,7 @@ for (const mode of ['Gyors', 'Újrakódolás'] as const) {
     await step(page, 60);
     await page.keyboard.press('s');
     await page.keyboard.press('ArrowLeft');
-    await page.getByTitle('Az aktuális darab sebessége').click();
+    await useTool(page, 'Sebesség');
     await page.getByRole('button', { name: '4×' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('0:02,0');
@@ -690,7 +695,7 @@ for (const mode of ['Gyors', 'Újrakódolás'] as const) {
 test('gyorsítás 2×: a lejátszó is gyorsít, és a beszéd a képpel együtt marad', async ({ page }, info) => {
   test.skip(!hasFfmpeg);
   await open(page, [talk]);
-  await page.getByTitle('Az aktuális darab sebessége').click();
+  await useTool(page, 'Sebesség');
   await page.getByRole('button', { name: '2×' }).click();
   await expect(page.getByRole('dialog')).toContainText('hangmagassága megmarad');
   await page.getByRole('button', { name: 'Gyorsítom' }).click();
@@ -726,8 +731,7 @@ test('gyorsítás 2×: a lejátszó is gyorsít, és a beszéd a képpel együtt
 
 const tune = join(import.meta.dirname, '../fixtures/zene.mp3');
 const openMusic = async (page: Page) => {
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Háttérzene' }).click();
+  await useTool(page, 'Háttérzene');
 };
 
 test('háttérzene: beszéd alatt halk, szünetben hangosabb, ismétlődik, és megmarad a projekttel', async ({ page }, info) => {
@@ -798,7 +802,7 @@ test('háttérzene: beszéd alatt halk, szünetben hangosabb, ismétlődik, és 
 test('háttérzene néma videó alá, újrakódolással', async ({ page }, info) => {
   test.skip(!hasFfmpeg);
   await open(page);
-  await page.getByTitle('Az aktuális darab hangja').click();
+  await useTool(page, 'Némítás');
   await openMusic(page);
   await page.getByTestId('music-input').setInputFiles(tune);
   await expect(page.getByRole('dialog')).toContainText('Amikor beszélsz');
@@ -830,7 +834,7 @@ test('cím a képen: a lejátszóban és mindkét mentésben, a videó többi r�
   const film = join(import.meta.dirname, '../../public/minta.mp4');
   await open(page, [film]);
   await step(page, 60);
-  await page.getByTitle('Szöveg a képen a lejátszófejtől').click();
+  await useTool(page, 'Cím');
   await expect(page.getByRole('button', { name: /Beteszem ide/ })).toBeDisabled();
   await page.getByRole('textbox', { name: 'Szöveg' }).fill('Szőke Ágnes');
   await page.getByRole('textbox', { name: 'Második sor' }).fill('túravezető');
@@ -993,9 +997,7 @@ test('bevágókép: videó teljes képen és fotó a sarokban, mindkét mentésb
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x20c040:s=400x400', '-frames:v', '1', photo]);
   await open(page, [film]);
   const add = async (file: string) => {
-    await addButton(page).click();
     // Gépen a rendszer fájlválasztója nyílna meg; a fájlt mindkét nézetben a rejtett mezőn adjuk át.
-    await page.getByRole('button', { name: 'Bezárás' }).click();
     await page.getByTestId('insert-input').setInputFiles({ name: basename(file), mimeType: file.endsWith('png') ? 'image/png' : 'video/mp4', buffer: readFileSync(file) });
   };
   await step(page, 60);
@@ -1071,8 +1073,7 @@ test('kitakarás: a pontok között mozog, mellette a kép érintetlen, és a b�
   test.setTimeout(60_000);
   const film = join(import.meta.dirname, '../../public/minta.mp4');
   await open(page, [film]);
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Kitakarás' }).click();
+  await useTool(page, 'Kitakarás');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('tab', { name: 'Más, kézzel' }).click();
   const stage = dialog.locator('.mini-stage');
@@ -1169,8 +1170,7 @@ test('átúszás és lassítás: kockánként a várt keverék, mindkét mentés
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Delete');
   await expect(page.locator('.clip')).toHaveCount(2); // 0–40. és 60–100. kocka
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Átúszás' }).click();
+  await useTool(page, 'Átúszás');
   await page.getByRole('button', { name: 'Kész' }).click();
   await expect(page.getByRole('button', { name: 'Átúszás módosítása a 2. darab előtt' })).toBeVisible();
   await expect(page.locator('.time span')).toHaveText(/0:02,6/); // a hossz nem változott
@@ -1196,7 +1196,7 @@ test('átúszás és lassítás: kockánként a várt keverék, mindkét mentés
 
   // A második darab lassítva: kétszer olyan hosszú, és minden kockája megvan.
   await step(page, 5);
-  await page.getByTitle('Az aktuális darab sebessége').click();
+  await useTool(page, 'Sebesség');
   await page.getByRole('button', { name: '0,5×' }).click();
   await expect(page.getByRole('dialog')).toContainText('Lassítva a darab néma');
   await page.getByRole('button', { name: 'Lassítom' }).click();
@@ -1211,8 +1211,7 @@ test('logó: végig a sarokban van, és elmondja, miért lassabb a mentés', asy
   const logo = info.outputPath('logo.png');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0xe02020:s=200x200', '-frames:v', '1', logo]);
   await open(page, [join(import.meta.dirname, '../fixtures/sotet.mp4')]);
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Logó' }).click();
+  await useTool(page, 'Logó');
   await page.getByTestId('logo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: readFileSync(logo) });
   await page.getByRole('button', { name: 'Jobb lent' }).click();
   await slide(page, 'Erősség', 1);
@@ -1251,8 +1250,7 @@ test('hangeffekt és külön mikrofon: a helyén szól, és a két hang egymásh
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', talk, '-f', 'lavfi', '-i', 'anoisesrc=a=0.01:r=44100:d=18', '-f', 'lavfi', '-i', 'sine=f=3000:r=44100:d=18',
     '-filter_complex', '[0:a]adelay=2345:all=1,highpass=f=200,volume=1.6[a];[2]volume=0.15[t];[a][1][t]amix=inputs=3:normalize=0', '-ar', '44100', '-ac', '1', external]);
   await open(page, [talk]);
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Külön mikrofon' }).click();
+  await useTool(page, 'Külön mikrofon');
   await page.getByTestId('mic-input').setInputFiles({ name: 'zene.wav', mimeType: 'audio/wav', buffer: execFileSync('ffmpeg', ['-v', 'error', '-i', tune, '-f', 'wav', '-']) });
   await expect(page.getByRole('alert')).toContainText('Nem találtam egyezést', { timeout: 15_000 });
   await page.getByTestId('mic-input').setInputFiles({ name: 'diktafon.wav', mimeType: 'audio/wav', buffer: readFileSync(external) });
@@ -1261,8 +1259,7 @@ test('hangeffekt és külön mikrofon: a helyén szól, és a két hang egymásh
 
   await expect(page.getByRole('dialog')).toHaveCount(0); // amíg nyitva van, a billentyűk nem az idősávnak szólnak
   await step(page, 90);
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Hangeffekt' }).click();
+  await useTool(page, 'Hangeffekt');
   await page.getByRole('button', { name: 'Csengő' }).click();
   await page.getByRole('button', { name: 'Beteszem ide: 0:03,0' }).click();
   await expect(page.getByRole('button', { name: 'Hang módosítása: Csengő' })).toBeVisible();
@@ -1282,8 +1279,7 @@ test('hangeffekt és külön mikrofon: a helyén szól, és a két hang egymásh
   await page.waitForTimeout(500);
   await page.reload();
   await recent(page).click();
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Külön mikrofon' }).click();
+  await useTool(page, 'Külön mikrofon');
   await page.getByRole('button', { name: 'Eredeti hang' }).click();
   expect(pitch(sound(await save(page, info, 'Gyors', 'beszed-zajos-vagott.mp4')), 3000, 7)).toBeLessThan(0.005);
 });
@@ -1296,8 +1292,7 @@ test('narráció: felvétel a videó alatt, a helyére kerül, és a videó hang
   await page.getByTestId('file-input').setInputFiles({ name: 'zugas.mp4', mimeType: 'video/mp4', buffer: readFileSync(film) });
   await expect(page.locator('.clip')).toHaveCount(1);
   await step(page, 60);
-  await addButton(page).click();
-  await page.getByRole('button', { name: 'Narráció' }).click();
+  await useTool(page, 'Narráció');
   await page.getByRole('button', { name: 'Felvétel indítása innen: 0:02,0' }).click();
   await expect(page.getByRole('status')).toContainText(/Felvétel: 0:02/, { timeout: 10_000 });
   await page.getByRole('button', { name: 'Kész, állj' }).click();
@@ -1324,12 +1319,13 @@ test('vágás szövegből: az áthúzott szavak kiesnek, visszavonható, és a s
   const said = ['Jó', 'napot.', 'Hát', 'ööö', 'kezdjük', 'el.', 'Ez', 'nem', 'kell.', 'Ez', 'igen.'];
   await fakeSpeech(page, said.map((text, i) => ({ text, from: 0.5 + i, to: 1.5 + i, sure: text === 'igen.' ? 0.5 : 1, ...(text === 'ööö' && { hum: true }) })));
   await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
-  const tool = page.getByTitle('Vágás a leírt szövegből, és töltelékszavak kivétele');
   if (info.project.name === 'telefon') {
-    await expect(tool).toHaveCount(0); // leírni telefonon nem lehet
+    await page.getByRole('button', { name: 'Több eszköz' }).click();
+    await expect(page.getByRole('button', { name: 'Csendek' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Szöveg', exact: true })).toHaveCount(0); // leírni telefonon nem lehet
     return;
   }
-  await tool.click();
+  await useTool(page, 'Szöveg');
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Leírom a videót' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Letöltöm' }).click();
@@ -1338,7 +1334,7 @@ test('vágás szövegből: az áthúzott szavak kiesnek, visszavonható, és a s
   await page.keyboard.press('Escape');
   await expect(page.getByTitle('Leírom, mit mondasz')).toBeVisible();
   await expect(page.getByTitle('Leírom, mit mondasz')).toHaveCount(0);
-  await tool.click();
+  await useTool(page, 'Szöveg');
   await expect(dialog.locator('.text-lines li')).toHaveCount(4);
   await expect(dialog.locator('.unsure')).toHaveText('igen. ');
   const cut = dialog.getByRole('button', { name: 'Kivágom' });
@@ -1359,7 +1355,7 @@ test('vágás szövegből: az áthúzott szavak kiesnek, visszavonható, és a s
   await expect(page.getByText('automatikusan mentve')).toBeVisible();
   await page.goto('/');
   await page.locator('.resume').click();
-  await tool.click();
+  await useTool(page, 'Szöveg');
   await expect(dialog.locator('.text-lines')).toHaveText(/Jó napot\. .*kezdjük el\. .*Ez igen\./);
   await expect(dialog.getByRole('button', { name: /leírom/i })).toHaveCount(0);
 });
@@ -1426,8 +1422,7 @@ test('arcok kitakarása: mindenkit takar, kivéve akit meghagyok; megmarad, és 
   test.skip(!hasFfmpeg);
   await open(page, [fixture('arcok.mp4')]);
   const openCover = async () => {
-    await addButton(page).click();
-    await page.getByRole('button', { name: 'Kitakarás' }).click();
+    await useTool(page, 'Kitakarás');
   };
   await openCover();
   const dialog = page.getByRole('dialog');
@@ -1555,10 +1550,11 @@ test('projektfájl: egy másik, üres böngészőben ugyanonnan folytatható', a
 
 test('saját stílus: a logó és a cím színe az új videóba magától bekerül', async ({ page }) => {
   await open(page);
-  await addButton(page).click();
+  await useTool(page, 'Saját stílus');
   const card = page.getByRole('region', { name: 'Saját stílus' });
   await expect(card.getByRole('button', { name: 'Mentés a mostaniból' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Logó' }).click();
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await useTool(page, 'Logó');
   const png = await page.evaluate(async () => {
     const canvas = new OffscreenCanvas(60, 60);
     canvas.getContext('2d')!.fillRect(0, 0, 60, 60);
@@ -1566,22 +1562,75 @@ test('saját stílus: a logó és a cím színe az új videóba magától beker�
   });
   await page.getByTestId('logo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png) });
   await page.getByRole('button', { name: 'Kész' }).click();
-  await page.getByTitle('Szöveg a képen a lejátszófejtől').click();
+  await useTool(page, 'Cím');
   await page.getByRole('textbox', { name: 'Szöveg' }).fill('Név');
   await page.getByRole('button', { name: 'Zöld' }).click();
   await page.getByRole('button', { name: /Beteszem ide/ }).click();
-  await addButton(page).click();
+  await useTool(page, 'Saját stílus');
   await card.getByRole('button', { name: 'Mentés a mostaniból' }).click();
-  await expect(card).toContainText('Elmentve: logó, a címek színe');
+  await expect(card).toContainText('logó, a címek színe');
 
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles([talk]);
   await expect(page.locator('.clip')).toHaveCount(1);
-  await page.getByTitle('Szöveg a képen a lejátszófejtől').click();
+  await useTool(page, 'Cím');
   await expect(page.getByRole('button', { name: 'Zöld' })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('a logóhoz minden képkockát újra kell kódolni');
+});
+
+test('egyszerű nézet: alapból hat gomb, a többi leírással egy listában, és ami kell, kitűzhető', async ({ page }) => {
+  await open(page);
+  const bar = page.getByRole('toolbar', { name: 'Vágás' }).getByRole('button');
+  await expect(bar).toHaveCount(6);
+  // Az elején még nincs mit vágni: egy mondat megmondja, mi a teendő, és lépés után eltűnik.
+  const hint = page.getByText('Állítsd a piros vonalat oda');
+  await expect(hint).toBeVisible();
+  await step(page, 5);
+  await expect(hint).toHaveCount(0);
+
+  const more = page.getByRole('button', { name: 'Több eszköz' });
+  const dialog = page.getByRole('dialog');
+  await more.click();
+  // Ami most nem használható, annál ott az ok.
+  await expect(dialog.getByRole('button', { name: 'Átúszás', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Átúszás', exact: true })).toHaveAccessibleDescription('Legalább két darab kell hozzá.');
+  const pin = (name: string) => dialog.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) }).getByRole('button', { name: 'Kitűzés az eszköztárra' });
+  await pin('Háttérzene').click();
+  await pin('Némítás').click();
+  await expect(pin('Némítás')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(8);
+
+  // A kitűzött gomb közvetlenül működik, és a lista is tudja, mi van használatban.
+  await page.getByRole('button', { name: 'Némítás' }).click();
+  await expect(page.getByRole('button', { name: 'Hang vissza' })).toBeVisible();
+  await more.click();
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'Hang vissza' })).toContainText('Használod');
+  // Ami azonnal kész, az a listából indítva is bezárja az ablakot.
+  await dialog.getByRole('button', { name: 'Hang vissza', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.reload();
+  await recent(page).click();
+  await expect(bar).toHaveCount(8); // megjegyzi
+  await page.getByRole('button', { name: 'Háttérzene' }).click();
+  await expect(page.getByRole('heading', { name: 'Háttérzene' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await more.click();
+  await dialog.getByRole('button', { name: 'Mindet kiteszem az eszköztárra' }).click();
+  await page.keyboard.press('Escape');
+  expect(await bar.count()).toBeGreaterThan(20);
+  // Sok gombnál is marad hely a képnek, és semmi nem csúszik egymásra.
+  expect(await page.locator('.stage').evaluate((el) => el.clientHeight)).toBeGreaterThan(110);
+  const boxes = await bar.evaluateAll((list) => list.map((el) => el.getBoundingClientRect()).map(({ x, y, right, bottom }) => ({ x, y, right, bottom })));
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a.right <= b.x + 1 || b.right <= a.x + 1 || a.bottom <= b.y + 1 || b.bottom <= a.y + 1).toBe(true)));
+  await more.click();
+  await dialog.getByRole('button', { name: 'Csak az alapgombok maradjanak kint' }).click();
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(6);
 });
 
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
@@ -1600,7 +1649,7 @@ test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ p
     });
     expect(sizes.layout).toBe(width);
     expect(Math.max(sizes.page, sizes.time, ...sizes.tools)).toBeLessThanOrEqual(0);
-    await page.getByTitle('Az aktuális darab sebessége').click();
+    await useTool(page, 'Sebesség');
     await page.getByRole('button', { name: '1,5×' }).click();
     await expect(page.getByRole('button', { name: 'Gyorsítom' })).toBeInViewport({ ratio: 0.5 });
     await page.getByRole('button', { name: 'Bezárás' }).click();

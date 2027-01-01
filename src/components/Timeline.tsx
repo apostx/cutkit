@@ -280,7 +280,7 @@ export function Timeline(props: Props) {
                 style={{ left: pad + clipStart(clips, i) * pps }} onPointerDown={(e) => e.stopPropagation()} onClick={() => onDissolve(i)}><Icon name="dissolve" size={16} /></button>
             ))}
             {!centered && clips.length > 0 && (
-              <button type="button" className="tl-add" aria-label="Hozzáadás a videóhoz" style={{ left: pad + total * pps + 10 }}
+              <button type="button" className="tl-add" aria-label="Videó hozzáadása a végére" style={{ left: pad + total * pps + 10 }}
                 onPointerDown={(e) => e.stopPropagation()} onClick={onAdd}><Icon name="plus" size={26} /></button>
             )}
           </div>
