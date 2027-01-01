@@ -12,6 +12,10 @@ import { CoverDialog } from './components/CoverDialog';
 import { InsertDialog } from './components/InsertDialog';
 import { TitleDialog } from './components/TitleDialog';
 import { SpeechPill } from './components/SpeechModule';
+import { TextDialog } from './components/TextDialog';
+import { WritingPill } from './components/Writing';
+import { speechPossible } from './speech/manager';
+import { cancelWriting, startWriting } from './speech/writer';
 import { SpeedDialog } from './components/SpeedDialog';
 import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
@@ -26,7 +30,7 @@ import { probe } from './media/probe';
 import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer, type Change } from './model/history';
 import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
-import type { Clip, Source } from './model/types';
+import type { Clip, Source, Segment } from './model/types';
 import { placeCovers } from './model/covers';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
 import { logoRange } from './model/logo';
@@ -68,7 +72,7 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -98,7 +102,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -212,6 +216,7 @@ export function App() {
     setSaved(false);
     setSpeech(new Map());
     moveHead(0);
+    cancelWriting();
     dispatch({ type: 'open', project: null });
     refreshRecent();
   };
@@ -451,6 +456,7 @@ export function App() {
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
+  const write = useCallback((segments: Segment[]) => startWriting(segments, sources, (learn) => dispatch({ type: 'learn', learn })), [sources]);
   const placedShorts = useMemo(() => placeShorts(shorts, clips), [shorts, clips]);
   const placedCovers = useMemo(() => placeCovers(covers, clips), [covers, clips]);
   const placedLogo = useMemo(() => {
@@ -657,7 +663,8 @@ export function App() {
         <p className="summary">
           {usedSources[0] && `${usedSources[0].name}${usedSources.length > 1 ? ` és még ${usedSources.length - 1} videó` : ''} · ${resolutionLabel(usedSources[0].width, usedSources[0].height)}${saved ? ' · automatikusan mentve' : ''}`}
         </p>
-        <SpeechPill onOpen={() => { pause(); setDialog('export'); }} />
+        <SpeechPill onOpen={() => { pause(); setDialog('text'); }} />
+        <WritingPill onOpen={() => { pause(); setDialog('text'); }} />
         <button type="button" className="icon-btn" aria-label="Visszavonás" disabled={history.past.length < 2} onClick={actions.undo}><Icon name="undo" /></button>
         <button type="button" className="icon-btn" aria-label="Mégis" disabled={history.future.length === 0} onClick={actions.redo}><Icon name="redo" /></button>
         <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => { pause(); setDialog('export'); }}>
@@ -706,6 +713,10 @@ export function App() {
           disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
         <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
           disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
+        {(speechPossible() || transcript.words.length > 0) && (
+          <Tool icon="text" long="Szöveg" title="Vágás a leírt szövegből, és töltelékszavak kivétele" onClick={() => { pause(); setDialog('text'); }}
+            disabled={!clips.some((c) => !c.fixed && !isMuted(c) && sources.get(c.sourceId)!.hasAudio)} />
+        )}
         <Tool icon="title" long="Cím" title="Szöveg a képen a lejátszófejtől" onClick={() => { pause(); setEditedTitle(null); setDialog('title'); }} disabled={!currentClip} />
         <Tool icon="plus" long="Hozzáadás" short="Hozzáad" title="Videó, kép, zene, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />
       </div>
@@ -858,7 +869,7 @@ export function App() {
           music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
-          framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
+          framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} transcript={transcript} onWrite={write} spokenColor={spokenColor} onSpokenColor={(color) => change({ spokenColor: color })} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}
       {dialog === 'bloopers' && (
@@ -866,6 +877,13 @@ export function App() {
           onCut={(ranges) => {
             commit(removeRanges(clips, ranges), ranges[0].from);
             setMessage(`${ranges.length} bakit kivágtam. A visszavonás gomb egy lépésben visszahozza.`);
+          }} />
+      )}
+      {dialog === 'text' && (
+        <TextDialog clips={clips} sources={sources} time={time} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
+          onCut={(ranges) => {
+            commit(removeRanges(clips, ranges), ranges[0].from);
+            setMessage(`${ranges.length} részt kivágtam a szöveg alapján. A visszavonás gomb egy lépésben visszahozza.`);
           }} />
       )}
       {dialog === 'silence' && (

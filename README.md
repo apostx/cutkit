@@ -9,6 +9,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Bakik kivágása:** felvétel közben dupla tapssal jelölhető az elrontott mondat. A program megkeresi, hol kezdődött ugyanaz a mondat először, és onnan az újrakezdésig vág
+- **Vágás szövegből (gépen):** a program leírja, mi hangzik el, és amit a szövegben áthúzol, az a videóból is kikerül. Egész mondatnál a szünetben vág; folyó beszédből kivett egyetlen szónál próbán (61 vágás) kétharmada volt teljesen tiszta. A hezitálást („ööö”) a hangból ismeri fel, a „hát”, „ugye” és társaik egy gombbal jelölhetők
 - **Vágások elrejtése** (újrakódoláskor): a kivágott részek helyén váltakozó, 15%-os ráközelítés, így nem ugrik a kép; a helye koppintással állítható, és a lejátszóban is látszik
 - **Sebesség:** egy darab 0,25×-től 8×-ig. Gyorsítva 2×-ig a beszéd hangmagassága megmarad, fölötte és lassítva a darab néma. Gyors mentésnél csak az érintett rész kódolódik újra
 - **Átúszás:** két jelenet egymásba vagy feketén át vált, a videó hossza nem változik
@@ -24,9 +25,11 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **YouTube-hoz** (a Mentés ablak fülein):
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc
   - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet. A felismerőt (660 MB) külön gombbal, egyszer kell letölteni, közben tovább lehet dolgozni; kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
+  - *Kiemelt szó:* a feliratban az épp kimondott szó más színű
+  - *Javasolt részletek:* önmagukban is érthető, 15–58 másodperces részek a leírt szöveg alapján
   - *Mozgó keret:* a Shorts kerete a megadott pontok között úszik
   - *Bélyegkép:* teljes felbontású JPEG egy képkockából, felirattal és élénkítéssel, 2 MB alatt
-  - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak
+  - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak. A szövegből javaslatot is ad (Utiyama–Isahara-felosztás); alcímekkel tagolt lexikoncikkeken a javasolt határok fele esett valódi témaváltásra, találomra ez 30% lenne
   - *Több Shorts egyszerre:* a részletek listába gyűjthetők, és egy menetben, külön fájlokba készülnek el
 - **Saját stílus:** a logó, a zene és a címek színe elmenthető, és új videónál magától bekerül (kikapcsolható)
 - **Projektfájl:** a félkész vágás egy `.cutkit` fájlban átvihető másik gépre vagy telefonra, a videókkal együtt vagy nélkülük
@@ -75,7 +78,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/model` | Idősáv-műveletek és visszavonás, tiszta függvények |
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
-| `src/speech` | Beszédfelismerés a Shorts feliratához: letöltés, dekódolás, tördelés |
+| `src/speech` | Beszédfelismerés: letöltés, dekódolás, hezitálás keresése, a felirat tördelése |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
 | `src/picture` | Képjavítás: elemzés mintakockákon, javítás WebGL-lel |
 | `src/bitstream` | H.264 és HEVC fejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |

@@ -6,6 +6,8 @@ const paths = {
   bookend: <><path d="M4 5v14M20 5v14" /><path d="M8 8h8v8H8z" /></>,
   silence: <><path d="M3 10v4M7 5v14M17 5v14M21 10v4" /><path d="M10.5 12h3" strokeDasharray="0.5 2.5" /></>,
   clap: <path d="m13.5 8.5-3.7-3.7a1.4 1.4 0 0 0-2 2l5 5M11 9 7.3 5.3M9.5 10.5 6 7a1.4 1.4 0 0 0-2 2l6.5 6.5M8 13l-2-2a1.4 1.4 0 0 0-2 2l5 5a6 6 0 0 0 8.5 0 6 6 0 0 0 1.5-6l-1.2-4a1.4 1.4 0 0 0-2.7.8l.4 2.7M16 2.5v2M19.5 4l-1.3 1.5M21.5 7.5l-2 .5" />,
+  text: <path d="M4 6h16M4 11h16M4 16h9m4-2 4 4m0-4-4 4" />,
+  idea: <><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.500 10.900c.6.5 1 1.200 1 2.100h5c0-.9.4-1.600 1-2.100A6 6 0 0 0 12 3z" /></>,
   captions: <><path d="M3 5h18v14H3z" /><path d="M7 11h4M13 11h4M7 15h7" /></>,
   cover: <><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path d="M8.5 9.5h2M13.5 9.5h2M8.5 14.5h7" /></>,
   dissolve: <><circle cx="9" cy="12" r="6" /><circle cx="15" cy="12" r="6" /></>,

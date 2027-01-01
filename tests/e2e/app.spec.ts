@@ -884,7 +884,7 @@ test('cím a képen: a lejátszóban és mindkét mentésben, a videó többi r�
 });
 
 /** A valódi beszédfelismerő 660 MB: a tesztekben a munkaszál helyett kész szavak jönnek, minden más valódi. */
-const fakeSpeech = (page: Page, words: { text: string; from: number; to: number; sure: number }[]) => page.addInitScript((spoken) => {
+const fakeSpeech = (page: Page, words: { text: string; from: number; to: number; sure: number; hum?: boolean }[]) => page.addInitScript((spoken) => {
   const Real = window.Worker;
   window.Worker = class extends Real {
     postMessage(message: unknown, ...rest: []) {
@@ -894,8 +894,12 @@ const fakeSpeech = (page: Page, words: { text: string; from: number; to: number;
         answer(50, { type: 'step', ratio: 0.5 });
         answer(2500, { type: 'downloaded' });
       } else if (type === 'transcribe') {
-        answer(600, { type: 'step', ratio: 0.5 });
-        answer(1200, { type: 'words', words: spoken, silences: [], total: (message as { sound: { outStart: number; end: number; start: number }[] }).sound.reduce((end, x) => Math.max(end, x.outStart + x.end - x.start), 0) });
+        // Két részletben, mint a valódi.
+        const total = (message as { sound: { outStart: number; end: number; start: number }[] }).sound.reduce((end, x) => Math.max(end, x.outStart + x.end - x.start), 0);
+        const half = spoken.find((w) => w.from > total / 2)?.from ?? total;
+        answer(600, { type: 'part', words: spoken.filter((w) => w.from < half), from: 0, to: half, total });
+        answer(1200, { type: 'part', words: spoken.filter((w) => w.from >= half), from: half, to: total, total });
+        answer(1250, { type: 'done' });
       } else {
         super.postMessage(message, ...rest);
       }
@@ -925,6 +929,9 @@ test('Shorts felirata: javítás után a képre kerül, és megmarad a projektte
   await page.keyboard.press('Escape');
   await expect(page.getByTitle('Beszédfelismerő letöltése')).toHaveText('50%');
   await page.getByTitle('Beszédfelismerő letöltése').click();
+  await expect(page.getByRole('heading', { name: 'Vágás szövegből' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
   await tab(page, 'Shorts');
   await expect(start).toBeEnabled({ timeout: 10_000 });
   await slide(page, 'Hely a videóban', 0.2);
@@ -935,15 +942,32 @@ test('Shorts felirata: javítás után a képre kerül, és megmarad a projektte
   await box.getByRole('textbox', { name: 'Felirat 0:01,7, ellenőrizd' }).fill('mindenkinek');
   await expect(box.locator('.unsure')).toHaveCount(0);
   await expect(page.getByRole('slider', { name: 'Hely a videóban' })).toHaveValue(/^1\.7/);
+  await box.getByRole('checkbox', { name: 'Az épp kimondott szó kiemelése' }).check();
+  await expect(box.getByRole('button', { name: 'Sárga' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Shorts elkészítése' }).click();
   await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 25_000 });
   const path = await collect(page, info, 'sotet-shorts.mp4');
-  /** Hány tiszta fehér képpont van a felirat sávjában. */
-  const white = (frame: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', `select=eq(n\\,${frame}),crop=720:140:0:700,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'])].filter((v) => v > 245).length;
-  const [before, first, second] = [8, 30, 60].map(white);
-  expect(before).toBeLessThan(50);
-  expect(Math.min(first, second)).toBeGreaterThan(1500);
-  expect(Math.abs(first - second)).toBeGreaterThan(300); // más szöveg
+  /** Hány fehér és sárga képpont van a felirat sávjának bal és jobb felén. */
+  const letters = (frame: number) => {
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', `select=eq(n\\,${frame}),crop=720:140:0:700`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    const count = { white: [0, 0], yellow: [0, 0] };
+    for (let i = 0; i < rgb.length; i += 3) {
+      const side = (i / 3) % 720 < 360 ? 0 : 1;
+      if (rgb[i] > 225 && rgb[i + 1] > 170) count[rgb[i + 2] > 225 ? 'white' : rgb[i + 2] < 120 ? 'yellow' : 'white'][side] += rgb[i + 2] > 225 || rgb[i + 2] < 120 ? 1 : 0;
+    }
+    return count;
+  };
+  const [before, first, second, next] = [8, 15, 30, 60].map(letters);
+  expect(Math.max(...before.white, ...before.yellow)).toBeLessThan(50);
+  // „Szép” a sor bal szélén, aztán „napot.” a maradékán: mindig az épp kimondott szó sárga.
+  expect(first.yellow[0]).toBeGreaterThan(600);
+  expect(first.yellow[1]).toBeLessThan(50);
+  expect(first.white[1]).toBeGreaterThan(600);
+  expect(second.yellow[1]).toBeGreaterThan(600);
+  expect(second.white[0]).toBeGreaterThan(600);
+  // „mindenkinek”: egyetlen szó, végig kiemelve.
+  expect(Math.min(...next.yellow)).toBeGreaterThan(600);
+  expect(Math.max(...next.white)).toBeLessThan(50);
 
   await page.getByRole('button', { name: 'Bezárás' }).click();
   await page.waitForTimeout(500);
@@ -1293,6 +1317,78 @@ test('narráció: felvétel a videó alatt, a helyére kerül, és a videó hang
     return most;
   };
   expect(extra(2, 4)).toBeGreaterThan(extra(0.3, 1.5) + 0.05);
+});
+
+test('vágás szövegből: az áthúzott szavak kiesnek, visszavonható, és a szöveg megmarad', async ({ page }, info) => {
+  const said = ['Jó', 'napot.', 'Hát', 'ööö', 'kezdjük', 'el.', 'Ez', 'nem', 'kell.', 'Ez', 'igen.'];
+  await fakeSpeech(page, said.map((text, i) => ({ text, from: 0.5 + i, to: 1.5 + i, sure: text === 'igen.' ? 0.5 : 1, ...(text === 'ööö' && { hum: true }) })));
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  const tool = page.getByTitle('Vágás a leírt szövegből, és töltelékszavak kivétele');
+  if (info.project.name === 'telefon') {
+    await expect(tool).toHaveCount(0); // leírni telefonon nem lehet
+    return;
+  }
+  await tool.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Leírom a videót' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await dialog.getByRole('button', { name: 'Leírom a videót' }).click({ timeout: 10_000 });
+  // A leírás bezárt ablaknál is halad.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTitle('Leírom, mit mondasz')).toBeVisible();
+  await expect(page.getByTitle('Leírom, mit mondasz')).toHaveCount(0);
+  await tool.click();
+  await expect(dialog.locator('.text-lines li')).toHaveCount(4);
+  await expect(dialog.locator('.unsure')).toHaveText('igen. ');
+  const cut = dialog.getByRole('button', { name: 'Kivágom' });
+  await expect(cut).toBeDisabled();
+  await dialog.getByRole('button', { name: 'ööö (hezitálás) 1' }).click();
+  await dialog.getByRole('button', { name: 'Mondat áthúzása: Ez nem kell.' }).click();
+  await dialog.locator('.text-lines span', { hasText: 'Hát' }).click();
+  await dialog.locator('.text-lines span', { hasText: 'napot' }).click();
+  await dialog.locator('.text-lines span', { hasText: 'napot' }).click(); // mégis kell
+  await expect(dialog).toContainText('2 részt veszek ki, a videó 0:05,0 rövidebb lesz');
+  await cut.click();
+  await expect(page.locator('.time')).toContainText('/ 0:07,0');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.time')).toContainText('/ 0:12,0');
+  await page.keyboard.press('Control+y');
+  await expect(page.locator('.time')).toContainText('/ 0:07,0');
+  // A maradék szöveg újraindítás után is megvan, nem kell újra leírni.
+  await expect(page.getByText('automatikusan mentve')).toBeVisible();
+  await page.goto('/');
+  await page.locator('.resume').click();
+  await tool.click();
+  await expect(dialog.locator('.text-lines')).toHaveText(/Jó napot\. .*kezdjük el\. .*Ez igen\./);
+  await expect(dialog.getByRole('button', { name: /leírom/i })).toHaveCount(0);
+});
+
+test('javaslatok a szövegből: fejezetek és Shorts-részletek', async ({ page }, info) => {
+  test.skip(!hasFfmpeg || info.project.name === 'telefon');
+  const about = (topic: string[], n: number) => Array.from({ length: n }, (_, i) => `Itt a ${topic[i % 4]} és a ${topic[(i + 1) % 4]} miatt fontos a ${topic[(i + 2) % 4]}.`);
+  const text = [...about(['kenyér', 'kovász', 'liszt', 'tészta'], 10), 'Tudtad, hogy miért kopog a motor, ha régi az olaj?', ...about(['motor', 'olaj', 'szelep', 'dugattyú'], 9), ...about(['gitár', 'húrok', 'erősítő', 'akkord'], 10)];
+  await fakeSpeech(page, text.flatMap((sentence, i) => sentence.split(' ').map((word, k) => ({ text: word, from: i * 4 + k * 0.4, to: i * 4 + k * 0.4 + 0.4, sure: 1 }))));
+  const film = info.outputPath('hosszu.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=10:d=120', '-f', 'lavfi', '-i', 'sine=d=120', '-pix_fmt', 'yuv420p', '-c:a', 'aac', film]);
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles({ name: 'hosszu.mp4', mimeType: 'video/mp4', buffer: readFileSync(film) }); // az útvonalban ékezet van
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Fejezetek');
+  await page.getByRole('button', { name: 'Javasolj fejezeteket' }).click();
+  await page.getByRole('button', { name: 'Letöltöm' }).click();
+  await page.getByRole('button', { name: 'Leírom a videót' }).click({ timeout: 10_000 });
+  await expect(page.locator('.chapters li')).toHaveCount(3);
+  await expect(page.locator('.chapters .mini-time')).toHaveText(['0:00', '0:40', '1:20']);
+  await expect(page.locator('.chapters li').nth(1)).toContainText('„Tudtad, hogy miért kopog a motor, ha régi az olaj?”');
+  await expect(page.getByText('a YouTube magától felismeri')).toBeVisible();
+
+  await tab(page, 'Shorts');
+  await page.getByRole('button', { name: 'Javasolj részleteket' }).click();
+  const first = page.locator('.ideas button').first();
+  await expect(first).toContainText('kérdéssel indul');
+  await first.click();
+  await expect(page.locator('.range')).toContainText(/0:39,9/);
 });
 
 test('több Shorts egyszerre: mindegyik külön fájl, a saját hosszával', async ({ page }, info) => {

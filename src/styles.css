@@ -233,6 +233,28 @@ button:disabled { cursor: default; }
 .transfer summary { min-height: 32px; font-weight: 600; cursor: pointer; }
 .transfer .choice { width: 100%; }
 .start .link, .sheet .link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+.text-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.text-lines li { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 4px 8px; padding: 2px 0; border-radius: var(--radius); content-visibility: auto; contain-intrinsic-size: auto 48px; }
+.text-lines p { margin: 0; padding: 10px 0; line-height: 1.7; }
+.text-lines .line-time { min-width: 52px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); text-align: left; font-variant-numeric: tabular-nums; }
+.text-lines span { padding: 3px 0; border-radius: 5px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.text-lines span:hover { background: var(--sunken); }
+.text-lines span.now { background: #cfe5e4; }
+.text-lines span.unsure { text-decoration: underline dotted #b07d00; text-underline-offset: 4px; }
+.text-lines span.hum { color: var(--muted); font-style: italic; }
+.text-lines span.struck { color: #a3341c; text-decoration: line-through; text-decoration-thickness: 2px; background: #fbe9e4; }
+.text-lines li.struck { background: #fbe9e4; }
+.fillers { display: flex; flex-wrap: wrap; gap: 8px; }
+.fillers legend { padding: 0 0 8px; font-weight: 600; }
+.fillers button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: var(--sunken); font-weight: 600; }
+.fillers button span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.fillers button[aria-pressed='true'] { background: #a3341c; color: #fff; }
+.fillers button[aria-pressed='true'] span { color: #fff; }
+.ideas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ideas button { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px 14px; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; }
+.ideas strong { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.ideas span { color: var(--muted); font-weight: 400; }
+.ideas button > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .module { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 14px; padding: 14px 16px; border-radius: 16px; border: 2px dashed var(--line); background: var(--surface); }
 .module > div { display: flex; flex-direction: column; gap: 6px; }
 .module span { color: var(--muted); font-size: 0.9375rem; }
@@ -311,7 +333,9 @@ button:disabled { cursor: default; }
 .field input::placeholder, .chapters input::placeholder { color: var(--muted); }
 .sheet > * { flex: none; } /* alacsony képernyőn görög, nem csúszik egymásra */
 .chapters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.chapters li { display: flex; align-items: center; gap: 10px; }
+.chapters li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.chapters input { flex: 1; min-width: 0; }
+.chapters p { flex: 1 0 100%; padding: 2px 54px 6px calc(3.2em + 22px); color: var(--muted); font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chapters .mini-time { min-width: 3.2em; text-align: right; }
 .chapters .icon-btn, .icon-gap { width: 44px; flex: none; }
 .chapter-text { padding: 12px 14px; resize: none; font-variant-numeric: tabular-nums; }
@@ -390,6 +414,8 @@ progress::-moz-progress-bar { background: var(--primary); }
   .clip.current .clip-label { left: 32px; max-width: calc(100% - 64px); }
   .tools { order: 5; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 12px 10px; }
   .timeline { order: 4; }
+  /* Ha a szöveg gombja is kint van, a hozzáadás külön sort kap. */
+  .tools:has(> :nth-child(13)) > :last-child { grid-column: 1 / -1; flex-direction: row; min-height: 48px; gap: 8px; }
   .tool { max-width: none; gap: 5px; min-height: 66px; font-size: min(0.8125rem, 3.1vw); border-radius: 14px; }
   .start-actions { flex-direction: column; align-self: stretch; }
   .sheet {

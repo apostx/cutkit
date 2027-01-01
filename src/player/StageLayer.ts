@@ -6,7 +6,7 @@ import type { PlacedTitle } from '../model/titles';
 import type { Source } from '../model/types';
 import { coverCanvas, coversAt } from '../picture/covers';
 import { asPicture, insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Picture } from '../picture/inserts';
-import { drawTitles, loadTitleFonts, paintTitle, type TitleImage } from '../picture/titles';
+import { drawTitles, loadTitleFonts, paintPlaced, type TitleImage } from '../picture/titles';
 
 /** Ennyivel a megjelenése előtt kezdjük betölteni a bevágott képet. */
 const AHEAD = 2;
@@ -142,7 +142,7 @@ export class StageLayer {
     const scale = Math.min(2, devicePixelRatio || 1);
     this.canvas.width = Math.max(2, Math.round((width * scale) / 2) * 2);
     this.canvas.height = Math.max(2, Math.round((height * scale) / 2) * 2);
-    this.images = this.content.titles.map(({ from, to, title }) => ({ from, to, still: title.style === 'caption', image: paintTitle(title, this.canvas.width, this.canvas.height) }));
+    this.images = this.content.titles.flatMap((item) => paintPlaced(item, this.canvas.width, this.canvas.height));
     this.empty = false;
     this.draw(this.time, this.playing);
   }

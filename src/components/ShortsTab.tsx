@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { placeSound, sliceSound } from '../audio/pcm';
 import { isPhone } from '../device';
 import { formatBytes, formatTime } from '../model/format';
 import { compilePath, pathAt, setPoint, shiftPath } from '../model/path';
@@ -8,7 +7,13 @@ import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '.
 import { captionsFrom, placeDrafts, placeTitles, sliceTitles } from '../model/titles';
 import { sliceRange } from '../model/inserts';
 import { StageLayer } from '../player/StageLayer';
+import { placeWords } from '../model/transcript';
+import { toLines } from '../speech/lines';
+import { speechPossible } from '../speech/manager';
+import { toWrite } from '../speech/writer';
 import { CaptionPanel } from './CaptionPanel';
+import { ShortIdeas } from './ShortIdeas';
+import { useWriting } from './Writing';
 import { countJumps } from '../model/zoom';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import { Icon } from './icons';
@@ -16,7 +21,7 @@ import type { SaveProps, SaveSettings } from './SaveDialog';
 import type { ExportRequest } from './useExport';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, shorts, onShorts, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, shorts, onShorts, captions, onCaptions, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -46,8 +51,8 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
   const segments = toSegments(part);
   const drafts = useMemo(() => placeDrafts(captions, clips).filter((c) => c.from < to - 0.05 && c.to > from + 0.05), [captions, clips, from, to]);
-  const onScreen = useMemo(() => [...titles, ...placeTitles(captions, clips)], [titles, captions, clips]);
-  const [writing, setWriting] = useState(false);
+  const onScreen = useMemo(() => [...titles, ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor }))], [titles, captions, clips, spokenColor]);
+  const writing = useWriting().name === 'writing';
   const [playing, setPlaying] = useState(false);
   const player = useRef<MiniPlayerHandle>(null);
   const layer = useRef<StageLayer | null>(null);
@@ -135,12 +140,26 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
           </ol>
         )}
       </div>
-      {audible && canSound && (isPhone()
+      {audible && canSound && (speechPossible() || transcript.words.length > 0) && (
+        <ShortIdeas clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} onPick={(idea) => {
+          setFrom(Math.max(0, idea.from - 0.1));
+          setTo(Math.min(total, idea.to + 0.25));
+          player.current?.seek(idea.from);
+        }} />
+      )}
+      {audible && canSound && (isPhone() && transcript.words.length === 0
         ? <p className="note">Automatikus felirat csak gépen készíthető, mert telefonon nem fér el a memóriában.</p>
         : problem === null && segments.length > 0 && (
-          <CaptionPanel sound={sliceSound(placeSound(toSegments(clips)), from, to)} sources={sources} lines={drafts} time={now} onBusy={setWriting}
+          <CaptionPanel missing={toWrite(segments, sources, transcript)} onWrite={onWrite} lines={drafts} time={now}
+            spokenColor={spokenColor} onSpokenColor={onSpokenColor}
             onSeek={(t) => player.current?.seek(t)}
-            onLines={(lines) => onCaptions((old) => [...old.filter((c) => !drafts.some((d) => d.title.id === c.id)), ...captionsFrom(lines, clips, from)])}
+            onLines={() => {
+              const words = placeWords(transcript, clips).filter(({ at, word }) => !word.hum && at.to > from && at.from < to)
+                .map(({ at, word }) => ({ ...word, from: Math.max(0, at.from - from), to: Math.min(to, at.to) - from }));
+              const lines = toLines(words, to - from);
+              onCaptions((old) => [...old.filter((c) => !drafts.some((d) => d.title.id === c.id)), ...captionsFrom(lines, clips, from)]);
+              return lines.length > 0;
+            }}
             onText={(id, text) => onCaptions((old) => old.map((c) => (c.id === id ? { ...c, text, unsure: false } : c)), `felirat ${id}`)}
             onClear={() => onCaptions((old) => old.filter((c) => !drafts.some((d) => d.title.id === c.id)))} />
         ))}

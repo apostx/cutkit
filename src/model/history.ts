@@ -1,4 +1,5 @@
 import { EMPTY_PROJECT, type Project } from './project';
+import type { Transcript } from './transcript';
 
 export interface History {
   past: Project[];
@@ -13,6 +14,8 @@ export type Change = Partial<Project> | ((project: Project) => Partial<Project>)
 export type HistoryAction =
   /** Azonos `merge` jelű, egymást követő módosítások (gépelés, csúszka húzása) egyszerre vonhatók vissza. */
   | { type: 'commit'; change: Change; merge?: string }
+  /** Új leírt szöveg. A felvételről szól, nem a vágásról, ezért visszavonáskor is megmarad. */
+  | { type: 'learn'; learn: (old: Transcript) => Transcript }
   /** Másik vágás megnyitása, vagy null-lal visszatérés a kezdőlapra. */
   | { type: 'open'; project: Project | null }
   | { type: 'undo' }
@@ -30,6 +33,11 @@ export function historyReducer(state: History, action: HistoryAction): History {
       const merge = action.merge ?? null;
       const same = merge !== null && merge === state.merge;
       return { past: same ? past : [...past, present].slice(-LIMIT), present: { ...present, ...change }, future: [], merge };
+    }
+    case 'learn': {
+      const transcript = action.learn(present.transcript);
+      const add = (project: Project) => ({ ...project, transcript });
+      return { ...state, past: past.map(add), present: add(present), future: future.map(add) };
     }
     case 'open':
       return action.project ? { past: [EMPTY_PROJECT], present: action.project, future: [], merge: null } : emptyHistory;

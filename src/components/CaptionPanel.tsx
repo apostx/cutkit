@@ -1,95 +1,70 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PlacedSegment } from '../audio/pcm';
 import { formatTime } from '../model/format';
-import type { PlacedTitle } from '../model/titles';
-import type { Source } from '../model/types';
-import { transcribe } from '../speech/client';
-import { toLines, type Line } from '../speech/lines';
+import { TITLE_COLORS, type PlacedTitle } from '../model/titles';
+import type { Segment } from '../model/types';
 import { SpeechGate, SpeechInfo, useSpeech } from './SpeechModule';
+import { WritingProgress, useWriting } from './Writing';
 import { Icon } from './icons';
 
 interface Props {
-  /** A részlet hangja, nullától kezdve. */
-  sound: PlacedSegment[];
-  sources: Map<string, Source>;
+  /** A részlet azon szakaszai, amiket még nem írtunk le. */
+  missing: Segment[];
+  onWrite: (segments: Segment[]) => void;
   /** A részletre eső sorok, a kész videó idejében; az éppen kiürítettek is. */
   lines: PlacedTitle[];
   time: number;
-  onLines: (lines: Line[]) => void;
+  /** A leírt szövegből feliratsorok; hamis, ha nem volt benne beszéd. */
+  onLines: () => boolean;
   onText: (id: string, text: string) => void;
   onClear: () => void;
   onSeek: (time: number) => void;
-  onBusy: (busy: boolean) => void;
+  spokenColor: string | null;
+  onSpokenColor: (color: string | null) => void;
 }
 
-export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onClear, onSeek, onBusy }: Props) {
+const SPOKEN_COLORS = TITLE_COLORS.filter(([color]) => color !== '#ffffff');
+
+export function CaptionPanel({ missing, onWrite, lines, time, onLines, onText, onClear, onSeek, spokenColor, onSpokenColor }: Props) {
   const ready = useSpeech().name === 'ready';
-  /** 0–1: hol tart a leírás; null, ha nem fut. */
-  const [step, setStep] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const writing = useWriting();
   const [silent, setSilent] = useState(false);
-  const running = useRef<AbortController | null>(null);
+  /** Feliratot kért: amint megvan a szöveg, elkészül. */
+  const [wanted, setWanted] = useState(false);
   const list = useRef<HTMLOListElement>(null);
   /** Most készült el: odagörgetünk, mert a lista a gomb helyén, a lap alján jelenik meg. */
   const fresh = useRef(false);
 
-  useEffect(() => () => running.current?.abort(), []);
-
-  const write = async () => {
-    const abort = new AbortController();
-    running.current = abort;
-    setError(null);
+  const write = () => {
     setSilent(false);
-    setStep(0);
-    onBusy(true);
-    try {
-      const { words, total } = await transcribe(sound, sources, abort.signal, setStep);
-      const found = toLines(words, total);
-      setSilent(found.length === 0);
-      fresh.current = true;
-      onLines(found);
-    } catch (problem) {
-      if (!abort.signal.aborted) setError((problem as Error).message);
-    } finally {
-      if (running.current === abort) {
-        running.current = null;
-        setStep(null);
-        onBusy(false);
-      }
-    }
+    setWanted(true);
+    if (missing.length > 0) onWrite(missing);
   };
-
+  const busy = writing.name === 'writing';
   useEffect(() => {
-    if (!fresh.current || step !== null || !list.current) return;
+    if (!wanted || busy) return;
+    setWanted(false);
+    if (missing.length > 0) return; // megszakították, vagy hiba volt
+    fresh.current = onLines();
+    setSilent(!fresh.current);
+  }, [wanted, busy]);
+  useEffect(() => {
+    if (!fresh.current || !list.current) return;
     fresh.current = false;
     list.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [step, lines]);
-
-  const cancel = () => {
-    running.current?.abort();
-    running.current = null;
-    setStep(null);
-    onBusy(false);
-  };
+  }, [lines]);
 
   const doubtful = lines.filter(({ title }) => title.unsure).length;
   return (
     <section className="captions" aria-label="Felirat">
       <h3>Felirat</h3>
-      {error && <p className="error" role="alert">{error}</p>}
-      {step !== null ? (
-        <>
-          <p className="note" aria-live="polite">{step === 0 ? 'Elindítom a beszédfelismerőt…' : 'Leírom, mi hangzik el…'}</p>
-          <progress max={1} value={step === 0 ? undefined : step} aria-label="Felirat állapota" />
-          <button type="button" className="choice" onClick={cancel}>Mégse</button>
-        </>
-      ) : lines.length === 0 ? (
+      {writing.name === 'failed' && <p className="error" role="alert">{writing.message}</p>}
+      {busy ? <WritingProgress /> : lines.length === 0 ? (
         <>
           <p className="note">
             {silent ? 'Ebben a részletben nem hallottam beszédet.' : 'Leírom, mit mondasz, és a szöveg a képre kerül. Utána át kell nézned: nagyjából minden hatodik szó hibás.'}
           </p>
-          <button type="button" className="choice" disabled={!ready} onClick={write}><Icon name="captions" size={20} />Felirat készítése</button>
-          <SpeechGate />
+          <button type="button" className="choice" disabled={!ready && missing.length > 0} onClick={write}><Icon name="captions" size={20} />Felirat készítése</button>
+          {missing.length > 0 && <SpeechGate />}
         </>
       ) : (
         <>
@@ -105,8 +80,20 @@ export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onC
               </li>
             ))}
           </ol>
+          <label className="check">
+            <input type="checkbox" checked={spokenColor !== null} onChange={(e) => onSpokenColor(e.target.checked ? SPOKEN_COLORS[0][0] : null)} />
+            <span>Az épp kimondott szó kiemelése</span>
+          </label>
+          {spokenColor !== null && (
+            <fieldset className="swatches">
+              <legend>A kiemelés színe</legend>
+              {SPOKEN_COLORS.map(([color, name]) => (
+                <button type="button" key={color} aria-label={name} aria-pressed={color === spokenColor} style={{ background: color }} onClick={() => onSpokenColor(color)} />
+              ))}
+            </fieldset>
+          )}
           <div className="caption-tools">
-            <button type="button" className="choice" disabled={!ready} onClick={write}>Újra leírom</button>
+            <button type="button" className="choice" disabled={!ready && missing.length > 0} onClick={write}>Újrakezdem</button>
             <button type="button" className="choice" onClick={onClear}><Icon name="trash" size={18} />Felirat törlése</button>
           </div>
         </>

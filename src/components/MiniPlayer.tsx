@@ -10,7 +10,10 @@ import { SoundPlayer } from '../player/SoundPlayer';
 import { Icon } from './icons';
 
 export interface MiniPlayerHandle {
+  /** Odaugrik és megáll. */
   seek(time: number): void;
+  /** Odaugrik, és ha épp ment, megy tovább. */
+  jump(time: number): void;
   play(): void;
   pause(): void;
 }
@@ -80,6 +83,10 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
   useImperativeHandle(ref, () => ({
     play: () => player.current?.play(),
     pause: () => player.current?.pause(),
+    jump: (t) => {
+      player.current?.seek(t);
+      if (dubbing.current && player.current?.isPlaying) dubbing.current.play(t);
+    },
     seek: (t) => {
       player.current?.pause();
       player.current?.seek(t);

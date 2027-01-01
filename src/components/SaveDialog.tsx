@@ -12,7 +12,7 @@ import type { PathPoint } from '../model/path';
 import type { PlacedShort, ShortMark } from '../model/shorts';
 import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle, Title } from '../model/titles';
-import type { Clip, Source } from '../model/types';
+import type { Clip, Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import { PictureRenderer } from '../picture/renderer';
 import { ChaptersTab } from './ChaptersTab';
@@ -21,6 +21,7 @@ import { ThumbnailTab } from './ThumbnailTab';
 import { VideoTab } from './VideoTab';
 import { Icon } from './icons';
 import { useExport, type ExportRequest, type SavedItem, type Stage } from './useExport';
+import type { Transcript } from '../model/transcript';
 import { BUNDLE_TYPE, isFootage } from '../project/bundle';
 
 export interface SaveProps {
@@ -46,6 +47,11 @@ export interface SaveProps {
   captions: Title[];
   /** Azonos `merge` jelű módosítások egy lépésben vonhatók vissza. */
   onCaptions: (change: (old: Title[]) => Title[], merge?: string) => void;
+  spokenColor: string | null;
+  onSpokenColor: (color: string | null) => void;
+  /** A leírt beszéd, és a még hiányzó rész leírása. */
+  transcript: Transcript;
+  onWrite: (segments: Segment[]) => void;
 }
 
 /** Amit minden mentés közösen használ: mit tud a böngésző, és mit kért a felhasználó. */

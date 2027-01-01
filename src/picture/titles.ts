@@ -1,4 +1,4 @@
-import { titleMotion, type PlacedTitle, type TitleLook } from '../model/titles';
+import { spokenWords, titleMotion, type PlacedTitle, type TitleLook } from '../model/titles';
 import { fitText } from './thumbnail';
 
 const DISPLAY = "'Bricolage Grotesque Variable', 'Figtree Variable', sans-serif";
@@ -42,36 +42,84 @@ function sheet(left: number, top: number, right: number, bottom: number, width: 
   return { image: { canvas, x, y }, context };
 }
 
+const ruler = () => new OffscreenCanvas(1, 1).getContext('2d')!;
+
+/** A felirat sorai és helye. */
+function captionLayout(text: string, width: number, height: number) {
+  const context = ruler();
+  const measure = (line: string, size: number) => {
+    context.font = `800 ${size}px ${DISPLAY}`;
+    return context.measureText(line).width;
+  };
+  // Mindig egyforma betű, hogy sorról sorra ne ugráljon; csak a nagyon hosszú szó miatt kisebb.
+  const normal = Math.min(width, height) * 0.078;
+  const size = normal * Math.min(1, (width * 0.84) / Math.max(...text.trim().split(/\s+/).map((word) => measure(word, normal))));
+  const { lines } = fitText(text, width * 0.84, size * 5, (line) => measure(line, size));
+  const step = size * 1.12;
+  // Az alja áll egy helyben: álló videónál a névtábla fölött, fekvőnél lent.
+  const bottom = height * (height > width ? 0.645 : 0.9);
+  return { lines, size, step, top: bottom - step * lines.length, bottom, measure: (line: string) => measure(line, size) };
+}
+
+/** Színes betű sötét körvonallal. */
+function inkPen(context: OffscreenCanvasRenderingContext2D, size: number, color: string) {
+  context.font = `800 ${size}px ${DISPLAY}`;
+  context.lineJoin = 'round';
+  context.lineWidth = size * 0.24;
+  context.strokeStyle = INK;
+  context.fillStyle = color;
+}
+
+/** A felirat egyetlen szava más színnel, pontosan a sorban elfoglalt helyén. */
+function paintSpokenWord(text: string, index: number, color: string, width: number, height: number): TitleImage | null {
+  const { lines, size, step, top, measure } = captionLayout(text, width, height);
+  let before = 0;
+  for (const [row, line] of lines.entries()) {
+    const words = line.split(' ');
+    const word = words[index - before];
+    if (index - before < words.length) {
+      const left = width / 2 - measure(line) / 2 + (measure(words.slice(0, index - before + 1).join(' ')) - measure(word));
+      const base = top + row * step + size * 0.84;
+      const edge = size * 0.1;
+      const { image, context } = sheet(left - edge, base - size * 0.95, left + measure(word) + edge, base + size * 0.3, width, height);
+      inkPen(context, size, color);
+      context.strokeText(word, left, base);
+      context.fillText(word, left, base);
+      return image;
+    }
+    before += words.length;
+  }
+  return null;
+}
+
+/** Ami egy címhez tartozik: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
+export function paintPlaced(placed: PlacedTitle, width: number, height: number): { from: number; to: number; still: boolean; image: TitleImage }[] {
+  const { from, to, title, spokenColor } = placed;
+  const still = title.style === 'caption';
+  const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
+    const image = paintSpokenWord(title.text, word.index, spokenColor, width, height);
+    return image ? [{ from: word.from, to: word.to, still, image }] : [];
+  }) : [];
+  return [{ from, to, still, image: paintTitle(title, width, height) }, ...words];
+}
+
 /** A szöveg képe egy adott méretű videóhoz. A betűk már legyenek betöltve. */
 export function paintTitle({ style, text, sub, color }: TitleLook, width: number, height: number): TitleImage {
   const unit = Math.min(width, height);
   const portrait = height > width;
-  const ruler = new OffscreenCanvas(1, 1).getContext('2d')!;
+  const pen = ruler();
   const measure = (line: string, font: string) => {
-    ruler.font = font;
-    return ruler.measureText(line).width;
+    pen.font = font;
+    return pen.measureText(line).width;
   };
 
   if (style === 'caption') {
-    const font = (size: number) => `800 ${size}px ${DISPLAY}`;
-    // Mindig egyforma betű, hogy sorról sorra ne ugráljon; csak a nagyon hosszú szó miatt kisebb.
-    const words = text.trim().split(/\s+/);
-    const normal = unit * 0.078;
-    const size = normal * Math.min(1, (width * 0.84) / Math.max(...words.map((word) => measure(word, font(normal)))));
-    const { lines } = fitText(text, width * 0.84, size * 5, (line) => measure(line, font(size)));
-    const step = size * 1.12;
-    const wide = Math.max(...lines.map((line) => measure(line, font(size))));
+    const { lines, size, step, top, bottom, measure: wideOf } = captionLayout(text, width, height);
+    const wide = Math.max(...lines.map(wideOf));
     const edge = size * 0.22;
-    // Az alja áll egy helyben: álló videónál a névtábla fölött, fekvőnél lent.
-    const bottom = height * (portrait ? 0.645 : 0.9);
-    const top = bottom - step * lines.length;
     const { image, context } = sheet((width - wide) / 2 - edge, top - edge, (width + wide) / 2 + edge, bottom + edge, width, height);
-    context.font = font(size);
+    inkPen(context, size, color);
     context.textAlign = 'center';
-    context.lineJoin = 'round';
-    context.lineWidth = size * 0.24;
-    context.strokeStyle = INK;
-    context.fillStyle = color;
     lines.forEach((line, i) => context.strokeText(line, width / 2, top + i * step + size * 0.84));
     lines.forEach((line, i) => context.fillText(line, width / 2, top + i * step + size * 0.84));
     return image;
@@ -129,10 +177,9 @@ export function paintTitle({ style, text, sub, color }: TitleLook, width: number
 /** Az összes cím képe a mentéshez, amit a munkaszál már betűk nélkül rá tud tenni a videóra. */
 export async function renderTitles(placed: readonly PlacedTitle[], width: number, height: number): Promise<TitleRaster[]> {
   await loadTitleFonts(placed.map(({ title }) => title));
-  return placed.map(({ from, to, title }) => {
-    const { canvas, x, y } = paintTitle(title, width, height);
+  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, image: { canvas, x, y } }) => {
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    return { from, to, still: title.style === 'caption', x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
+    return { from, to, still, x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
   });
 }
 

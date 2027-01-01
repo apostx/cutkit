@@ -8,6 +8,8 @@ export interface Line {
   text: string;
   /** Volt benne olyan szó, amiben a felismerő nem volt biztos. */
   unsure: boolean;
+  /** Mikor hangzanak el a szavai. */
+  spoken: Range[];
 }
 
 /** Ennél rövidebb szünethez nem igazítunk: az csak egy zárhang. */
@@ -19,7 +21,7 @@ const REACH = 1.2;
  * A felismerő tudja, a szünet melyik oldalára esik egy szó, de a kezdetét akár fél másodperccel elvétheti.
  * A szünet utáni első szó a beszéd valódi kezdetére, az előtte lévő vége a szünet elejére kerül.
  */
-export function snapWords(words: readonly Word[], silences: readonly Range[]): Word[] {
+export function snapWords<T extends Word>(words: readonly T[], silences: readonly Range[]): T[] {
   const out = words.map((w) => ({ ...w }));
   for (const silence of silences) {
     if (silence.to - silence.from < PAUSE) continue;
@@ -78,6 +80,7 @@ export function toLines(words: readonly Word[], total: number): Line[] {
       from, to: Math.min(total, next, Math.max(to, from + SHORTEST)),
       text: group.map((w) => w.text).join(' '),
       unsure: group.some((w) => w.sure < SURE),
+      spoken: group.map((w) => ({ from: w.from, to: w.to })),
     };
   }).filter((line) => line.to - line.from > 0.05);
 }

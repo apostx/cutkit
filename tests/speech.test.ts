@@ -141,7 +141,7 @@ describe('16 kHz-re alakítás', () => {
 
 it('a felirat a felvételhez kötődik, és a kiürített sor szerkeszthető marad', () => {
   const clip = (from: number, to: number): Clip => ({ id: `${from}`, sourceId: 'a', in: from, out: to, muted: false });
-  const captions = captionsFrom([{ from: 1, to: 2, text: 'egy', unsure: true }, { from: 2, to: 4, text: 'kettő', unsure: false }], [clip(0, 60)], 30);
+  const captions = captionsFrom([{ from: 1, to: 2, text: 'egy', unsure: true, spoken: [] }, { from: 2, to: 4, text: 'kettő', unsure: false, spoken: [] }], [clip(0, 60)], 30);
   expect(captions.map((c) => [c.time, c.length, c.style, c.unsure])).toEqual([[31, 1, 'caption', true], [32, 2, 'caption', undefined]]);
   expect(placeTitles(captions, [clip(20, 60)]).map((p) => p.from)).toEqual([11, 12]);
   captions[1].text = '';

@@ -3,10 +3,10 @@ import { placedLength, renderPcm, soundDuration, type PlacedSegment } from '../a
 import { RATE } from '../audio/loudness';
 import { findSilences, silenceMeter } from '../audio/silence';
 import { openSource, type SourceFile } from '../media/open';
-import type { Range } from '../audio/silence';
+import { addHums, type HeardWord } from './hums';
 import { snapWords } from './lines';
 import { loadModel } from './model';
-import { Recognizer, SPEECH_RATE, toWords, type Word } from './recognizer';
+import { Recognizer, SPEECH_RATE, toWords } from './recognizer';
 import { Thirds, chunks } from './sound';
 
 export interface TranscribeJob {
@@ -16,9 +16,18 @@ export interface TranscribeJob {
 }
 /** Letöltés előre, vagy egy részlet leírása a már letöltött modellel. */
 export type SpeechRequest = { type: 'download' } | TranscribeJob;
+/** Egy leírt részlet: az összes [from, to) közti szó. */
+export interface SpeechPart {
+  words: HeardWord[];
+  from: number;
+  to: number;
+  total: number;
+}
 export type SpeechMessage =
+  /** Letöltés állapota. */
   | { type: 'step'; ratio: number }
-  | { type: 'words'; words: Word[]; silences: Range[]; total: number }
+  | ({ type: 'part' } & SpeechPart)
+  | { type: 'done' }
   | { type: 'downloaded' }
   | { type: 'error'; message: string };
 
@@ -67,13 +76,13 @@ self.onmessage = async ({ data }: MessageEvent<SpeechRequest>) => {
     const files = await loadModel(() => {}, new AbortController().signal);
     const recognizer = await Recognizer.load(ort, files);
     const total = soundDuration(data.sound);
-    const words: Word[] = [];
     for (const { from, to } of chunks(total, silences)) {
-      const tokens = await recognizer.transcribe(speech.subarray(Math.round(from * SPEECH_RATE), Math.round(to * SPEECH_RATE)));
-      words.push(...toWords(tokens, from));
-      send({ type: 'step', ratio: to / total });
+      const part = speech.subarray(Math.round(from * SPEECH_RATE), Math.round(to * SPEECH_RATE));
+      const heard = addHums(toWords(await recognizer.transcribe(part)), part).map((w) => ({ ...w, from: w.from + from, to: w.to + from }));
+      const words = snapWords(heard, silences.filter((s) => s.to > from && s.from < to));
+      send({ type: 'part', words, from, to, total });
     }
-    send({ type: 'words', words: snapWords(words, silences), silences, total });
+    send({ type: 'done' });
   } catch (error) {
     const full = error instanceof DOMException && error.name === 'QuotaExceededError';
     send({

@@ -23,12 +23,16 @@ export interface Title extends TitleLook {
   length: number;
   /** Feliratnál: a felismerő nem volt biztos benne, és még nem nézte át senki. */
   unsure?: boolean;
+  /** Feliratnál: mikor hangzanak el a szavai, a megjelenéstől számítva. */
+  spoken?: Range[];
 }
 
 export interface PlacedTitle {
   from: number;
   to: number;
   title: Title;
+  /** Feliratnál: az épp kimondott szó ezzel a színnel. */
+  spokenColor?: string | null;
 }
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
@@ -89,14 +93,36 @@ export function titleMotion({ from, to, still }: Range & { still?: boolean }, ti
 
 /** A felismert sorok a felvételhez kötve; `start` = hol kezdődik a részlet a kész videóban. */
 export function captionsFrom(lines: readonly Line[], clips: readonly Clip[], start: number): Title[] {
-  return lines.flatMap(({ from, to, text, unsure }): Title[] => {
+  return lines.flatMap(({ from, to, text, unsure, spoken }): Title[] => {
     const position = locate(clips, start + from);
     if (!position) return [];
     return [{
       id: newId(), sourceId: clips[position.index].sourceId, time: position.sourceTime, length: to - from,
       style: 'caption', text, sub: '', color: DEFAULT_COLOR.caption, ...(unsure && { unsure }),
+      spoken: spoken.map((w) => ({ from: w.from - from, to: w.to - from })),
     }];
   });
+}
+
+/** Mettől meddig van kiemelve a felirat egyes szavai közül melyik. Átírt sornál a szavak a hosszuk arányában kapnak időt. */
+export function spokenWords({ from, to, title }: PlacedTitle): (Range & { index: number })[] {
+  const { spoken } = title;
+  const words = title.text.trim().split(/\s+/);
+  if (!spoken?.length || !words[0]) return [];
+  let starts = spoken.map((w) => w.from);
+  if (spoken.length !== words.length) {
+    const [first, last] = [spoken[0].from, spoken[spoken.length - 1].to];
+    const letters = words.reduce((sum, w) => sum + w.length + 1, 0);
+    let before = 0;
+    starts = words.map((w) => {
+      const start = first + ((last - first) * before) / letters;
+      before += w.length + 1;
+      return start;
+    });
+  }
+  // A következő szóig marad kiemelve, hogy ne villogjon.
+  return starts.map((start, index) => ({ index, from: Math.max(from, from + start), to: Math.min(to, index + 1 < starts.length ? from + starts[index + 1] : to) }))
+    .filter((w) => w.to - w.from > 0.01);
 }
 
 export type PaintedSegment = Segment & { painted?: boolean };
