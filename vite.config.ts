@@ -10,8 +10,8 @@ function offline(): Plugin {
     name: 'offline',
     apply: 'build',
     generateBundle(_, bundle) {
-      // A beszédfelismerő futtatója 13 MB, és csak a felirathoz kell: azt nem töltjük le előre mindenkinek.
-      const files = Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && !f.endsWith('.wasm')).sort();
+      // A felismerők futtatója 14 MB, az arcmodell 10 MB, és nem mindenkinek kell: első használatkor töltődnek le.
+      const files = Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && !/\.(wasm|onnx)$/.test(f)).sort();
       const version = createHash('sha256').update(files.join()).digest('hex').slice(0, 12);
       const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')
         .replace('__VERSION__', version)

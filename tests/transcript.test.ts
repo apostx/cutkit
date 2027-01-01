@@ -33,7 +33,7 @@ describe('leírt szöveg', () => {
   it('visszavonáskor a szöveg megmarad, csak a vágás áll vissza', () => {
     let history = historyReducer(emptyHistory, { type: 'commit', change: { clips: [clip(0, 10)] } });
     history = historyReducer(history, { type: 'commit', change: { clips: [clip(0, 5)] } });
-    history = historyReducer(history, { type: 'learn', learn: () => transcript });
+    history = historyReducer(history, { type: 'learn', learn: () => ({ transcript }) });
     history = historyReducer(history, { type: 'undo' });
     expect(history.present.clips[0].out).toBe(10);
     expect(history.present.transcript).toBe(transcript);

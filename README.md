@@ -16,7 +16,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **Kép vagy videó a képre:** bevágókép teljes képen, vagy kép a képben valamelyik sarokban, miközben az eredeti hang megy tovább; a bevágott videó hangja is bekeverhető. A fotó lassan közelít
-- **Kitakarás:** arc, rendszám vagy más részlet elmosva vagy feketén. A helyét koppintással adod meg, a pontok között magától mozog. Automatikus felismerés nincs
+- **Arcok kitakarása:** a program megkeresi az arcokat, emberenként egy bélyegképpel mutatja, és mindenkit kitakar, kivéve akit meghagysz. Amit még nem nézett át, arra mentés előtt figyelmeztet. Próbán (négy videó, 3961 arcos képkocka) szemből és félig oldalról minden arcot fedett; tarkót, teljes profilt és nagyon kicsi arcot nem keres, ezért mentés előtt érdemes végignézni
+- **Kitakarás kézzel:** rendszám vagy más részlet elmosva vagy feketén. A helyét koppintással adod meg, a pontok között magától mozog
 - **Háttérzene:** MP3, M4A, WAV, OGG vagy FLAC. Beszéd alatt magától lehalkul (közepes hangerőnél 20 dB-lel a beszéd alá), a rövid zene átúsztatva ismétlődik, a végén elhalkul. A lejátszóban is hallatszik, és a kép ettől még újrakódolás nélkül menthető
 - **Narráció:** felvétel a programban, a videót nézve; alatta a videó hangja és a zene lehalkul
 - **Hangeffektek:** hat beépített, kóddal előállított hang, vagy saját fájl
@@ -27,7 +28,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
   - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet. A felismerőt (660 MB) külön gombbal, egyszer kell letölteni, közben tovább lehet dolgozni; kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
   - *Kiemelt szó:* a feliratban az épp kimondott szó más színű
   - *Javasolt részletek:* önmagukban is érthető, 15–58 másodperces részek a leírt szöveg alapján
-  - *Mozgó keret:* a Shorts kerete a megadott pontok között úszik
+  - *Arckövető keret:* a Shorts kerete magától követi a legnagyobb arcot, vagy akire rákoppintasz; kis mozgásnál áll, nagynál lágyan utánamegy
+  - *Mozgó keret:* a megadott pontok között úszik
   - *Bélyegkép:* teljes felbontású JPEG egy képkockából, felirattal és élénkítéssel, 2 MB alatt
   - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak. A szövegből javaslatot is ad (Utiyama–Isahara-felosztás); alcímekkel tagolt lexikoncikkeken a javasolt határok fele esett valódi témaváltásra, találomra ez 30% lenne
   - *Több Shorts egyszerre:* a részletek listába gyűjthetők, és egy menetben, külön fájlokba készülnek el
@@ -80,12 +82,18 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
 | `src/speech` | Beszédfelismerés: letöltés, dekódolás, hezitálás keresése, a felirat tördelése |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
+| `src/faces` | Arckeresés és -követés a böngészőben, emberek szerint csoportosítva |
 | `src/picture` | Képjavítás: elemzés mintakockákon, javítás WebGL-lel |
 | `src/bitstream` | H.264 és HEVC fejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
 | `src/audio` | Szünet- és bakikeresés (tapsfelismerés, mondatkezdetek összevetése), hangjavítás: zajtanulás és -szűrés, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
 | `src/export` | Mentés Web Workerben: `smart` (okos), `fastPlan` (kulcskockás) vagy teljes újrakódolás; a kimenet közvetlenül lemezre megy |
 
 A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást a böngésző WebCodecs API-ja végzi.
+
+Az arckeresés modelljei: [YuNet](https://huggingface.co/opencv/face_detection_yunet) (Shiqi Yu, MIT) és
+[SFace](https://huggingface.co/opencv/face_recognition_sface) (Yaoyao Zhong, Apache 2.0); részletek:
+`src/faces/models/LICENC.md`. A két arcos tesztvideó az Intel
+[sample-videos](https://github.com/intel-iot-devkit/sample-videos) gyűjteményéből való (CC BY 4.0), rövidítve és átméretezve.
 
 ## Böngészők
 

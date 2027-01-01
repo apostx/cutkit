@@ -247,8 +247,8 @@ export function Timeline(props: Props) {
           </div>
           {lanes.map(({ icon, name, marks }, lane) => (
             <div key={lane} className={`tl-lane ${icon}`} style={{ '--lane': lane } as CSSProperties}>
-              {marks.map(({ id, from, to, label }) => (
-                <button type="button" key={id} style={{ left: pad + from * pps, width: Math.max((to - from) * pps - 3, 30) }}
+              {marks.map(({ id, from, to, label }, n) => (
+                <button type="button" key={`${id} ${n}`} style={{ left: pad + from * pps, width: Math.max((to - from) * pps - 3, 30) }}
                   aria-label={`${name} módosítása: ${label}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => onMark(id)}>
                   <Icon name={icon} size={15} /><span>{label}</span>
                 </button>

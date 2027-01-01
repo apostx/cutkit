@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isPhone } from '../device';
 import { formatBytes, formatTime } from '../model/format';
+import { toSearch } from '../faces/search';
+import type { Range } from '../audio/silence';
+import { faceAt, followFaces } from '../model/faces';
 import { compilePath, pathAt, setPoint, shiftPath } from '../model/path';
 import { LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
@@ -15,13 +18,26 @@ import { CaptionPanel } from './CaptionPanel';
 import { ShortIdeas } from './ShortIdeas';
 import { useWriting } from './Writing';
 import { countJumps } from '../model/zoom';
+import { FaceSearch, useSearch } from './FaceSearch';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import { Icon } from './icons';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import type { ExportRequest } from './useExport';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, shorts, onShorts, captions, onCaptions, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+/** Az idősáv azon részei, amik egyik részletbe sem esnek. */
+function outside(ranges: readonly Range[], total: number): Range[] {
+  const out: Range[] = [];
+  let at = 0;
+  for (const { from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
+    if (from > at) out.push({ from: at, to: from });
+    at = Math.max(at, to);
+  }
+  if (at < total) out.push({ from: at, to: total });
+  return out;
+}
+
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, faces, onSearch, follow, onFollow, shorts, onShorts, captions, onCaptions, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -32,19 +48,31 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const length = Math.max(0, to - from);
   const first = sources.get(mainSourceId(part.length ? part : clips))!;
   const window = cropWindow(first.width, first.height);
-  const path = useMemo(() => compilePath(framePath, clips), [framePath, clips]);
+  const path = useMemo(() => (follow ? followFaces(faces, clips, follow.picks, window.width) : compilePath(framePath, clips)), [follow, faces, framePath, clips, window.width]);
   const crop = { x, ...(path.length > 0 && { path }) };
   const position = cropAt(crop, now, window.width);
   const center = pathAt(path, now, true)?.x ?? x;
   /** A keret helye: egyetlen hely, vagy ha mozog, egy pont az adott pillanatban. */
   const aim = (to: number) => {
     const here = locate(clips, now);
-    if (framePath.length === 0 || !here) return setX(to);
+    if (framePath.length === 0 || follow || !here) return setX(to);
     onFramePath(setPoint(framePath, { sourceId: clips[here.index].sourceId, time: here.sourceTime, x: to, y: 0.5 }), 'keret');
   };
-  const moving = (on: boolean) => {
+  /** A kép koppintása: követésnél arra az emberre vált, akire koppintanak. */
+  const [missed, setMissed] = useState(false);
+  const tap = (tapX: number, tapY: number) => {
     const here = locate(clips, now);
-    onFramePath(on && here ? [{ sourceId: clips[here.index].sourceId, time: here.sourceTime, x, y: 0.5 }] : []);
+    if (!follow || !here) return aim(tapX);
+    const person = faceAt(faces, clips[here.index].sourceId, here.sourceTime, tapX, tapY);
+    setMissed(!person);
+    if (person) onFollow({ picks: [person, ...follow.picks.filter((p) => p !== person)] });
+  };
+  const mode = follow ? 'face' : framePath.length > 0 ? 'path' : 'still';
+  const setMode = (next: typeof mode) => {
+    const here = locate(clips, now);
+    setMissed(false);
+    onFollow(next === 'face' ? { picks: follow?.picks ?? [] } : null);
+    onFramePath(next === 'path' && here ? [{ sourceId: clips[here.index].sourceId, time: here.sourceTime, x, y: 0.5 }] : []);
   };
   const size = shortSize(first);
   const used = [...new Set(part.map((c) => sources.get(c.sourceId)!))];
@@ -52,7 +80,10 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const segments = toSegments(part);
   const drafts = useMemo(() => placeDrafts(captions, clips).filter((c) => c.from < to - 0.05 && c.to > from + 0.05), [captions, clips, from, to]);
   const onScreen = useMemo(() => [...titles, ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor }))], [titles, captions, clips, spokenColor]);
-  const writing = useWriting().name === 'writing';
+  const searching = useSearch().name === 'searching';
+  const writing = useWriting().name === 'writing' || searching;
+  /** Követéshez a mostani részletet és a listán lévőket kell átnézni. */
+  const unseen = follow ? toSearch(toSegments(removeRanges(clips, outside([{ from, to }, ...shorts], total))), faces) : [];
   const [playing, setPlaying] = useState(false);
   const player = useRef<MiniPlayerHandle>(null);
   const layer = useRef<StageLayer | null>(null);
@@ -97,22 +128,38 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
 
   return (
     <>
-      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 ? aim : undefined}>
+      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 ? tap : undefined}>
         <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} /></span>
       </MiniPlayer>
       {window.width < 1 && (
-        <label className="slide">
-          <span>Keret helye</span>
-          <input type="range" min={0} max={1} step={0.01} value={center} onChange={(e) => aim(Number(e.target.value))} />
-        </label>
-      )}
-      {window.width < 1 && (
-        <label className="check">
-          <input type="checkbox" checked={framePath.length > 0} onChange={(e) => moving(e.target.checked)} />
-          <span><strong>Mozgó keret</strong><span>{framePath.length > 0
-            ? `Tekerj oda, ahol máshol vagy a képen, és koppints magadra. Eddig ${framePath.length} pont, köztük magától mozog.`
-            : 'Ha mozogsz a képen, a keret követhet az általad megadott pontokon át.'}</span></span>
-        </label>
+        <>
+          <fieldset className="sizes">
+            <legend>Keret</legend>
+            {([['still', 'Egy helyben'], ['face', 'Követi az arcot'], ['path', 'Pontokon át']] as const).map(([id, label]) => (
+              <button type="button" key={id} aria-pressed={mode === id} onClick={() => mode !== id && setMode(id)}>{label}</button>
+            ))}
+          </fieldset>
+          {mode === 'face' ? (
+            <>
+              <FaceSearch missing={unseen} onSearch={onSearch} some={faces.seen.length > 0} />
+              {unseen.length === 0 && !searching && (
+                <p className="note" aria-live="polite">
+                  {missed ? 'Itt nem látok arcot. Koppints pontosan egy arcra.'
+                    : path.length === 0 ? 'Ebben a videóban nem találtam arcot, ezért a keret egy helyben marad.'
+                      : 'A legnagyobb arcot követi. Ha mást kövessen, koppints rá a képen.'}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              {mode === 'path' && <p className="note">Tekerj oda, ahol máshol vagy a képen, és koppints magadra. Eddig {framePath.length} pont, köztük magától mozog.</p>}
+              <label className="slide">
+                <span>Keret helye</span>
+                <input type="range" min={0} max={1} step={0.01} value={center} onChange={(e) => aim(Number(e.target.value))} />
+              </label>
+            </>
+          )}
+        </>
       )}
       <div className="range">
         <button type="button" className="choice" onClick={() => setFrom(now)}>Innen induljon</button>

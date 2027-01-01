@@ -8,7 +8,9 @@ import { isMuted } from '../model/timeline';
 import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedLogo } from '../model/logo';
+import type { FaceMap } from '../model/faces';
 import type { PathPoint } from '../model/path';
+import type { Project } from '../model/project';
 import type { PlacedShort, ShortMark } from '../model/shorts';
 import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle, Title } from '../model/titles';
@@ -40,6 +42,13 @@ export interface SaveProps {
   /** A Shorts mozgó keretének pontjai; üres, ha egy helyben áll. */
   framePath: PathPoint[];
   onFramePath: (points: PathPoint[], merge?: string) => void;
+  /** A talált arcok, a még át nem nézett részek keresése, és a Shorts arcot követő kerete. */
+  faces: FaceMap;
+  onSearch: (segments: Segment[]) => void;
+  follow: Project['follow'];
+  onFollow: (follow: Project['follow']) => void;
+  /** Az arcok kitakarását kérte, de van át nem nézett rész. */
+  uncheckedFaces: boolean;
   /** Összegyűjtött Shorts-részletek. */
   shorts: PlacedShort[];
   onShorts: (change: (old: ShortMark[]) => ShortMark[]) => void;
@@ -143,6 +152,7 @@ export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: 
               <button type="button" key={id} role="tab" aria-selected={tab === id} onClick={() => { reset(); setTab(id); }}>{label}</button>
             ))}
           </div>
+          {props.uncheckedFaces && tab !== 'chapters' && <p className="error" role="alert">Az arcok kitakarását kérted, de van a videóban rész, amit még nem néztem át: ott minden arc látszik. A Hozzáadás, Kitakarás alatt indíthatod el.</p>}
           {tab === 'video' && <><VideoTab {...props} {...settings} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
           {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} onReady={finish} />}

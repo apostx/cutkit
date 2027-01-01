@@ -4,7 +4,7 @@ import { openMedia } from '../media/open';
 import { formatTime } from '../model/format';
 import type { Clip, Source } from '../model/types';
 import { grabFrame } from '../picture/preview';
-import { loadLibrary, loadStyle, removeLibraryItem, saveLibraryItem, saveStyle, type LibraryItem, type StyleItem } from '../project/store';
+import { loadLibrary, loadStyle, removeLibraryItem, saveLibraryItem, saveStyle, setAuto, type LibraryItem, type StyleItem } from '../project/store';
 import { describeStyle } from '../project/style';
 import { Icon } from './icons';
 
@@ -98,9 +98,8 @@ export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, 
             {item && (
               <label className="check">
                 <input type="checkbox" checked={item.auto} onChange={(e) => {
-                  const next = { ...item, auto: e.target.checked };
-                  setItems(items.map((i) => (i === item ? next : i)));
-                  void attempt(() => saveLibraryItem(next));
+                  setItems(items.map((i) => (i === item ? { ...item, auto: e.target.checked } : i)));
+                  setAuto(kind, e.target.checked);
                 }} />
                 <span>Új videónál magától bekerül</span>
               </label>
@@ -138,9 +137,8 @@ export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, 
           {style && (
             <label className="check">
               <input type="checkbox" checked={style.auto} onChange={(e) => {
-                const next = { ...style, auto: e.target.checked };
-                setStyle(next);
-                void attempt(() => saveStyle(next));
+                setStyle({ ...style, auto: e.target.checked });
+                setAuto('style', e.target.checked);
               }} />
               <span>Új videónál magától bekerül</span>
             </label>

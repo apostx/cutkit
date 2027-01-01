@@ -4,6 +4,7 @@ import { formatTime } from '../model/format';
 import { setPoint } from '../model/path';
 import { locate, newId, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
+import { CoverKinds } from './FacesDialog';
 import { Icon } from './icons';
 import { MiniPlayer } from './MiniPlayer';
 
@@ -15,13 +16,15 @@ interface Props {
   value: { cover: Cover; from: number; to: number } | null;
   onSave: (cover: Cover) => void;
   onRemove: () => void;
+  /** Át az arcok önműködő kitakarásához; meglévő szerkesztésekor nincs. */
+  onFaces?: () => void;
   onClose: () => void;
 }
 
 const SHAPES: [CoverShape, string][] = [['round', 'Kerek (arc)'], ['square', 'Szögletes (rendszám)']];
 const FILLS: [CoverFill, string][] = [['blur', 'Elmosva'], ['black', 'Feketén']];
 
-export function CoverDialog({ clips, sources, time, value, onSave, onRemove, onClose }: Props) {
+export function CoverDialog({ clips, sources, time, value, onSave, onRemove, onFaces, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
@@ -55,6 +58,7 @@ export function CoverDialog({ clips, sources, time, value, onSave, onRemove, onC
         <h2 id="cover-title">Kitakarás</h2>
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
+      {onFaces && <CoverKinds faces={false} onChange={onFaces} />}
       <MiniPlayer clips={clips} sources={sources} time={now} covers={placed} onTime={setNow} onPoint={mark} />
       <p className="note">
         {draft.points.length === 0 ? 'Koppints a képen arra, amit takarni kell.'

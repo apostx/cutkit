@@ -1,5 +1,6 @@
 import type { Range } from '../audio/silence';
 import type { Word } from '../speech/recognizer';
+import { uncovered } from './faces';
 import { clipLength, speedOf } from './timeline';
 import type { Clip, Segment } from './types';
 
@@ -54,16 +55,7 @@ export function placeWords({ words }: Transcript, clips: readonly Clip[]): Place
 const CRUMB = 0.4;
 
 /** A vágás azon részei, amiket még nem írtunk le. */
-export function unheard<T extends Segment>(segments: readonly T[], { heard }: Transcript): T[] {
-  return segments.flatMap((segment) => {
-    let left: Range[] = [{ from: segment.in, to: segment.out }];
-    for (const done of heard) {
-      if (done.sourceId !== segment.sourceId) continue;
-      left = left.flatMap(({ from, to }) => [{ from, to: Math.min(to, done.from) }, { from: Math.max(from, done.to), to }].filter((r) => r.to > r.from));
-    }
-    return left.filter((r) => r.to - r.from > CRUMB).map((r) => ({ ...segment, in: r.from, out: r.to }));
-  });
-}
+export const unheard = <T extends Segment>(segments: readonly T[], { heard }: Transcript): T[] => uncovered(segments, heard, CRUMB);
 
 /** A frissen leírt szakaszok szavai a meglévőkhöz. A `words` ideje az egymás után fűzött szakaszok elejétől számít. */
 export function addHeard(old: Transcript, segments: readonly Segment[], words: readonly (Word & { hum?: boolean })[]): Transcript {

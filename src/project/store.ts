@@ -194,7 +194,26 @@ export async function storeFile(id: string, file: File) {
   await finished(transaction);
 }
 
-const allItems = async () => result((await open()).transaction('library').objectStore('library').getAll() as IDBRequest<(LibraryItem | StyleItem)[]>);
+type Kind = (LibraryItem | StyleItem)['kind'];
+const AUTO_KEY = 'cutkit-magatol';
+function autoSwitches(): Partial<Record<Kind, boolean>> {
+  try {
+    return JSON.parse(localStorage.getItem(AUTO_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+/** Magától bekerüljön-e új videóba. Külön tároljuk, mert egy pipáért nem érdemes az egész fájlt újraírni, és így azonnal megmarad. */
+export function setAuto(kind: Kind, on: boolean) {
+  localStorage.setItem(AUTO_KEY, JSON.stringify({ ...autoSwitches(), [kind]: on }));
+}
+
+const allItems = async () => {
+  const items = await result((await open()).transaction('library').objectStore('library').getAll() as IDBRequest<(LibraryItem | StyleItem)[]>);
+  const switches = autoSwitches();
+  return items.map((item) => ({ ...item, auto: switches[item.kind] ?? item.auto }));
+};
 
 export const loadLibrary = async (): Promise<LibraryItem[]> => (await allItems()).filter((item) => item.kind !== 'style');
 export const loadStyle = async (): Promise<StyleItem | null> => (await allItems()).find((item) => item.kind === 'style') ?? null;
@@ -203,6 +222,7 @@ export async function saveStyle(style: StyleItem) {
   const transaction = (await open()).transaction('library', 'readwrite');
   transaction.objectStore('library').put(style);
   await finished(transaction);
+  setAuto(style.kind, style.auto);
 }
 
 export async function saveLibraryItem(item: LibraryItem) {
@@ -210,6 +230,7 @@ export async function saveLibraryItem(item: LibraryItem) {
   const transaction = (await open()).transaction('library', 'readwrite');
   transaction.objectStore('library').put(item);
   await finished(transaction);
+  setAuto(item.kind, item.auto);
 }
 
 export async function removeLibraryItem(kind: LibraryItem['kind'] | 'style') {

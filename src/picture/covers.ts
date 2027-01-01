@@ -16,7 +16,7 @@ interface Area {
 export const coversAt = (covers: readonly PlacedCover[], time: number, width: number, height: number): Area[] =>
   covers.flatMap((cover) => {
     const at = time >= cover.from && time < cover.to ? pathAt(cover.path, time) : null;
-    return at ? [{ ...coverBox(cover, at, width, height), shape: cover.shape, fill: cover.fill }] : [];
+    return at ? [{ ...coverBox({ shape: cover.shape, fill: cover.fill, size: at.size ?? cover.size }, at, width, height), shape: cover.shape, fill: cover.fill }] : [];
   });
 
 const inside = (shape: CoverShape, u: number, v: number) => (shape === 'square' ? Math.abs(u) <= 1 && Math.abs(v) <= 1 : u * u + v * v <= 1);
@@ -64,8 +64,9 @@ export function coverPlanes(
     const [left, top] = [Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y))];
     const [right, bottom] = [Math.min(width / scale, Math.ceil(x + w)), Math.min(height / scale, Math.ceil(y + h))];
     if (right <= left || bottom <= top) return;
-    const cell = Math.max(w, h) / SPOTS;
-    const [columns, rows] = [Math.max(1, Math.ceil((right - left) / cell)), Math.max(1, Math.ceil((bottom - top) / cell))];
+    // Legalább egy képpont jusson minden foltra: üres foltnak nincs színe, zöld csíkként látszana.
+    const cell = Math.max(1, Math.max(w, h) / SPOTS);
+    const [columns, rows] = [Math.floor((right - left - 1) / cell) + 1, Math.floor((bottom - top - 1) / cell) + 1];
     const sums = new Float64Array(columns * rows);
     const counts = new Uint32Array(columns * rows);
     const place = (px: number, py: number) => offset + py * stride + px * pixel + shift;

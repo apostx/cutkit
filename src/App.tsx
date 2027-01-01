@@ -12,6 +12,10 @@ import { CoverDialog } from './components/CoverDialog';
 import { InsertDialog } from './components/InsertDialog';
 import { TitleDialog } from './components/TitleDialog';
 import { SpeechPill } from './components/SpeechModule';
+import { SearchPill } from './components/FaceSearch';
+import { FacesDialog } from './components/FacesDialog';
+import { cancelSearch, startSearch, toSearch } from './faces/search';
+import { FACES_ID, coverFaces } from './model/faces';
 import { TextDialog } from './components/TextDialog';
 import { WritingPill } from './components/Writing';
 import { speechPossible } from './speech/manager';
@@ -60,6 +64,17 @@ function useMedia(query: string) {
 }
 
 /** Az állandó intró vagy outró, a videóba illeszthető alakban. */
+/** Az egymást átfedő vagy szinte összeérő szakaszok egybe. */
+function merged(ranges: readonly { from: number; to: number }[]) {
+  const out: { from: number; to: number }[] = [];
+  for (const { from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
+    const last = out[out.length - 1];
+    if (last && from - last.to < 0.3) last.to = Math.max(last.to, to);
+    else out.push({ from, to });
+  }
+  return out;
+}
+
 async function makeBookend(item: LibraryItem): Promise<{ source: Source; clip: Clip }> {
   const source: Source = { ...(await probe(item.file)), name: item.kind === 'intro' ? 'Intró' : 'Outró' };
   return { source, clip: { id: newId(), sourceId: source.id, in: item.in, out: Math.min(item.out, source.duration), muted: false, fixed: item.kind } };
@@ -72,7 +87,7 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -102,7 +117,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -217,6 +232,7 @@ export function App() {
     setSpeech(new Map());
     moveHead(0);
     cancelWriting();
+    cancelSearch();
     dispatch({ type: 'open', project: null });
     refreshRecent();
   };
@@ -456,9 +472,15 @@ export function App() {
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
-  const write = useCallback((segments: Segment[]) => startWriting(segments, sources, (learn) => dispatch({ type: 'learn', learn })), [sources]);
+  const write = useCallback((segments: Segment[]) => startWriting(segments, sources, (learn) => dispatch({ type: 'learn', learn: ({ transcript: old }) => ({ transcript: learn(old) }) })), [sources]);
   const placedShorts = useMemo(() => placeShorts(shorts, clips), [shorts, clips]);
-  const placedCovers = useMemo(() => placeCovers(covers, clips), [covers, clips]);
+  const ratioOf = useCallback((id: string) => {
+    const source = sources.get(id);
+    return source ? source.width / source.height : 16 / 9;
+  }, [sources]);
+  const faceCovers = useMemo(() => (hideFaces ? coverFaces(faces, clips, hideFaces, ratioOf) : []), [hideFaces, faces, clips, ratioOf]);
+  const placedCovers = useMemo(() => [...placeCovers(covers, clips), ...faceCovers], [covers, clips, faceCovers]);
+  const search = useCallback((segments: Segment[]) => startSearch(segments, sourcesRef.current, projectRef.current.faces, (learn) => dispatch({ type: 'learn', learn: ({ faces: old }) => ({ faces: learn(old) }) })), []);
   const placedLogo = useMemo(() => {
     const range = logoRange(clips);
     return logo && range && sources.has(logo.mediaId) ? { ...logo, range } : null;
@@ -665,6 +687,7 @@ export function App() {
         </p>
         <SpeechPill onOpen={() => { pause(); setDialog('text'); }} />
         <WritingPill onOpen={() => { pause(); setDialog('text'); }} />
+        <SearchPill onOpen={() => { pause(); setDialog(follow && !hideFaces ? 'export' : 'faces'); }} />
         <button type="button" className="icon-btn" aria-label="Visszavonás" disabled={history.past.length < 2} onClick={actions.undo}><Icon name="undo" /></button>
         <button type="button" className="icon-btn" aria-label="Mégis" disabled={history.future.length === 0} onClick={actions.redo}><Icon name="redo" /></button>
         <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => { pause(); setDialog('export'); }}>
@@ -738,7 +761,8 @@ export function App() {
             icon: kind === 'voice' ? 'mic' as const : 'effect' as const, name: 'Hang',
             marks: placedSounds.filter(({ item }) => item.kind === kind).map(({ from, to, item }) => ({ id: item.id, from, to, label: item.name })),
           })),
-          { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
+          { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.filter(({ id }) => id !== FACES_ID).map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
+          { icon: 'face' as const, name: 'Arcok', marks: merged(faceCovers).map(({ from, to }) => ({ id: FACES_ID, from, to, label: 'Arcok kitakarva' })) },
         ]}
         onDissolve={(index) => { pause(); setEditedCut(index); setDialog('dissolve'); }}
         onMark={(id) => {
@@ -749,6 +773,8 @@ export function App() {
           } else if (sounds.some((s) => s.id === id)) {
             setEditedSound(id);
             setDialog('sound');
+          } else if (id === FACES_ID) {
+            setDialog('faces');
           } else if (covers.some((c) => c.id === id)) {
             setEditedCover(id);
             setDialog('cover');
@@ -768,7 +794,7 @@ export function App() {
       {notice}
       {dialog === 'add' && (
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
-          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('cover'); }}
+          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('faces'); }}
           onDissolve={() => { setEditedCut(nearestCut(clips, time)); setDialog('dissolve'); }} onLogo={() => setDialog('logo')}
           onNarration={() => setDialog('narration')} onEffect={() => { setEditedSound(null); setDialog('sound'); }} onMic={() => setDialog('mic')}
           makeStyle={(auto) => styleOf(project, library, auto)}
@@ -852,7 +878,8 @@ export function App() {
       {dialog === 'cover' && (
         <CoverDialog clips={clips} sources={sources} time={time} value={openedCover}
           onSave={(cover) => change(({ covers: old }) => ({ covers: openedCover ? old.map((c) => (c.id === cover.id ? cover : c)) : [...old, cover] }))}
-          onRemove={() => change(({ covers: old }) => ({ covers: old.filter((c) => c.id !== editedCover) }))} onClose={() => setDialog(null)} />
+          onRemove={() => change(({ covers: old }) => ({ covers: old.filter((c) => c.id !== editedCover) }))}
+          onFaces={openedCover ? undefined : () => setDialog('faces')} onClose={() => setDialog((open) => (open === 'cover' ? null : open))} />
       )}
       {dialog === 'music' && (
         <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={pickMusic} onToggle={toggle}
@@ -869,6 +896,7 @@ export function App() {
           music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
+          faces={faces} onSearch={search} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}
           framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} transcript={transcript} onWrite={write} spokenColor={spokenColor} onSpokenColor={(color) => change({ spokenColor: color })} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}
@@ -878,6 +906,11 @@ export function App() {
             commit(removeRanges(clips, ranges), ranges[0].from);
             setMessage(`${ranges.length} bakit kivágtam. A visszavonás gomb egy lépésben visszahozza.`);
           }} />
+      )}
+      {dialog === 'faces' && (
+        <FacesDialog clips={clips} sources={sources} time={time} faces={faces} value={hideFaces} inserts={inserts.length > 0} onSearch={search}
+          onSave={(value) => change({ hideFaces: value })} onRemove={() => change({ hideFaces: null })}
+          onManual={() => { setEditedCover(null); setDialog('cover'); }} onClose={() => setDialog((open) => (open === 'faces' ? null : open))} />
       )}
       {dialog === 'text' && (
         <TextDialog clips={clips} sources={sources} time={time} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}

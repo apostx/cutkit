@@ -255,6 +255,13 @@ button:disabled { cursor: default; }
 .ideas strong { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .ideas span { color: var(--muted); font-weight: 400; }
 .ideas button > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.people legend { padding: 0 0 8px; font-weight: 600; }
+.people button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border: 2px solid transparent; border-radius: var(--radius); background: var(--sunken); color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.people img { width: 72px; height: 72px; border-radius: 50%; }
+.people button[aria-pressed='true'] { border-color: var(--ink); color: var(--ink); }
+.people span { display: flex; align-items: center; gap: 5px; }
+.people button[aria-pressed='true'] span { padding: 2px 8px; border-radius: 10px; background: var(--ink); color: #fff; }
 .module { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 14px; padding: 14px 16px; border-radius: 16px; border: 2px dashed var(--line); background: var(--surface); }
 .module > div { display: flex; flex-direction: column; gap: 6px; }
 .module span { color: var(--muted); font-size: 0.9375rem; }

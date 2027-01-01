@@ -1074,6 +1074,7 @@ test('kitakarás: a pontok között mozog, mellette a kép érintetlen, és a b�
   await addButton(page).click();
   await page.getByRole('button', { name: 'Kitakarás' }).click();
   const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Más, kézzel' }).click();
   const stage = dialog.locator('.mini-stage');
   const tap = async (x: number, y: number) => {
     // Szándékosan nem görgetünk oda: a képnek a gombok használata után is elérhetőnek kell lennie.
@@ -1138,7 +1139,7 @@ test('Shorts mozgó kerettel: a megadott pontok között úszik', async ({ page 
   await slide(page, 'Hely a videóban', 5);
   await page.getByRole('button', { name: 'Innen induljon' }).click();
   await slide(page, 'Keret helye', 0.3);
-  await page.getByRole('checkbox', { name: /Mozgó keret/ }).check();
+  await page.getByRole('button', { name: 'Pontokon át' }).click();
   await slide(page, 'Hely a videóban', 7);
   await slide(page, 'Keret helye', 0.7);
   await page.getByRole('button', { name: 'Eddig tartson' }).click();
@@ -1389,6 +1390,80 @@ test('javaslatok a szövegből: fejezetek és Shorts-részletek', async ({ page 
   await expect(first).toContainText('kérdéssel indul');
   await first.click();
   await expect(page.locator('.range')).toContainText(/0:39,9/);
+});
+
+const fixture = (name: string) => join(import.meta.dirname, `../fixtures/${name}`);
+
+test('Shorts: a keret magától követi az arcot, a kész videóban is', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page, [fixture('arc-mozog.mp4')]); // az arc 1,5 és 4,5 mp között a kép jobb széléről a balra úszik
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  await page.getByRole('button', { name: 'Követi az arcot' }).click();
+  await page.getByRole('button', { name: 'Arcok keresése' }).click();
+  await expect(page.getByText('A legnagyobb arcot követi.')).toBeVisible({ timeout: 30_000 });
+  const left = async (time: number) => {
+    await slide(page, 'Hely a videóban', time);
+    await page.waitForTimeout(100);
+    return parseFloat(await page.locator('.crop').evaluate((el: HTMLElement) => el.style.left));
+  };
+  expect(await left(0.5)).toBeGreaterThan(60);
+  expect(await left(5.5)).toBeLessThan(8);
+  await page.getByRole('button', { name: 'Shorts elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 40_000 });
+  const path = await collect(page, info, 'arc-mozog-shorts.mp4');
+  // Középen mindig bőrszín van: a fal szürke, az arc pirosas.
+  for (const frame of [6, 30, 42, 66]) {
+    const [r, , b] = colorAt(path, frame, '120:200:300:500');
+    expect(r - b).toBeGreaterThan(25);
+  }
+  // Ugyanott álló kerettel a végén már nem lenne ott az arc.
+  const [r, , b] = colorAt(fixture('arc-mozog.mp4'), 66, '40:60:400:90');
+  expect(r - b).toBeLessThan(20);
+});
+
+test('arcok kitakarása: mindenkit takar, kivéve akit meghagyok; megmarad, és a mentésben is ott van', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page, [fixture('arcok.mp4')]);
+  const openCover = async () => {
+    await addButton(page).click();
+    await page.getByRole('button', { name: 'Kitakarás' }).click();
+  };
+  await openCover();
+  const dialog = page.getByRole('dialog');
+  // A kézi mód egy fülre van.
+  await dialog.getByRole('tab', { name: 'Más, kézzel' }).click();
+  await expect(dialog).toContainText('Koppints a képen arra, amit takarni kell');
+  await dialog.getByRole('tab', { name: 'Arcok' }).click();
+  await dialog.getByRole('button', { name: 'Arcok keresése' }).click();
+  const people = dialog.locator('.people button');
+  await expect(people).toHaveCount(2, { timeout: 30_000 });
+  await expect(dialog.locator('.covers div:visible')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Feketén' }).click();
+  // Az egyiküket megtartom: amelyik a kép bal felén van, az a nő.
+  await people.first().click();
+  await expect(people.first()).toHaveAttribute('aria-pressed', 'false');
+  await expect(dialog.locator('.covers div:visible')).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.getByRole('button', { name: 'Arcok módosítása: Arcok kitakarva' })).toBeVisible();
+  const side = await page.locator('.stage .covers div:visible').evaluate((el) => el.getBoundingClientRect().x + el.getBoundingClientRect().width / 2 < innerWidth / 2 ? 'bal' : 'jobb');
+
+  const path = await save(page, info, 'Gyors', 'arcok-vagott.mp4');
+  const dark = (frame: number, crop: string) => Math.max(...colorAt(path, frame, crop)) < 25;
+  // A két arc közepe a képkockákon; a végére mindketten oldalra hajolnak.
+  for (const [frame, woman, man] of [[3, '107:97', '357:87'], [30, '110:97', '357:87'], [55, '62:120', '327:87']] as const) {
+    expect([dark(frame, `16:16:${woman}`), dark(frame, `16:16:${man}`)]).toEqual(side === 'bal' ? [true, false] : [false, true]);
+  }
+
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  await page.getByRole('button', { name: 'Arcok módosítása: Arcok kitakarva' }).click();
+  await expect(people).toHaveCount(2); // nem kell újra keresni
+  await expect(people.first()).toHaveAttribute('aria-pressed', 'false');
+  await dialog.getByRole('button', { name: 'Törlés' }).click();
+  await expect(page.getByRole('button', { name: 'Arcok módosítása: Arcok kitakarva' })).toHaveCount(0);
 });
 
 test('több Shorts egyszerre: mindegyik külön fájl, a saját hosszával', async ({ page }, info) => {

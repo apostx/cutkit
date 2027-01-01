@@ -4,6 +4,7 @@ import type { Insert } from './inserts';
 import type { Logo } from './logo';
 import type { PathPoint } from './path';
 import type { Dub, SoundItem } from './sounds';
+import { NO_FACES, type FaceMap, type HideFaces } from './faces';
 import type { ShortMark } from './shorts';
 import { NO_TRANSCRIPT, type Transcript } from './transcript';
 import type { Title, TitleStyle } from './titles';
@@ -37,6 +38,12 @@ export interface Project {
   transcript: Transcript;
   /** A feliratban az épp kimondott szó színe, vagy null, ha nincs kiemelve. */
   spokenColor: string | null;
+  /** A felvételeken talált arcok. Ez sem szerkesztés. */
+  faces: FaceMap;
+  /** A Shorts kerete magától követi az arcot; `picks` akiket előnyben részesít, a legutóbb választott elöl. */
+  follow: { picks: string[] } | null;
+  /** Minden arc kitakarva, kivéve akiket meg kell hagyni. */
+  hideFaces: HideFaces | null;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, faces: NO_FACES, follow: null, hideFaces: null };

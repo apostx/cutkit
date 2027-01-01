@@ -13,7 +13,15 @@ export interface PathPoint {
 export interface PathRun {
   from: number;
   to: number;
-  points: { at: number; x: number; y: number }[];
+  points: PathSpot[];
+}
+
+export interface PathSpot {
+  at: number;
+  x: number;
+  y: number;
+  /** Kitakarásnál a folt szélessége, ha az is változik. */
+  size?: number;
 }
 
 /** Az út a mostani vágás szerint. Ahol egy jelenetben nincs pont, ott az előző (vagy a legelső) helyén áll. */
@@ -46,17 +54,36 @@ export function compilePath(points: readonly PathPoint[], clips: readonly Clip[]
   return runs;
 }
 
+/**
+ * A mozgás sebessége egy pontnál. Az út két végén és a fordulóknál nulla; ahol ugyanarra megy tovább, ott nem áll meg,
+ * de túl sem lendül a pontokon (Fritsch–Carlson).
+ */
+function slope(points: readonly PathSpot[], i: number, key: 'x' | 'y'): number {
+  const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+  if (!a || !c) return 0;
+  const [h, k] = [b.at - a.at, c.at - b.at];
+  const [d, e] = [(b[key] - a[key]) / h, (c[key] - b[key]) / k];
+  return d * e > 0 ? (3 * (h + k)) / ((2 * k + h) / d + (k + 2 * h) / e) : 0;
+}
+
 /** Hol tart az út egy adott pillanatban. `ease`: lágyan indul és áll meg, mint egy kameramozgás. */
-export function pathAt(runs: readonly PathRun[], time: number, ease = false): { x: number; y: number } | null {
+export function pathAt(runs: readonly PathRun[], time: number, ease = false): { x: number; y: number; size?: number } | null {
   const run = runs.find((r) => time < r.to) ?? runs[runs.length - 1];
   if (!run) return null;
-  const next = run.points.findIndex((p) => p.at > time);
-  if (next === 0) return run.points[0];
-  if (next < 0) return run.points[run.points.length - 1];
-  const [a, b] = [run.points[next - 1], run.points[next]];
-  const t = (time - a.at) / (b.at - a.at);
-  const k = ease ? t * t * (3 - 2 * t) : t;
-  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  const { points } = run;
+  const next = points.findIndex((p) => p.at > time);
+  if (next === 0) return points[0];
+  if (next < 0) return points[points.length - 1];
+  const [a, b] = [points[next - 1], points[next]];
+  const length = b.at - a.at;
+  const t = (time - a.at) / length;
+  const size = a.size !== undefined && b.size !== undefined ? a.size + (b.size - a.size) * t : undefined;
+  const value = (key: 'x' | 'y') => {
+    if (!ease) return a[key] + (b[key] - a[key]) * t;
+    const [p, q] = [slope(points, next - 1, key) * length, slope(points, next, key) * length];
+    return a[key] * (1 + 2 * t) * (1 - t) ** 2 + p * t * (1 - t) ** 2 + b[key] * t * t * (3 - 2 * t) + q * t * t * (t - 1);
+  };
+  return { x: value('x'), y: value('y'), ...(size !== undefined && { size }) };
 }
 
 /** Az út a kész videó egy részletéhez, a részlet elejétől számolva. */
