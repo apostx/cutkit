@@ -9,6 +9,7 @@ import { FORMATS, LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, cropSign, placeDrafts, placeTitles, sliceTitles, type PlacedTitle } from '../model/titles';
 import { sliceRange } from '../model/inserts';
+import { sliceSongs } from '../model/songs';
 import { StageLayer } from '../player/StageLayer';
 import { placeWords } from '../model/transcript';
 import { behindView, throughView } from '../model/view';
@@ -41,7 +42,7 @@ function outside(ranges: readonly Range[], total: number): Range[] {
   return out;
 }
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, transcript, onWrite, spokenColor, onSpokenColor, captionStyle, onCaptionStyle, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -116,9 +117,9 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       const sign = cropSign(item.title.sign, left, (1 - window.height) / 2, window.width, window.height);
       return sign ? [{ ...item, title: { ...item.title, sign } }] : [];
     }),
-    ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor })),
+    ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor, captionStyle })),
   ];
-  const onScreen = useMemo(() => titlesFor(x), [titles, captions, clips, spokenColor, path, x, fitShort, window.width, window.height]);
+  const onScreen = useMemo(() => titlesFor(x), [titles, captions, clips, spokenColor, captionStyle, path, x, fitShort, window.width, window.height]);
   const searching = useSearch().name === 'searching';
   const writing = useWriting().name === 'writing' || searching;
   /** Követéshez a mostani részletet és a listán lévőket kell átnézni. */
@@ -144,6 +145,11 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
     : format === 'shorts' && length > LONGEST_SHORT + 0.5 ? 'Egy Shorts legfeljebb 3 perc lehet. Válassz rövidebb részt.' : null;
   const extras = [picture && 'képjavítás', enhance && 'hangjavítás', zooming && 'vágások elrejtése'].filter(Boolean);
 
+  /** A részletben szóló zenék; egyik sem félbevágva indul, hanem az elejéről. */
+  const tune = (a: number, b: number) => {
+    const songs = sliceSongs(music?.songs ?? [], a, b);
+    return music && songs.length > 0 ? { ...music, songs } : null;
+  };
   /** Egy részlet mentése. Minden, ami a teljes videó idejében van, a részlet elejéhez igazodik. */
   const request = (range: { from: number; to: number; x: number }, suffix = ''): ExportRequest => {
     const chosen = removeRanges(clips, [{ from: 0, to: range.from }, { from: range.to, to: total }]);
@@ -154,7 +160,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
     const files = [...new Set(chosen.map((c) => sources.get(c.sourceId)!))];
     const rate = bitrateFor(output.width, output.height, Math.max(...files.map((s) => s.frameRate)), files);
     return {
-      segments: pieces, sources, enhance, music, picture: picture && canPicture, smart: false,
+      segments: pieces, sources, enhance, music: tune(range.from, range.to), picture: picture && canPicture, smart: false,
       estimate: ((rate + 192_000) * (range.to - range.from)) / 8,
       fileName: `${main.name}-${shape.suffix}${suffix}.mp4`,
       titles: sliceTitles(titlesFor(range.x), range.from, range.to),
@@ -256,7 +262,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
         ? <p className="note">Automatikus felirat csak gépen készíthető, mert telefonon nem fér el a memóriában.</p>
         : problem === null && segments.length > 0 && (
           <CaptionPanel missing={toWrite(segments, sources, transcript)} onWrite={onWrite} lines={drafts} time={now}
-            spokenColor={spokenColor} onSpokenColor={onSpokenColor}
+            spokenColor={spokenColor} onSpokenColor={onSpokenColor} captionStyle={captionStyle} onCaptionStyle={onCaptionStyle}
             onSeek={(t) => player.current?.seek(t)}
             onLines={() => {
               const words = placeWords(transcript, clips).filter(({ at, word }) => !word.hum && at.to > from && at.from < to)

@@ -1,10 +1,10 @@
 import { anchor, clipLength, locate, newId, totalDuration } from './timeline';
 import type { Clip, Source } from './types';
 
-/** Narráció vagy hangeffekt a videó hangja mellett. A jelenethez kötjük, mint a címeket. */
+/** Narráció, hangeffekt vagy egy szót takaró sípszó a videó hangja mellett. A jelenethez kötjük, mint a címeket. */
 export interface SoundItem {
   id: string;
-  kind: 'voice' | 'effect';
+  kind: 'voice' | 'effect' | 'beep';
   name: string;
   sourceId: string;
   time: number;
@@ -14,6 +14,9 @@ export interface SoundItem {
   start: number;
   gain: number;
 }
+
+/** Mi legyen közben a videó hangjával. */
+export const duckOf = ({ kind }: Pick<SoundItem, 'kind'>) => (kind === 'beep' ? 'mute' as const : kind === 'voice');
 
 export interface PlacedSound {
   from: number;

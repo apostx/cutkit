@@ -48,8 +48,12 @@ import { noteAt, placeNotes } from './model/notes';
 import { insertAt, joinParts, placeInserts } from './model/inserts';
 import { placeSounds, soundAt, withDubs } from './model/sounds';
 import { placeShorts } from './model/shorts';
-import { placeTitles, titleAt, type TitleLook } from './model/titles';
-import { MusicPlayer } from './player/MusicPlayer';
+import { DEFAULT_COLOR, placeTitles, titleAt, type TitleLook } from './model/titles';
+import { chapterCards } from './model/chapters';
+import { hushed } from './model/transcript';
+import { beepSound, toWav } from './audio/effects';
+import { SongsPlayer } from './player/MusicPlayer';
+import { partAt, placeParts, placeSongs } from './model/songs';
 import { SoundPlayer } from './player/SoundPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
 import { BackdropLayer } from './player/BackdropLayer';
@@ -68,6 +72,8 @@ const ViewDialog = lazily(() => import('./components/ViewDialog').then((m) => m.
 const BeatDialog = lazily(() => import('./components/BeatDialog').then((m) => m.BeatDialog));
 const ScenesDialog = lazily(() => import('./components/ScenesDialog').then((m) => m.ScenesDialog));
 const SignDialog = lazily(() => import('./components/SignDialog').then((m) => m.SignDialog));
+const RetakesDialog = lazily(() => import('./components/RetakesDialog').then((m) => m.RetakesDialog));
+const PaceDialog = lazily(() => import('./components/PaceDialog').then((m) => m.PaceDialog));
 const VersionsDialog = lazily(() => import('./components/VersionsDialog').then((m) => m.VersionsDialog));
 const ProxyDialog = lazily(() => import('./components/ProxyDialog').then((m) => m.ProxyDialog));
 const KeysDialog = lazily(() => import('./components/KeysDialog').then((m) => m.KeysDialog));
@@ -104,6 +110,10 @@ const FacesDialog = lazily(() => import('./components/FacesDialog').then((m) => 
 const TextDialog = lazily(() => import('./components/TextDialog').then((m) => m.TextDialog));
 const SpeedDialog = lazily(() => import('./components/SpeedDialog').then((m) => m.SpeedDialog));
 const SilenceDialog = lazily(() => import('./components/SilenceDialog').then((m) => m.SilenceDialog));
+
+/** A képen látszó fejezetcímek jele az idősávon. */
+const CHAPTERS = 'fejezetek';
+const MUSIC = 'zenék';
 
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -143,7 +153,7 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'retakes' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -179,7 +189,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, english, showSubtitles, format, look, notes, endCard, focuses, frame, bar } = project;
+  const { clips, zoom, chapters, titles, captions, music, songs, captionStyle, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, english, showSubtitles, format, look, notes, endCard, focuses, frame, bar } = project;
   const sources = useMemo(() => {
     const all = new Map(withDubs(library, dubs));
     for (const [id, url] of proxies) if (all.has(id)) all.set(id, { ...all.get(id)!, url });
@@ -200,7 +210,7 @@ export function App() {
   }, []);
   const sourcesRef = useRef(library);
   sourcesRef.current = library;
-  const musicPlayer = useRef<MusicPlayer | null>(null);
+  const musicPlayer = useRef<SongsPlayer | null>(null);
   const soundPlayer = useRef<SoundPlayer | null>(null);
   /** A megnyitott hang azonosítója; null, ha új effekt. */
   const [editedSound, setEditedSound] = useState<string | null>(null);
@@ -515,7 +525,7 @@ export function App() {
       if (!p.isPlaying || Math.floor(t * 10) !== Math.floor(timeRef.current * 10)) setTime(t);
       timeRef.current = t;
     };
-    const m = new MusicPlayer();
+    const m = new SongsPlayer();
     musicPlayer.current = m;
     const more = new SoundPlayer();
     soundPlayer.current = more;
@@ -523,6 +533,7 @@ export function App() {
       setPlaying(value);
       if (!value) {
         p.rate = 1;
+        more.rate = 1;
         setPace(1);
       }
       if (value) {
@@ -564,7 +575,8 @@ export function App() {
   const placedSounds = useMemo(() => placeSounds(sounds, clips).filter(({ item }) => library.has(item.mediaId)), [sounds, clips, library]);
 
   // Háttérzenéhez egyszer végighallgatjuk a felvételeket, a háttérben; vágás után nem kell újra.
-  const unheard = music ? clips.find((c) => !c.fixed && !c.muted && !speech.has(c.sourceId) && sources.get(c.sourceId)?.hasAudio)?.sourceId : undefined;
+  const placedSongs = useMemo(() => placeSongs(music, songs, clips, library), [music, songs, clips, library]);
+  const unheard = placedSongs.length > 0 ? clips.find((c) => !c.fixed && !c.muted && !speech.has(c.sourceId) && sources.get(c.sourceId)?.hasAudio)?.sourceId : undefined;
   useEffect(() => {
     if (!unheard) return;
     const abort = new AbortController();
@@ -577,13 +589,19 @@ export function App() {
   }, [unheard]);
 
   useEffect(() => {
-    musicPlayer.current?.set(music, music && planMusic(placeSound(toSegments(clips)), speech, music, music.volume, false, placedSounds.filter(({ item }) => item.kind === 'voice')));
-  }, [music, clips, speech, placedSounds]);
+    const voices = placedSounds.filter(({ item }) => item.kind === 'voice');
+    const placed = placeSound(toSegments(clips));
+    musicPlayer.current?.set(placedSongs.map((song) => ({ song, plan: planMusic(placed, speech, song, song.volume, false, voices, song) })));
+  }, [placedSongs, clips, speech, placedSounds]);
   useEffect(() => soundPlayer.current?.set({ clips, sources, sounds: placedSounds }), [clips, sources, placedSounds]);
   // Más hanggal máshol lehet beszéd.
   useEffect(() => setSpeech((old) => (old.size ? new Map() : old)), [dubs]);
 
-  const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
+  const ownTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
+  const cards = useMemo(() => chapterCards(chapters, clips, ownTitles, titleColors.name ?? DEFAULT_COLOR.name), [chapters, clips, ownTitles, titleColors.name]);
+  const placedTitles = useMemo(() => (cards.length ? [...ownTitles, ...cards].sort((a, b) => a.from - b.from) : ownTitles), [ownTitles, cards]);
+  /** A feliratokhoz: a kisípolt szavak nélkül. */
+  const spoken = useMemo(() => hushed(transcript, sounds.filter((s) => s.kind === 'beep').map(({ sourceId, time: from, length }) => ({ sourceId, from, to: from + length }))), [transcript, sounds]);
   const placedSubtitles = useMemo(() => (showSubtitles ? placeTitles(subtitles, clips) : []), [showSubtitles, subtitles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
   const write = useCallback((segments: Segment[]) => startWriting(segments, sources, (learn) => dispatch({ type: 'learn', learn: ({ transcript: old }) => ({ transcript: learn(old) }) })), [sources]);
@@ -724,8 +742,11 @@ export function App() {
         const p = player.current;
         if (!p) return;
         if (!p.isPlaying) return p.play();
+        // Gyorsítva csak a beszéd szól: a zene és az effektek elcsúsznának.
+        musicPlayer.current?.pause();
         setPace((old) => {
           p.rate = fasterPace(old);
+          if (soundPlayer.current) soundPlayer.current.rate = fasterPace(old);
           return fasterPace(old);
         });
       },
@@ -850,6 +871,14 @@ export function App() {
     change((project) => turnSource(project, source.id, id, 90));
     setMessage('Elforgattam a felvételt. Ha még nem jó, nyomd meg újra.');
   };
+  /** Sípszó a megadott részekre; a hangfájlja egyszer készül el, és mindegyik azt használja. */
+  const beep = async (ranges: { from: number; to: number }[]) => {
+    const used = sounds.find((s) => s.kind === 'beep' && library.has(s.mediaId))?.mediaId;
+    const media = used ? library.get(used)! : await probe(toWav(beepSound(), 'Sípszó'));
+    if (!used) addMedia(media);
+    change(({ sounds: old }) => ({ sounds: [...old, ...ranges.flatMap(({ from, to }) => soundAt(clips, from, { kind: 'beep', name: 'Sípszó', mediaId: media.id, start: 0, length: Math.min(to - from, media.duration), gain: 0.2 }) ?? [])] }));
+    setMessage(ranges.length === 1 ? 'Sípszó került a megjelölt szó helyére; az idősávon módosíthatod.' : `${ranges.length} helyre került sípszó; az idősávon módosíthatod őket.`);
+  };
   /** Új vagy módosított cím, illetve rajzolt jel. */
   const saveTitle = (draft: TitleLook & { length: number }) => {
     const titleColors = { ...projectRef.current.titleColors, [draft.style]: draft.color };
@@ -888,6 +917,7 @@ export function App() {
   const silent = currentClip && (!sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false }));
   const tools: Partial<Record<ToolId, ToolState>> = {
     check: { run: () => openTool('check'), blocked: noClip },
+    pace: { run: () => openTool('pace'), blocked: noClip ?? (typeof VideoDecoder === 'undefined' ? 'Ez a böngésző nem tudja végignézni a videót.' : undefined) },
     leftovers: { run: () => openTool('leftovers'), blocked: library.size ? undefined : noClip },
     overview: { run: () => openTool('overview'), blocked: noClip },
     note: { run: () => { setEditedNote(null); openTool('note'); }, blocked: noClip, used: notes.length > 0 },
@@ -901,6 +931,7 @@ export function App() {
     silence: { run: () => openTool('silence'), blocked: quiet },
     bloopers: { run: () => openTool('bloopers'), blocked: quiet },
     ...((speechPossible() || transcript.words.length > 0) && {
+      retakes: { run: () => openTool('retakes'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
       text: { run: () => openTool('text'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
     }),
     ...((speechPossible() || transcript.words.length > 0) && {
@@ -928,8 +959,8 @@ export function App() {
     insert: { run: () => { pause(); pickInsert(); }, used: inserts.length > 0 },
     cover: { run: () => { setEditedCover(null); openTool('faces'); }, used: covers.length > 0 || hideFaces !== null },
     logo: { run: () => openTool('logo'), used: logo !== null },
-    music: { run: () => openTool('music'), used: music !== null },
-    beat: { run: () => openTool('beat'), blocked: !music ? 'Előbb tegyél háttérzenét a videó alá.' : pair },
+    music: { run: () => openTool('music'), used: placedSongs.length > 0 },
+    beat: { run: () => openTool('beat'), blocked: !music ? 'Előbb tegyél háttérzenét a videó alá.' : songs.length > 0 ? 'Több zenénél nem működik: vágd előbb az elsőre a darabokat, aztán tedd be a többit.' : pair },
     volume: { run: () => openTool('volume'), blocked: noClip ?? (silent || currentClip?.muted ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => gainOf(c) !== 1) },
     mute: {
       run: now(actions.mute), blocked: noClip ?? (silent ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => c.muted),
@@ -954,8 +985,8 @@ export function App() {
   const openedCover = openedPlace ? { cover: covers.find(({ id }) => id === editedCover)!, from: openedPlace.from, to: openedPlace.to } : null;
   const openedInsert = placedInserts.find(({ insert }) => insert.id === editedInsert);
   const insertMedia = openedInsert ? sources.get(openedInsert.insert.mediaId) : typeof editedInsert === 'object' ? editedInsert : null;
-  const edited = placedTitles.find(({ title }) => title.id === editedTitle);
-  const track = music && { file: music.file, duration: music.duration, loudness: music.loudness, volume: music.volume, speech: new Map(speech) };
+  const edited = ownTitles.find(({ title }) => title.id === editedTitle);
+  const track = placedSongs.length > 0 ? { songs: placedSongs, speech: new Map(speech) } : null;
   const mainId = clips.length ? mainSourceId(clips) : null;
   const usedSources = [...new Set(clips.map((c) => c.sourceId))].sort((a, b) => Number(b === mainId) - Number(a === mainId)).map((id) => sources.get(id)!);
 
@@ -1035,21 +1066,23 @@ export function App() {
         lanes={[
           { icon: 'note' as const, name: 'Jegyzet', marks: placedNotes.map(({ at, note }) => ({ id: note.id, from: at, to: at + 3, label: note.text })) },
           // Ami egyszerre is látszhat, külön sávot kap, különben eltakarnák egymást.
-          { icon: 'arrow' as const, name: 'Jel', marks: placedTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
+          { icon: 'chapter' as const, name: 'Fejezet', marks: cards.map(({ from, to, title }) => ({ id: CHAPTERS, from, to, label: title.text })) },
+          { icon: 'arrow' as const, name: 'Jel', marks: ownTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
           { icon: 'focus' as const, name: 'Ráközelítés', marks: placedFocuses.map(({ from, to, focus }) => ({ id: focus.id, from, to, label: `${focus.zoom.toLocaleString('hu', { maximumFractionDigits: 1 })}×` })) },
           ...(['name', 'big', 'list', 'count', 'sticker'] as const).map((style) => ({
             icon: style === 'sticker' ? 'sticker' as const : 'title' as const, name: style === 'sticker' ? 'Gomb' : 'Cím',
-            marks: placedTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
+            marks: ownTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
           })),
           ...[true, false].map((full) => ({
             icon: 'insert' as const, name: 'Bevágás',
             marks: joinParts(placedInserts.filter(({ insert }) => (insert.place === 'full') === full))
               .map(({ from, to, insert }) => ({ id: insert.id, from, to, label: sources.get(insert.mediaId)?.name ?? '' })),
           })),
-          ...(['voice', 'effect'] as const).map((kind) => ({
-            icon: kind === 'voice' ? 'mic' as const : 'effect' as const, name: 'Hang',
+          ...(['voice', 'effect', 'beep'] as const).map((kind) => ({
+            icon: kind === 'voice' ? 'mic' as const : kind, name: 'Hang',
             marks: placedSounds.filter(({ item }) => item.kind === kind).map(({ from, to, item }) => ({ id: item.id, from, to, label: item.name })),
           })),
+          ...(songs.length > 0 ? [{ icon: 'music' as const, name: 'Zene', marks: placedSongs.map(({ from, to, name }) => ({ id: MUSIC, from, to: Math.min(to, total), label: name })) }] : []),
           { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.filter(({ id }) => id !== FACES_ID).map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
           { icon: 'face' as const, name: 'Arcok', marks: merged(faceCovers).map(({ from, to }) => ({ id: FACES_ID, from, to, label: 'Arcok kitakarva' })) },
         ]}
@@ -1069,6 +1102,10 @@ export function App() {
           } else if (sounds.some((s) => s.id === id)) {
             setEditedSound(id);
             setDialog('sound');
+          } else if (id === MUSIC) {
+            setDialog('music');
+          } else if (id === CHAPTERS) {
+            openSave('chapters');
           } else if (id === FACES_ID) {
             setDialog('faces');
           } else if (covers.some((c) => c.id === id)) {
@@ -1318,7 +1355,7 @@ export function App() {
           }} />
       )}
       {dialog === 'subtitles' && (
-        <SubtitleDialog clips={clips} sources={sources} time={time} name={mainSource?.name ?? 'felirat'} transcript={transcript} onWrite={write}
+        <SubtitleDialog clips={clips} sources={sources} time={time} name={mainSource?.name ?? 'felirat'} transcript={spoken} onWrite={write}
           lines={subtitles} onLines={(next, merge) => change(({ subtitles: old }) => ({ subtitles: next(old) }), merge)}
           english={english} onEnglish={(next, merge) => change(({ english: old }) => ({ english: next(old) }), merge)}
           shown={showSubtitles} onShown={(on) => change({ showSubtitles: on })} onClose={() => setDialog(null)} />
@@ -1410,6 +1447,17 @@ export function App() {
       {dialog === 'music' && (
         <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={pickMusic} onToggle={toggle}
           onVolume={(volume) => change(({ music: old }) => ({ music: old && { ...old, volume } }))} onRemove={() => { pause(); change({ music: null }); }}
+          at={time} parts={placeParts(songs, clips)}
+          onPart={async (file) => {
+            pause();
+            const media = file && await probe(file);
+            const song = file && media ? { ...(await measureSong(file, new AbortController().signal)), mediaId: media.id, name: file.name.replace(/\.[^.]+$/, ''), volume: music?.volume ?? 'medium' as const } : null;
+            const part = partAt(clips, time, song);
+            if (media) addMedia(media);
+            if (part) change(({ songs: old }) => ({ songs: [...old, part] }));
+          }}
+          onPartVolume={(id, volume) => change(({ songs: old }) => ({ songs: old.map((p) => (p.id === id && p.song ? { ...p, song: { ...p.song, volume } } : p)) }))}
+          onPartRemove={(id) => change(({ songs: old }) => ({ songs: old.filter((p) => p.id !== id) }))}
           onClose={() => { pause(); setDialog(null); }} />
       )}
       {dialog === 'speed' && currentClip && (
@@ -1426,7 +1474,7 @@ export function App() {
           onCheck={() => openTool('check')}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
           faces={faces} onSearch={search} look={look} format={format} onFormat={(value) => change({ format: value })} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}
-          framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} transcript={transcript} onWrite={write} spokenColor={spokenColor} onSpokenColor={(color) => change({ spokenColor: color })} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
+          framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} transcript={spoken} onWrite={write} spokenColor={spokenColor} onSpokenColor={(color) => change({ spokenColor: color })} captionStyle={captionStyle} onCaptionStyle={(style) => change({ captionStyle: style })} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog((open) => (open === 'export' ? null : open))} />
       )}
       {dialog === 'bloopers' && (
@@ -1441,8 +1489,20 @@ export function App() {
           onSave={(value) => change({ hideFaces: value })} onRemove={() => change({ hideFaces: null })}
           onManual={() => { setEditedCover(null); setDialog('cover'); }} onClose={() => setDialog((open) => (open === 'faces' ? null : open))} />
       )}
+      {dialog === 'retakes' && (
+        <RetakesDialog clips={clips} sources={sources} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
+          onCut={(ranges, count) => {
+            commit(removeRanges(clips, ranges), ranges[0].from);
+            setMessage(`${count} mondatból egy-egy változat maradt. A visszavonás gomb egy lépésben visszahozza a többit.`);
+          }} />
+      )}
+      {dialog === 'pace' && (
+        <PaceDialog clips={clips} sources={sources} onGo={seek} onClose={() => setDialog(null)}
+          events={[...placedTitles, ...placedInserts, ...placedFocuses].flatMap(({ from, to }) => [from, to])}
+          onFocus={(at) => change(({ focuses: old }) => ({ focuses: [...old, focusAtTime(clips, at, { length: 5, x: 0.5, y: 0.45, zoom: 1.25 })!] }))} />
+      )}
       {dialog === 'text' && (
-        <TextDialog clips={clips} sources={sources} time={time} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
+        <TextDialog onBeep={(ranges) => void beep(ranges)} clips={clips} sources={sources} time={time} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
           onCut={(ranges) => {
             commit(removeRanges(clips, ranges), ranges[0].from);
             setMessage(`${ranges.length} részt kivágtam a szöveg alapján. A visszavonás gomb egy lépésben visszahozza.`);

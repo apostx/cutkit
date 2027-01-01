@@ -131,11 +131,18 @@ export function SoundOptions({ segments, sources, time, value, onChange }: Props
       {value.denoise && (
         <fieldset className="sizes">
           <legend>Milyen a zaj?</legend>
-          <button type="button" aria-pressed={!value.strong} onClick={() => change({ level: value.level, denoise: true })}>Zúgás, ventilátor</button>
+          <button type="button" aria-pressed={!value.strong} onClick={() => change({ level: value.level, denoise: true, ...(value.voice && { voice: true }) })}>Zúgás, ventilátor</button>
           <button type="button" aria-pressed={!!value.strong} onClick={() => change({ ...value, strong: true })}>Szél, utcazaj</button>
         </fieldset>
       )}
       {value.denoise && value.strong && <p className="note">Neurális háló választja ki a beszédet, a gépeden (első alkalommal kb. 8 MB-ot letölt). A zenét és a környezet hangjait is kiveszi; más emberek beszédét és a visszhangot alig. Hallgasd meg, mielőtt elmented.</p>}
+      <label className="check">
+        <input type="checkbox" checked={!!value.voice} onChange={(e) => {
+          const { voice: _, ...rest } = value;
+          change(e.target.checked ? { ...rest, voice: true } : rest);
+        }} />
+        <span><strong>Teltebb beszédhang</strong><span>Kicsit mélyebb, kevésbé sziszeg, és a hangos-halk részek közelebb kerülnek. Zenénél hagyd ki.</span></span>
+      </label>
       {isEnhancing(value) && (
         <div className="listen">
           {state === 'before' || state === 'after' ? (

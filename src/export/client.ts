@@ -118,6 +118,14 @@ export interface SceneJob {
   files: ({ id: string } & SourceFile)[];
 }
 
+/** Mikor mozdul meg a kép; a darabok közti váltást nem nézi. */
+export interface StirJob {
+  type: 'stirs';
+  segments: Segment[];
+  files: ({ id: string } & SourceFile)[];
+}
+export type Stir = SceneCut;
+
 export interface SceneCut {
   sourceId: string;
   time: number;
@@ -145,6 +153,7 @@ export type WorkerMessage =
   | { type: 'align'; alignment: Alignment }
   | { type: 'progress'; done: number; total: number }
   | { type: 'scenes'; cuts: SceneCut[] }
+  | { type: 'stirs'; stirs: Stir[] }
   | { type: 'beats'; beats: number[] }
   | { type: 'follow'; points: FollowedPoint[] }
   | { type: 'motion'; plan: Nudge[] }
@@ -224,7 +233,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob | CheckJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -288,6 +297,14 @@ export const detectScenes = (segments: Segment[], sources: Map<string, Source>, 
   const wanted = segments.filter((s) => !s.fixed && !s.freeze);
   return ask<SceneCut[]>({ type: 'scenes', segments: wanted, files: filesOf(wanted, sources) }, signal, (message, resolve) => {
     if (message.type === 'scenes') resolve(message.cuts);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
+};
+
+export const findStirs = (segments: Segment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void) => {
+  const wanted = segments.filter((s) => !s.fixed && !s.freeze);
+  return ask<Stir[]>({ type: 'stirs', segments: wanted, files: filesOf(wanted, sources) }, signal, (message, resolve) => {
+    if (message.type === 'stirs') resolve(message.stirs);
     else if (message.type === 'analysis') onProgress(message.ratio);
   });
 };

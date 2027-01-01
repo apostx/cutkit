@@ -5,6 +5,8 @@ export interface Painted {
   from: number;
   to: number;
   still: Still;
+  /** Megjelenéskor felpattan. */
+  pop?: boolean;
   image: TitleImage;
 }
 

@@ -13,10 +13,11 @@ import { measureShake } from '../picture/shake';
 import { steadyPlan } from '../picture/steady';
 import { findScenes } from '../picture/scenes';
 import { findBlack } from '../picture/dark';
+import { STIR, findStir } from '../picture/stir';
 import { findSilences, isNoisy, seemsSpeech, silenceMeter, type Range } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, Destination, ExportJob, CheckJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, Destination, ExportJob, CheckJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { LONG_SILENCE, type Checkup } from '../model/check';
 import { runExport } from './run';
 
@@ -31,12 +32,13 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob | CheckJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
   else if (data.type === 'align') void pair(data);
   else if (data.type === 'scenes') void scenes(data);
+  else if (data.type === 'stirs') void stirs(data);
   else if (data.type === 'follow') void follow(data);
   else if (data.type === 'motion') void motion(data);
   else if (data.type === 'checkup') void checkup(data);
@@ -246,6 +248,26 @@ async function scenes({ segments, files }: SceneJob) {
       before += to - from;
     }
     send({ type: 'scenes', cuts });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+async function stirs({ segments, files }: StirJob) {
+  try {
+    const media = await openAll(files);
+    const total = segments.reduce((sum, s) => sum + s.out - s.in, 0);
+    let before = 0;
+    const found: Stir[] = [];
+    for (const { sourceId, in: from, out: to } of segments) {
+      const { video } = media.get(sourceId)!;
+      if (await video.canDecode()) {
+        const changes = await findStir(video, from, to, (time) => rarely({ type: 'analysis', ratio: (before + time - from) / total }), abort.signal);
+        found.push(...changes.filter(({ change }) => change >= STIR).map(({ time }) => ({ sourceId, time })));
+      }
+      before += to - from;
+    }
+    send({ type: 'stirs', stirs: found });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
   }

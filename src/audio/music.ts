@@ -53,9 +53,19 @@ export function speechFrom(energies: readonly number[]): Speech {
   return { ranges, loudness };
 }
 
+/** A zene ettől eddig szól; a határokon egymásba úszik a következővel. */
+export interface SongWindow {
+  from: number;
+  to: number;
+}
+/** Ennyi idő alatt vált át egyik zene a másikra. */
+const CHANGE = 1.5;
+
 export interface MusicPlan {
   /** Itt indul a zene a kész videóban; állandó intró után, nem alatta. */
   start: number;
+  /** Innentől már biztosan nem szól. */
+  end: number;
   /** A zene erősítése egy adott pillanatban. */
   gainAt(time: number): number;
 }
@@ -71,7 +81,11 @@ export function planMusic(
   sound: readonly PlacedSegment[], speech: ReadonlyMap<string, Speech>, song: Song, volume: MusicVolume, leveled: boolean,
   /** Narrációk a kész videó idejében: alattuk is lehalkul. */
   narrated: readonly Range[] = [],
+  window: SongWindow = { from: 0, to: Infinity },
 ): MusicPlan {
+  /** Egyenletes hangerejű átmenet: az egyik épp annyit halkul, amennyit a másik hangosodik. */
+  const turn = (x: number) => Math.sin(Math.min(1, Math.max(0, x)) * (Math.PI / 2));
+  const inside = (time: number) => (window.from > 0 ? turn((time - window.from) / CHANGE) : 1) * turn((window.to + CHANGE - time) / CHANGE);
   const spoken: Range[] = narrated.map(({ from, to }) => ({ from, to }));
   const own: Range[] = [];
   let energy = 0;
@@ -123,17 +137,18 @@ export function planMusic(
     return ranges[low];
   };
   return {
-    start: own[0]?.from ?? Infinity,
+    start: Math.max(own[0]?.from ?? Infinity, window.from),
+    end: window.to + CHANGE,
     gainAt(time) {
       const place = find(own, time, 0);
-      if (!place || time < place.from) return 0;
+      if (!place || time < place.from || time < window.from || time > window.to + CHANGE) return 0;
       const fade = smooth((time - place.from) / FADE_IN) * smooth((place.to - time) / Math.min(FADE_OUT, (place.to - place.from) / 2));
       const near = find(talk, time, HOLD + UP);
       let quiet = 0;
       if (near && time > near.from - EARLY - DOWN) {
         quiet = time < near.to + HOLD ? smooth((time - near.from + EARLY + DOWN) / DOWN) : 1 - smooth((time - near.to - HOLD) / UP);
       }
-      return fade * toGain(open + (under - open) * quiet);
+      return fade * inside(time) * toGain(open + (under - open) * quiet);
     },
   };
 }

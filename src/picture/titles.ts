@@ -1,4 +1,4 @@
-import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type Sign, type Still, type TitleLook, type TitleStyle } from '../model/titles';
+import { isSpeech, popScale, spokenWords, titleMotion, type PlacedTitle, type Sign, type Still, type TitleLook, type TitleStyle } from '../model/titles';
 import { fitText } from './fit';
 import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
 import { paintCount, paintList, paintSticker, type Painted } from './stickers';
@@ -11,6 +11,8 @@ export interface TitleRaster {
   to: number;
   /** Nem úszik be, hanem egyszerre jelenik meg. */
   still: Still;
+  /** Megjelenéskor felpattan. */
+  pop?: boolean;
   /** Az egész réteg átlátszósága, 0–1. */
   opacity?: number;
   x: number;
@@ -54,8 +56,14 @@ function inkPen(context: OffscreenCanvasRenderingContext2D, size: number, color:
   context.fillStyle = color;
 }
 
-/** A felirat egyetlen szava más színnel, pontosan a sorban elfoglalt helyén. */
-function paintSpokenWord(style: TitleStyle, text: string, index: number, color: string, width: number, height: number): TitleImage | null {
+/** Világos háttéren sötét, sötéten fehér betű. */
+const readable = (background: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140 ? INK : '#ffffff';
+};
+
+/** A felirat egyetlen szava más színnel, vagy színes dobozban, pontosan a sorban elfoglalt helyén. */
+function paintSpokenWord(style: TitleStyle, text: string, index: number, color: string, width: number, height: number, box = false): TitleImage | null {
   const { lines, size, step, top, measure } = captionLayout(style, text, width, height);
   let before = 0;
   for (const [row, line] of lines.entries()) {
@@ -64,8 +72,18 @@ function paintSpokenWord(style: TitleStyle, text: string, index: number, color: 
     if (index - before < words.length) {
       const left = width / 2 - measure(line) / 2 + (measure(words.slice(0, index - before + 1).join(' ')) - measure(word));
       const base = top + row * step + size * 0.84;
-      const edge = size * 0.1;
+      const edge = size * (box ? 0.24 : 0.14);
       const { image, context } = sheet(left - edge, base - size * 0.95, left + measure(word) + edge, base + size * 0.3, width, height);
+      if (box) {
+        context.fillStyle = color;
+        context.beginPath();
+        context.roundRect(left - size * 0.18, base - size * 0.86, measure(word) + size * 0.36, size * 1.1, size * 0.2);
+        context.fill();
+        context.font = `800 ${size}px ${DISPLAY}`;
+        context.fillStyle = readable(color);
+        context.fillText(word, left, base);
+        return image;
+      }
       inkPen(context, size, color);
       context.strokeText(word, left, base);
       context.fillText(word, left, base);
@@ -76,12 +94,59 @@ function paintSpokenWord(style: TitleStyle, text: string, index: number, color: 
   return null;
 }
 
+/** A sor színes sávokon, soronként a szöveg szélességéhez igazítva. */
+function paintBand(text: string, color: string, width: number, height: number): TitleImage {
+  const { lines, size, step, top, bottom, measure } = captionLayout('caption', text, width, height);
+  const wide = Math.max(...lines.map(measure));
+  const pad = size * 0.32;
+  const { image, context } = sheet((width - wide) / 2 - pad, top - pad, (width + wide) / 2 + pad, bottom + pad, width, height);
+  context.fillStyle = color;
+  lines.forEach((line, i) => {
+    context.beginPath();
+    context.roundRect((width - measure(line)) / 2 - pad, top + i * step - size * 0.06, measure(line) + 2 * pad, step + size * 0.04, size * 0.2);
+    context.fill();
+  });
+  context.font = `800 ${size}px ${DISPLAY}`;
+  context.textAlign = 'center';
+  context.fillStyle = readable(color);
+  lines.forEach((line, i) => context.fillText(line, width / 2, top + i * step + size * 0.84));
+  return image;
+}
+
+/** Alapszín, ahol a stílushoz kell egy. */
+const ACCENT = '#ffd23f';
+
+/** A Shorts felirata a választott stílusban. */
+function paintCaption(placed: PlacedTitle, width: number, height: number): Painted[] {
+  const { from, to, title, spokenColor, captionStyle } = placed;
+  const { style, text } = title;
+  if (captionStyle === 'band') return [{ from, to, still: true, image: paintBand(text, spokenColor ?? ACCENT, width, height) }];
+  const words = spokenWords(placed);
+  const whole = { from, to, still: true as const, image: paintTitle(title, width, height) };
+  if (captionStyle === 'box') {
+    return [whole, ...words.flatMap((word) => {
+      const image = paintSpokenWord(style, text, word.index, spokenColor ?? ACCENT, width, height, true);
+      return image ? [{ from: word.from, to: word.to, still: true as const, pop: true, image }] : [];
+    })];
+  }
+  // Szavanként jelenik meg, és ami már elhangzott, az kint marad.
+  if (words.length === 0) return [whole];
+  return words.flatMap((word) => {
+    const [plain, bright] = [title.color, spokenColor].map((color) => (color ? paintSpokenWord(style, text, word.index, color, width, height) : null));
+    return [
+      ...(plain ? [{ from: bright ? word.to : word.from, to, still: true as const, pop: !bright, image: plain }] : []),
+      ...(bright ? [{ from: word.from, to: word.to, still: true as const, pop: true, image: bright }] : []),
+    ].filter((item) => item.to - item.from > 0.005);
+  });
+}
+
 /** Ami egy címhez tartozik: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
 export function paintPlaced(placed: PlacedTitle, width: number, height: number): Painted[] {
   const { from, to, title, spokenColor } = placed;
   if (title.style === 'list') return paintList(title, from, to, width, height);
   if (title.style === 'count') return paintCount(title, from, to, width, height);
   if (title.style === 'sticker') return paintSticker(title, from, to, width, height);
+  if (title.style === 'caption' && placed.captionStyle && placed.captionStyle !== 'plain') return paintCaption(placed, width, height);
   const still = isSpeech(title.style) || title.style === 'sign';
   const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
     const image = paintSpokenWord(title.style, title.text, word.index, spokenColor, width, height);
@@ -196,9 +261,9 @@ export function paintTitle({ style, text, sub, color, sign }: TitleLook, width: 
 /** Az összes cím képe a mentéshez, amit a munkaszál már betűk nélkül rá tud tenni a videóra. */
 export async function renderTitles(placed: readonly PlacedTitle[], width: number, height: number): Promise<TitleRaster[]> {
   await loadTitleFonts(placed.map(({ title }) => title));
-  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, image: { canvas, x, y } }) => {
+  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, pop, image: { canvas, x, y } }) => {
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    return { from, to, still, x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
+    return { from, to, still, ...(pop && { pop }), x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
   });
 }
 
@@ -208,13 +273,16 @@ export const dropPixels = (drop: number, width: number, height: number) => 2 * M
 /** Az adott pillanatban látszó címek egy vászonra. */
 export function drawTitles(
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  items: readonly { from: number; to: number; still?: Still; image: TitleImage }[], time: number, width: number, height: number,
+  items: readonly { from: number; to: number; still?: Still; pop?: boolean; image: TitleImage }[], time: number, width: number, height: number,
 ) {
   for (const item of items) {
     const motion = titleMotion(item, time);
     if (!motion) continue;
     context.globalAlpha = motion.alpha;
-    context.drawImage(item.image.canvas, item.image.x, item.image.y + dropPixels(motion.drop, width, height));
+    const { canvas, x, y } = item.image;
+    const scale = item.pop ? popScale(time - item.from) : 1;
+    if (scale !== 1) context.drawImage(canvas, x + (canvas.width * (1 - scale)) / 2, y + (canvas.height * (1 - scale)) / 2, canvas.width * scale, canvas.height * scale);
+    else context.drawImage(canvas, x, y + dropPixels(motion.drop, width, height));
   }
   context.globalAlpha = 1;
 }

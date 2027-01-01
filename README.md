@@ -8,7 +8,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Mentés megadott méretre:** például „férjen bele 100 MB-ba”; a felbontást is ehhez választja, és ha a kódoló túllövi, kisebbel újrapróbálja (legfeljebb négyszer)
 - **Csak a hang mentése** M4A fájlba
-- **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és a háttérzaj csökkentése. Az állandó zúgást egy egyszerű szűrő veszi ki, a szelet és az utcazajt egy neurális háló (DeepFilterNet3, kb. 8 MB, első használatkor töltődik le). Saját próbán (magyar felolvasás, 5 dB jel/zaj) a háló szélnél 12,4, utcazajnál 9,4 dB-ig tisztított, az egyszerű szűrő 4,7 és 5,9 dB-ig; más emberek beszéde és a visszhang ellen egyik sem segít érdemben. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
+- **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és a háttérzaj csökkentése. Az állandó zúgást egy egyszerű szűrő veszi ki, a szelet és az utcazajt egy neurális háló (DeepFilterNet3, kb. 8 MB, első használatkor töltődik le). Saját próbán (magyar felolvasás, 5 dB jel/zaj) a háló szélnél 12,4, utcazajnál 9,4 dB-ig tisztított, az egyszerű szűrő 4,7 és 5,9 dB-ig; más emberek beszéde és a visszhang ellen egyik sem segít érdemben. A „teltebb beszédhang” kicsit mélyíti a hangot, fogja a sziszegést és enyhén kompresszál. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
 - **Rendbetétel egy gombbal:** hosszú szünetek, „ööö”-k, hangerő és zaj; előbb megmutatja, mit talált
 - **Vezetett mód és bemutató:** a kezdőlapról indítva lépésenként végigvezet egy YouTube-videón vagy egy Shortson, a mintavideón pedig ki is próbálható a vágás
@@ -23,6 +23,9 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Jelenetekre darabolás:** ott vágja ketté az anyagot, ahol a kép vált. Próbán, 30 valódi felvételből összevágott videóban mind a 29 váltást megtalálta, téves nélkül; a lassú átúszást nem ismeri fel
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Bakik kivágása:** felvétel közben dupla tapssal jelölhető az elrontott mondat. A program megkeresi, hol kezdődött ugyanaz a mondat először, és onnan az újrakezdésig vág
+- **Ismételt mondatok (gépen):** a leírt szövegből megkeresi, mit mondtál el többször, és mondatonként kiválasztható, melyik maradjon. Próbán, két különböző beszélő felismert szövegéből összerakva 19 ismétlésből 17–18-at talált meg, 131 különböző mondaton téves riasztás nem volt
+- **Keresés és kisípolás (gépen):** a leírt szövegben kereshető bármi, ékezet nélkül is; a megjelölt szó helyén sípszó szól, a feliratban csillag áll
+- **Tempóellenőrzés:** megmutatja, hol nem történik sokáig semmi a képen (vágás, cím, bevágás, ráközelítés vagy nagyobb mozgás)
 - **Vágás szövegből (gépen):** a program leírja, mi hangzik el, és amit a szövegben áthúzol, az a videóból is kikerül. Egész mondatnál a szünetben vág; folyó beszédből kivett egyetlen szónál próbán (61 vágás) kétharmada volt teljesen tiszta. A hezitálást („ööö”) a hangból ismeri fel, a „hát”, „ugye” és társaik egy gombbal jelölhetők
 - **Vágások elrejtése** (újrakódoláskor): a kivágott részek helyén váltakozó, 15%-os ráközelítés, így nem ugrik a kép; a helye koppintással állítható, és a lejátszóban is látszik
 - **Kimerevített kép** 1–5 másodpercre, mindkét mentéssel kockapontosan
@@ -51,7 +54,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Kitakarás kézzel:** rendszám vagy más részlet elmosva vagy feketén. Koppints rá, és „Innen kövesse magától”: addig kíséri, amíg látja; vagy több pontot adsz meg, és köztük mozog
 - **Vágás a zene ütemére:** megkeresi a háttérzene ütemeit, és a darabok hosszát úgy állítja, hogy a kép azokra váltson
 - **Hangerő darabonként**, 0 és 300% között
-- **Háttérzene:** MP3, M4A, WAV, OGG vagy FLAC. Beszéd alatt magától lehalkul (közepes hangerőnél 20 dB-lel a beszéd alá), a rövid zene átúsztatva ismétlődik, a végén elhalkul. A lejátszóban is hallatszik, és a kép ettől még újrakódolás nélkül menthető
+- **Háttérzene:** MP3, M4A, WAV, OGG vagy FLAC. Beszéd alatt magától lehalkul (közepes hangerőnél 20 dB-lel a beszéd alá), a rövid zene átúsztatva ismétlődik, a végén elhalkul. A lejátszóban is hallatszik, és a kép ettől még újrakódolás nélkül menthető. Bármelyik ponttól más zene szólhat, átúsztatva, vagy semmilyen
 - **Narráció:** felvétel a programban, a videót nézve; alatta a videó hangja és a zene lehalkul
 - **Hangeffektek:** hat beépített, kóddal előállított hang, vagy saját fájl
 - **Külön mikrofon:** a diktafonnal vagy telefonnal felvett hang a két hang mintázata alapján a videóhoz igazodik, és annak hangja helyett szól
@@ -59,7 +62,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **YouTube-hoz** (a Mentés ablak fülein):
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc; ugyanitt 4:5-ös és négyzetes is az Instagramhoz
   - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet. A felismerőt (660 MB) külön gombbal, egyszer kell letölteni, közben tovább lehet dolgozni; kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
-  - *Kiemelt szó:* a feliratban az épp kimondott szó más színű
+  - *Kiemelt szó és feliratstílusok:* az épp kimondott szó más színű; a felirat lehet egyszerű, szavanként felpattanó, dobozos vagy színes sávos
   - *Javasolt részletek:* önmagukban is érthető, 15–58 másodperces részek a leírt szöveg alapján
   - *Arckövető keret:* a Shorts kerete magától követi a legnagyobb arcot, vagy akire rákoppintasz; kis mozgásnál áll, nagynál lágyan utánamegy
   - *Mozgó keret:* a megadott pontok között úszik
@@ -67,7 +70,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
   - *Leírás:* a videóról szóló szöveg, a fejezetek és a minden videónál ugyanaz a rész (linkek) egyben másolható
   - *Segédvonalak Shortshoz:* a Google hirdetési ajánlása szerinti biztosan szabad rész kerete
   - *Záróképernyő:* 10–20 másodperces végkép, üres hellyel az ajánlott videóknak és a feliratkozásnak
-  - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak. A szövegből javaslatot is ad (Utiyama–Isahara-felosztás); alcímekkel tagolt lexikoncikkeken a javasolt határok fele esett valódi témaváltásra, találomra ez 30% lenne
+  - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak, és a címük a képen is megjelenhet. A szövegből javaslatot is ad (Utiyama–Isahara-felosztás); alcímekkel tagolt lexikoncikkeken a javasolt határok fele esett valódi témaváltásra, találomra ez 30% lenne
   - *Több Shorts egyszerre:* a részletek listába gyűjthetők, és egy menetben, külön fájlokba készülnek el
 - **Saját stílus:** a logó, a zene és a címek színe elmenthető, és új videónál magától bekerül (kikapcsolható)
 - **Projektfájl:** a félkész vágás egy `.cutkit` fájlban átvihető másik gépre vagy telefonra, a videókkal együtt vagy nélkülük

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'pace' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
@@ -23,6 +23,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'Áttekintés',
     tools: [
       { id: 'check', icon: 'checkup', name: 'Ellenőrzés mentés előtt', short: 'Ellenőriz', about: 'Megkeresi a fekete képet, a hosszú csendet, a recsegő hangot és az ott maradt morzsákat.' },
+      { id: 'pace', icon: 'pace', name: 'Tempóellenőrzés', short: 'Tempó', about: 'Megmutatja, hol nem történik sokáig semmi a képen.' },
       { id: 'leftovers', icon: 'drawer', name: 'Kivágott részek', short: 'Kivágott', about: 'Amit kidobtál, azt itt megnézheted, és visszateheted a helyére.' },
       { id: 'overview', icon: 'cards', name: 'Képes áttekintő', short: 'Áttekint', about: 'Minden darab egymás mellett, képpel; átrendezheted, vagy többet kijelölve egyszerre módosíthatod.' },
       { id: 'note', icon: 'note', name: 'Jegyzet', about: 'Emlékeztető magadnak az idősávon, például „ide kell még egy kép”.' },
@@ -40,7 +41,8 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'scenes', icon: 'scenes', name: 'Jelenetekre darabolás', short: 'Jelenetek', about: 'Ott vágja ketté a hosszú anyagot, ahol vált a kép.' },
       { id: 'silence', icon: 'silence', name: 'Csendek', about: 'Megkeresi és kiveszi a beszéd szüneteit.' },
       { id: 'bloopers', icon: 'clap', name: 'Bakik', about: 'Kivágja, amit felvétel közben dupla tapssal elrontottnak jelöltél.' },
-      { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz, és amit áthúzol, az a videóból is kikerül.' },
+      { id: 'retakes', icon: 'retakes', name: 'Ismételt mondatok', short: 'Ismételt', about: 'Megkeresi, mit mondtál el többször, és te választod ki, melyik maradjon.' },
+      { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz: kereshetsz benne, és amit áthúzol, azt kivágja vagy kisípolja.' },
       { id: 'speed', icon: 'speed', name: 'Sebesség', about: 'Gyorsítja vagy lassítja a kijelölt darabot.' },
       { id: 'warp', icon: 'warp', name: 'Fokozatos tempó', short: 'Tempó', about: 'A darab lágyan gyorsul vagy lassul, nem hirtelen.' },
       { id: 'freeze', icon: 'freeze', name: 'Kimerevítés', short: 'Állókép', about: 'Megállítja a képet pár másodpercre, aztán megy tovább.' },

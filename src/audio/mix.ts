@@ -12,8 +12,8 @@ export interface SoundJob {
   from: number;
   to: number;
   gain: number;
-  /** Közben a videó hangja lehalkul, hogy érteni lehessen. */
-  duck?: boolean;
+  /** Közben a videó hangja lehalkul, hogy érteni lehessen, vagy kisípolásnál elhallgat. */
+  duck?: boolean | 'mute';
 }
 
 /** Ennyi mintánként számoljuk újra. */

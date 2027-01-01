@@ -90,6 +90,7 @@ export async function* mixMusic(voice: AsyncIterable<Pcm>, song: AsyncGenerator<
       const length = block[0].length;
       const out: Pcm = [block[0].slice(), block[1].slice()];
       for (let i = Math.max(0, start - position); i < length;) {
+        if ((position + i) / rate > plan.end) break;
         if (used === rest[0].length) {
           const next = await song.next();
           if (next.done) break;

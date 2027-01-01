@@ -171,3 +171,26 @@ export function findFillers(placed: readonly PlacedWord[]): Filler[] {
     ...[...habits].map(([name, keys]) => ({ name, hum: false, keys })).sort((a, b) => b.keys.length - a.keys.length),
   ];
 }
+
+/** A kisípolt szavak helyén csillagok állnak, hogy a feliratba se kerüljenek bele. */
+export function hushed(transcript: Transcript, beeps: readonly (Range & { sourceId: string })[]): Transcript {
+  if (beeps.length === 0) return transcript;
+  return { ...transcript, words: transcript.words.map((word) => {
+    const middle = (word.from + word.to) / 2;
+    const covered = beeps.some((b) => b.sourceId === word.sourceId && middle >= b.from && middle <= b.to);
+    return covered ? { ...word, text: `***${/[.?!…,;:]*$/.exec(word.text)![0]}`, sure: 1 } : word;
+  }) };
+}
+
+/** A megjelölt szavak helye egybefüggő részekben, a szélükön egy hajszállal többel. */
+export function wordRanges(placed: readonly PlacedWord[], marked: ReadonlySet<string>): Range[] {
+  const out: Range[] = [];
+  for (const { key, at } of placed) {
+    if (!marked.has(key)) continue;
+    const last = out[out.length - 1];
+    const range = { from: Math.max(0, at.from - 0.04), to: at.to + 0.04 };
+    if (last && range.from - last.to < 0.1) last.to = range.to;
+    else out.push(range);
+  }
+  return out;
+}

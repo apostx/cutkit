@@ -95,7 +95,7 @@ describe('keverés', () => {
     const total = 4 * RATE;
     const voice = wave(total, 0.3, 200);
     const music = wave(total, 0.5, 330);
-    const plan = { start: 1, gainAt: (t: number) => (t < 1 ? 0 : 0.1) };
+    const plan = { start: 1, end: Infinity, gainAt: (t: number) => (t < 1 ? 0 : 0.1) };
     const out = await collect(mixMusic(blocks(voice, 1024), blocks(music, 700), plan, RATE), total);
     let worst = 0;
     for (let i = 0; i < total; i++) worst = Math.max(worst, Math.abs(out[0][i] - voice[0][i] - (i < RATE ? 0 : 0.1 * music[0][i - RATE])));
@@ -104,7 +104,7 @@ describe('keverés', () => {
 
   it('hangos beszéd és zene együtt sem torzul', async () => {
     const total = 2 * RATE;
-    const out = await collect(mixMusic(blocks(wave(total, 0.9, 200), 1024), blocks(wave(total, 0.9, 330), 1024), { start: 0, gainAt: () => 1 }, RATE), total);
+    const out = await collect(mixMusic(blocks(wave(total, 0.9, 200), 1024), blocks(wave(total, 0.9, 330), 1024), { start: 0, end: Infinity, gainAt: () => 1 }, RATE), total);
     expect(out[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBeLessThanOrEqual(10 ** (-1.5 / 20) + 1e-6);
   });
 

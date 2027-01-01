@@ -13,7 +13,7 @@ export interface Glance {
   pixels: Uint8ClampedArray;
 }
 
-const apart = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+export const apart = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
   let sum = 0;
   for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
   return sum / (a.length * 0.75);

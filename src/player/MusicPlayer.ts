@@ -60,7 +60,7 @@ export class MusicPlayer {
     const { song, plan, el, gain, context } = this;
     if (!this.playing || !song || !plan || !gain || !context) return;
     gain.gain.setTargetAtTime(plan.gainAt(time), context.currentTime, 0.02);
-    if (time < plan.start) {
+    if (time < plan.start || time > plan.end) {
       if (!el.paused) el.pause();
       return;
     }
@@ -73,5 +73,32 @@ export class MusicPlayer {
     this.pause();
     this.set(null, null);
     void this.context?.close();
+  }
+}
+
+/** Több, egymást váltó zene lejátszása. */
+export class SongsPlayer {
+  private readonly players: MusicPlayer[] = [];
+
+  set(songs: readonly { song: Song & { file: File }; plan: MusicPlan }[]) {
+    while (this.players.length < songs.length) this.players.push(new MusicPlayer());
+    this.players.splice(songs.length).forEach((player) => player.destroy());
+    this.players.forEach((player, i) => player.set(songs[i].song, songs[i].plan));
+  }
+
+  play(time: number) {
+    this.players.forEach((player) => player.play(time));
+  }
+
+  pause() {
+    this.players.forEach((player) => player.pause());
+  }
+
+  sync(time: number) {
+    this.players.forEach((player) => player.sync(time));
+  }
+
+  destroy() {
+    this.players.splice(0).forEach((player) => player.destroy());
   }
 }

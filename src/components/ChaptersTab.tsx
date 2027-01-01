@@ -94,6 +94,12 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, abo
           </li>
         ))}
       </ul>
+      {value.items.length > 0 && (
+        <label className="check">
+          <input type="checkbox" checked={!!value.shown} onChange={(e) => change({ ...value, shown: e.target.checked })} />
+          <span><strong>A fejezetcím a képen is jelenjen meg</strong><span>Minden fejezet elején 3,5 másodpercre, névtáblaként. A bevezető címe nem.</span></span>
+        </label>
+      )}
       <label className="field">
         <span>Minden videónál ugyanaz</span>
         <textarea rows={3} value={standing} maxLength={LONGEST_DESCRIPTION} placeholder="Linkek, elérhetőség, felszerelés… Egyszer kell beírni, a program megjegyzi." onChange={(e) => { setCopied(false); setStanding(e.target.value); saveStanding(e.target.value); }} />

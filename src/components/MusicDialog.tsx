@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MusicVolume } from '../audio/music';
 import { formatTime } from '../model/format';
+import type { SongPart } from '../model/songs';
 import type { Music } from '../model/types';
 import { Icon } from './icons';
 
@@ -12,24 +13,32 @@ interface Props {
   onPick: (file: File) => Promise<void>;
   onVolume: (volume: MusicVolume) => void;
   onRemove: () => void;
+  /** A lejátszófej helye, és ahol másik zenére vált. */
+  at: number;
+  parts: readonly { at: number; part: SongPart }[];
+  /** Innentől ez a zene szól, vagy fájl nélkül semmi. */
+  onPart: (file: File | null) => Promise<void>;
+  onPartVolume: (id: string, volume: MusicVolume) => void;
+  onPartRemove: (id: string) => void;
   onToggle: () => void;
   onClose: () => void;
 }
 
 const VOLUMES: [MusicVolume, string][] = [['soft', 'Halk'], ['medium', 'Közepes'], ['loud', 'Hangos']];
 
-export function MusicDialog({ music, listening, playing, onPick, onVolume, onRemove, onToggle, onClose }: Props) {
+export function MusicDialog({ music, listening, playing, onPick, onVolume, onRemove, at, parts, onPart, onPartVolume, onPartRemove, onToggle, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
 
-  const pick = async (file: File) => {
+  const more = useRef<HTMLInputElement>(null);
+  const pick = async (file: File | null, use: (file: File) => Promise<void> = onPick) => {
     setBusy(true);
     setError(null);
     try {
-      await onPick(file);
+      await (file ? use(file) : onPart(null));
     } catch (problem) {
       setError((problem as Error).message);
     } finally {
@@ -47,6 +56,11 @@ export function MusicDialog({ music, listening, playing, onPick, onVolume, onRem
         const file = e.target.files?.[0];
         e.target.value = '';
         if (file) void pick(file);
+      }} />
+      <input ref={more} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" hidden data-testid="more-music-input" onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void pick(file, onPart);
       }} />
       {error && <p className="error" role="alert">{error}</p>}
       {music && !busy ? (
@@ -80,6 +94,27 @@ export function MusicDialog({ music, listening, playing, onPick, onVolume, onRem
             <Icon name="music" />{busy ? 'Betöltöm a zenét…' : 'Zene kiválasztása'}
           </button>
         </>
+      )}
+      {!busy && parts.length > 0 && (
+        <ul className="song-parts" aria-label="Zeneváltások">
+          {parts.map(({ at: from, part }) => (
+            <li key={part.id}>
+              <div><strong>{formatTime(from, false)} után</strong><span>{part.song ? part.song.name : 'nem szól zene'}</span></div>
+              {part.song && (
+                <select aria-label={`${part.song.name} hangereje`} value={part.song.volume} onChange={(e) => onPartVolume(part.id, e.target.value as MusicVolume)}>
+                  {VOLUMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              )}
+              <button type="button" className="icon-btn" aria-label={`Váltás törlése: ${formatTime(from, false)}`} onClick={() => onPartRemove(part.id)}><Icon name="trash" size={18} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!busy && (music || parts.length > 0) && at > 0.5 && !parts.some((p) => Math.abs(p.at - at) < 0.5) && (
+        <div className="song-tools">
+          <button type="button" className="choice" onClick={() => more.current?.click()}><Icon name="plus" size={18} />Innentől más zene: {formatTime(at, false)}</button>
+          <button type="button" className="choice" onClick={() => void pick(null)}>Innentől ne szóljon</button>
+        </div>
       )}
     </dialog>
   );

@@ -1,5 +1,5 @@
 import { duckAt } from '../audio/duck';
-import type { PlacedSound } from '../model/sounds';
+import { duckOf, type PlacedSound } from '../model/sounds';
 import { gainOf, isMuted, locate, speedOf } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 
@@ -49,7 +49,7 @@ export class SoundPlayer {
 
   /** A videó hangereje: narráció alatt lehalkul. */
   videoVolume(time: number): number {
-    return this.content.sounds.length ? duckAt(this.content.sounds.map(({ from, to, item }) => ({ from, to, duck: item.kind === 'voice' })), time) : 1;
+    return this.content.sounds.length ? duckAt(this.content.sounds.map(({ from, to, item }) => ({ from, to, duck: duckOf(item) })), time) : 1;
   }
 
   /** Lejátszáskor, még a kattintás közben hívandó, különben az iPhone nem engedi megszólalni. */
@@ -71,7 +71,9 @@ export class SoundPlayer {
 
   sync(time: number) {
     if (!this.playing) return;
-    if (this.context && this.base && Math.abs(this.base.time + this.context.currentTime - this.base.clock - time) > DRIFT) this.schedule(time);
+    // Gyorsított nézésnél csak a beszéd szól; a többi folyton elcsúszna.
+    if (this.rate !== 1) this.stop();
+    else if (this.context && this.content.sounds.length && (!this.base || Math.abs(this.base.time + this.context.currentTime - this.base.clock - time) > DRIFT)) this.schedule(time);
     this.follow(time);
   }
 

@@ -24,8 +24,8 @@ export function SoundDialog({ value, at, onRead, onAdd, onGain, onRemove, onClos
   const playing = useRef<HTMLAudioElement | null>(null);
   const [media, setMedia] = useState<Source | null>(null);
   const [gain, setGain] = useState(value?.gain ?? 0.7);
-  /** A narráció a felvételkor mért hangerejéhez képest állítható. */
-  const unit = value?.kind === 'voice' ? value.gain / 0.7 : 1;
+  /** A narráció a felvételkor mért, a sípszó a beállított hangerejéhez képest állítható. */
+  const unit = value && value.kind !== 'effect' ? value.gain / 0.7 : 1;
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     dialog.current?.showModal();

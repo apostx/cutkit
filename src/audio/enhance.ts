@@ -3,6 +3,7 @@ import { boostFor, deepClean } from './deep';
 import { loadDeep } from './deepModel';
 import { Denoiser, NoiseProfiler } from './denoise';
 import { Limiter } from './limiter';
+import { Voice } from './voice';
 import { Gain, LoudnessMeter, RATE, integratedLoudness, levelingGains } from './loudness';
 import { soundDuration, type Pcm, type PlacedSegment, type Stage } from './pcm';
 import { renderPcm } from './render';
@@ -14,9 +15,11 @@ export interface Enhance {
   denoise: boolean;
   /** Erős zajszűrés: szélre és utcazajra is, neurális hálóval. */
   strong?: boolean;
+  /** Teltebb beszédhang: hangszín, sziszegésfogó, enyhe kompresszor. */
+  voice?: boolean;
 }
 
-export const isEnhancing = (e: Enhance | null | undefined): e is Enhance => !!e && (e.level || e.denoise);
+export const isEnhancing = (e: Enhance | null | undefined): e is Enhance => !!e && (e.level || e.denoise || !!e.voice);
 
 export interface Enhancer {
   /** A hang előkészítése a lánc előtt; az erős zajszűrés itt van, mert nem tud azonnal felelni. */
@@ -54,7 +57,7 @@ export async function prepareEnhancer(
 ): Promise<Enhancer> {
   const total = soundDuration(sound) * RATE;
   const strong = enhance.denoise && !!enhance.strong;
-  const passes = Number(enhance.denoise) + Number(enhance.level);
+  const passes = Number(enhance.denoise) + Number(enhance.level) + Number(!!enhance.voice);
   let clean = (input: AsyncIterable<Pcm>): AsyncIterable<Pcm> => input;
   let pass = 0;
   const listen = async (stages: Stage[], use: (block: Pcm, position: number) => void) => {
@@ -80,18 +83,22 @@ export async function prepareEnhancer(
     }
     return sound[low];
   };
-  const noise = new Map<string, Float32Array | null>();
-  if (strong) {
-    // Előbb meg kell tudni, milyen halk a beszéd: a háló csak a szokásos szinten ismeri fel.
+  /** Felvételenként, milyen hangos a beszéd. */
+  const loudnesses = async (stages: Stage[]) => {
     const meters = new Map<string, LoudnessMeter>();
-    await listen([], (block, position) => {
+    await listen(stages, (block, position) => {
       const { sourceId, muted, fixed } = segmentAt(position);
       if (muted || fixed) return;
       let meter = meters.get(sourceId);
       if (!meter) meters.set(sourceId, meter = new LoudnessMeter());
       meter.add(block);
     });
-    const boosts = new Map([...meters].map(([id, meter]) => [id, boostFor(integratedLoudness(meter.energies))]));
+    return new Map([...meters].map(([id, meter]) => [id, integratedLoudness(meter.energies)]));
+  };
+  const noise = new Map<string, Float32Array | null>();
+  if (strong) {
+    // Előbb meg kell tudni, milyen halk a beszéd: a háló csak a szokásos szinten ismeri fel.
+    const boosts = new Map([...await loudnesses([])].map(([id, loudness]) => [id, boostFor(loudness)]));
     const model = await loadDeep();
     clean = (input) => deepClean(input, model, (frame) => {
       const { sourceId, fixed } = segmentAt(frame);
@@ -108,8 +115,16 @@ export async function prepareEnhancer(
     });
     profilers.forEach((profiler, id) => noise.set(id, profiler.result()));
   }
-  const cleaning = (): Stage[] =>
+  const quiet = (): Stage[] =>
     enhance.denoise && !strong ? [new Denoiser((frame) => noise.get(segmentAt(frame).sourceId) ?? null)] : [];
+  // A kompresszor a zajt is felhozná, ezért a beszéd szintjét már a megtisztított hangon mérjük.
+  const levels = enhance.voice ? await loudnesses(quiet()) : null;
+  const levelAt = (frame: number) => {
+    const { sourceId, fixed } = segmentAt(frame);
+    const loudness = fixed ? undefined : levels?.get(sourceId);
+    return loudness !== undefined && Number.isFinite(loudness) ? 10 ** (loudness / 20) : null;
+  };
+  const cleaning = (): Stage[] => [...quiet(), ...(levels ? [new Voice(levelAt)] : [])];
 
   let gains: Float32Array | null = null;
   let loudness: number | null = null;
@@ -125,6 +140,6 @@ export async function prepareEnhancer(
     stages: () => gains
       // -1,5 dB: a tömörítés után se legyen túlvezérlés. 5 ms előretekintés, kb. 80 ms visszaengedés.
       ? [...cleaning(), new Gain(gains), new Limiter(10 ** (-1.5 / 20), 240, 1 / 3800)]
-      : cleaning(),
+      : levels ? [...cleaning(), new Limiter(10 ** (-1.5 / 20), 240, 1 / 3800)] : cleaning(),
   };
 }

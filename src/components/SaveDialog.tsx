@@ -15,7 +15,7 @@ import type { PathPoint } from '../model/path';
 import type { Project } from '../model/project';
 import type { PlacedShort, ShortFormat, ShortMark } from '../model/shorts';
 import type { PlacedSound } from '../model/sounds';
-import type { PlacedTitle, Title } from '../model/titles';
+import type { CaptionStyle, PlacedTitle, Title } from '../model/titles';
 import type { Clip, Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import { PictureRenderer } from '../picture/renderer';
@@ -77,6 +77,8 @@ export interface SaveProps {
   /** Azonos `merge` jelű módosítások egy lépésben vonhatók vissza. */
   onCaptions: (change: (old: Title[]) => Title[], merge?: string) => void;
   spokenColor: string | null;
+  captionStyle: CaptionStyle;
+  onCaptionStyle: (style: CaptionStyle) => void;
   onSpokenColor: (color: string | null) => void;
   /** A leírt beszéd, és a még hiányzó rész leírása. */
   transcript: Transcript;

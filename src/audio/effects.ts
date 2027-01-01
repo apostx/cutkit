@@ -55,6 +55,9 @@ export const EFFECTS: { id: string; name: string; render: () => Float32Array<Arr
   },
 ];
 
+/** A kisípolt szó hangja: 1 kHz, elég hosszan egy mondathoz is. */
+export const beepSound = () => Float32Array.from({ length: 12 * RATE }, (_, i) => 0.7 * tone(1000, i / RATE));
+
 /** Hangfájl, hogy a projekttel együtt ugyanúgy menthető legyen, mint egy behozott hang. */
 export function toWav(samples: Float32Array, name: string): File {
   const view = new DataView(new ArrayBuffer(44 + samples.length * 2));

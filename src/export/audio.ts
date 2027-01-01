@@ -4,20 +4,19 @@ import {
 } from 'mediabunny';
 import { isEnhancing, prepareEnhancer, through, type AnalysisOptions, type Enhance } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
-import { planMusic, type MusicVolume, type Song, type Speech } from '../audio/music';
+import { planMusic, type MusicVolume, type Song, type SongWindow, type Speech } from '../audio/music';
 import { loopSong, measureSpeech, mixMusic } from '../audio/song';
 import { limited, mixSounds, type SoundJob } from '../audio/mix';
-import type { PlacedSegment } from '../audio/pcm';
+import type { Pcm, PlacedSegment } from '../audio/pcm';
 import { renderPcm } from '../audio/render';
 import { openSong, type OpenMedia } from '../media/open';
 
 /** A hang írása darabokban halad, hogy a kép mellett tudjon menni. Mindig azt adja vissza, meddig jutott. */
 export type AudioPump = AsyncGenerator<number, void, void>;
 
-/** Háttérzene a mentéshez. */
-export interface MusicTrack extends Song {
-  file: File;
-  volume: MusicVolume;
+/** Háttérzene a mentéshez: melyik szám mettől meddig szól. */
+export interface MusicTrack {
+  songs: (Song & SongWindow & { file: File; volume: MusicVolume })[];
   /** Amit már tudunk a felvételekről; a hiányzókat mentéskor hallgatjuk végig. */
   speech: Map<string, Speech>;
 }
@@ -80,8 +79,10 @@ export async function encodeAudio(
       speech.set(id, await measureSpeech(media.get(id)!, (ratio) => analysis.onProgress?.((i + ratio) / unknown.length), analysis.signal));
     }
   }
-  const song = music && await openSong(music.file);
-  const plan = music && planMusic(segments, speech, music, music.volume, enhance?.level === true, sounds.filter((s) => s.duck));
+  const songs = await Promise.all((music?.songs ?? []).map(async (song) => ({
+    audio: (await openSong(song.file)).audio,
+    plan: planMusic(segments, speech, song, song.volume, enhance?.level === true, sounds.filter((s) => s.duck === true), song),
+  })));
 
   if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate }))) {
     // Linuxos Chrome-ban és Firefoxban nincs beépített AAC-kódoló, ott a WASM-os változat ugrik be.
@@ -97,7 +98,7 @@ export async function encodeAudio(
     const raw = renderPcm(segments, media, sampleRate);
     const own = enhancer ? through(enhancer.clean(raw), enhancer.stages()) : raw;
     const voice = sounds.length ? mixSounds(own, sounds, sampleRate) : own;
-    const mixed = song && plan ? mixMusic(voice, loopSong(song.audio, sampleRate), plan, sampleRate) : sounds.length || segments.some((s) => (s.gain ?? 1) > 1) ? limited(voice) : voice;
+    const mixed = songs.length > 0 ? songs.reduce((under, { audio, plan }) => mixMusic(under, loopSong(audio, sampleRate), plan, sampleRate), voice as AsyncIterable<Pcm>) : sounds.length || segments.some((s) => (s.gain ?? 1) > 1) ? limited(voice) : voice;
     for await (const [left, right] of mixed) {
       const data = new Float32Array(left.length * 2);
       data.set(left);

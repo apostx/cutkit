@@ -13,7 +13,8 @@ import type { Dub, SoundItem } from './sounds';
 import { NO_FACES, type FaceMap, type HideFaces } from './faces';
 import type { ShortFormat, ShortMark } from './shorts';
 import { NO_TRANSCRIPT, type Transcript } from './transcript';
-import type { Title, TitleStyle } from './titles';
+import type { SongPart } from './songs';
+import type { CaptionStyle, Title, TitleStyle } from './titles';
 import type { Range } from '../audio/silence';
 import { clipLength, continues, newId, speedOf } from './timeline';
 import type { Clip, Music } from './types';
@@ -45,12 +46,16 @@ export interface Project {
   /** A leírt beszéd. Nem szerkesztés, ezért a visszavonás nem nyúl hozzá. */
   transcript: Transcript;
   /** A teljes videó felirata, és hogy a képre is rákerüljön-e. */
+  /** Ahol másik zenére vált, vagy elhallgat. */
+  songs: SongPart[];
   subtitles: Title[];
   /** Ugyanaz angolul, csak feliratfájlba. */
   english: Title[];
   showSubtitles: boolean;
   /** A feliratban az épp kimondott szó színe, vagy null, ha nincs kiemelve. */
   spokenColor: string | null;
+  /** Hogyan jelenjen meg a Shorts felirata. */
+  captionStyle: CaptionStyle;
   /** A felvételeken talált arcok. Ez sem szerkesztés. */
   faces: FaceMap;
   /** Színstílus a teljes videón, az intró és az outró kivételével; a LOOKS egyike. */
@@ -86,7 +91,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 
@@ -95,7 +100,7 @@ function moveSpots(project: Project, to: (spot: Spot) => Spot | null): Project {
   const move = <T extends Spot>(items: T[]): T[] => items.map((item) => ({ ...item, ...to(item) }));
   return {
     ...project,
-    titles: move(project.titles), captions: move(project.captions), subtitles: move(project.subtitles), english: move(project.english), inserts: move(project.inserts),
+    titles: move(project.titles), captions: move(project.captions), songs: move(project.songs), subtitles: move(project.subtitles), english: move(project.english), inserts: move(project.inserts),
     sounds: move(project.sounds), shorts: move(project.shorts), notes: move(project.notes), thumbs: move(project.thumbs), focuses: move(project.focuses), chapters: { ...project.chapters, items: move(project.chapters.items) },
   };
 }

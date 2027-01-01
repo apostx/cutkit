@@ -90,7 +90,7 @@ export interface StageContent {
 /** Minden, ami a lejátszó képe fölé kerül: bevágott képek és címek, ugyanazzal a rajzolással, mint a kész videóban. */
 export class StageLayer {
   private content: StageContent = { titles: [], inserts: [], sources: new Map() };
-  private images: { from: number; to: number; still: Still; image: TitleImage }[] = [];
+  private images: { from: number; to: number; still: Still; pop?: boolean; image: TitleImage }[] = [];
   private readonly live = new Map<string, Insertion>();
   private ratio = 16 / 9;
   private time = 0;

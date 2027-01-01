@@ -52,7 +52,12 @@ export interface PlacedTitle {
   title: Title;
   /** Feliratnál: az épp kimondott szó ezzel a színnel. */
   spokenColor?: string | null;
+  /** Feliratnál: hogyan jelenik meg. */
+  captionStyle?: CaptionStyle;
 }
+
+/** Egyszerű sor; szavanként felpattanó; az épp kimondott szó mögött színes doboz; az egész sor színes sávon. */
+export type CaptionStyle = 'plain' | 'pop' | 'box' | 'band';
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
 export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36', list: '#ff5a36', count: '#ffffff', sticker: '#ff5a36' };
@@ -60,6 +65,14 @@ export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */
 const SHORTEST = 0.3;
+/** A felpattanó szó ennyi idő alatt éri el a méretét. */
+const POP = 0.18;
+/** Mekkora a felpattanó szó a megjelenése után ennyivel: kicsiről indul, kicsit túllő, aztán megáll. */
+export function popScale(since: number): number {
+  const t = Math.min(1, Math.max(0, since / POP));
+  return t < 0.6 ? 0.6 + 0.52 * (t / 0.6) : 1.12 - 0.12 * ((t - 0.6) / 0.4);
+}
+
 const FADE_IN = 0.35;
 const FADE_OUT = 0.3;
 

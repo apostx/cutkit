@@ -1,5 +1,6 @@
 import { formatTime } from './format';
-import { anchor, locate, newId } from './timeline';
+import { anchor, locate, newId, totalDuration } from './timeline';
+import type { PlacedTitle } from './titles';
 import type { Clip } from './types';
 
 /** Fejezet kezdete. A felvétel idejéhez kötjük, így későbbi vágások után is a helyén marad. */
@@ -14,6 +15,8 @@ export interface Chapters {
   /** A 0:00-nál kezdődő fejezet címe; a YouTube mindig kér egyet az elejére. */
   intro: string;
   items: Chapter[];
+  /** A fejezet elején a címe a képen is megjelenik. */
+  shown?: boolean;
 }
 
 export const NO_CHAPTERS: Chapters = { intro: 'Bevezető', items: [] };
@@ -42,6 +45,21 @@ export function placeChapters({ intro, items }: Chapters, clips: readonly Clip[]
     })
     .sort((a, b) => a.at - b.at);
   return [{ id: null, at: 0, title: intro }, ...placed];
+}
+
+/** Ennyi ideig látszik a fejezet címe. */
+const CARD = 3.5;
+
+/** A fejezetcímek névtáblaként. Ahol a közelben már van kézzel írt névtábla, ott az marad. */
+export function chapterCards(chapters: Chapters, clips: readonly Clip[], own: readonly PlacedTitle[], color: string): PlacedTitle[] {
+  if (!chapters.shown) return [];
+  const total = totalDuration(clips);
+  return placeChapters(chapters, clips).flatMap(({ id, at, title }): PlacedTitle[] => {
+    const [from, to] = [at + 0.3, Math.min(total, at + 0.3 + CARD)];
+    if (!id || !title.trim() || to - from < 1 || own.some((t) => t.title.style === 'name' && t.from < to && t.to > from)) return [];
+    const chapter = chapters.items.find((c) => c.id === id)!;
+    return [{ from, to, title: { id: `fejezet ${id}`, sourceId: chapter.sourceId, time: chapter.time, length: CARD, style: 'name', text: title.trim(), sub: '', color } }];
+  });
 }
 
 /** A YouTube leírásába illeszthető lista. */

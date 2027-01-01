@@ -84,7 +84,7 @@ export function TidyDialog({ clips, sources, transcript, onWrite, onTidy, onClos
       want.hums && hums.count > 0 && `${hums.count} „ööö”`,
     ].filter(Boolean).join(' és ');
     const sound = want.level || want.denoise;
-    onTidy(ranges, { level: want.level, denoise: want.denoise, ...(want.denoise && savedEnhance().strong && { strong: true }) },
+    onTidy(ranges, { level: want.level, denoise: want.denoise, ...(want.denoise && savedEnhance().strong && { strong: true }), ...(savedEnhance().voice && { voice: true }) },
       `${parts ? `Kivettem: ${parts}, ${formatTime(saved)} lett rövidebb; visszavonható. ` : ''}${sound ? 'A hangot mentéskor javítom.' : ''}`.trim());
     dialog.current?.close();
   };

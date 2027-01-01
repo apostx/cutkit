@@ -11,7 +11,7 @@ import type { PlacedCover } from '../model/covers';
 import { placeDissolves } from '../model/dissolves';
 import type { PlacedLogo } from '../model/logo';
 import type { PlacedInsert } from '../model/inserts';
-import type { PlacedSound } from '../model/sounds';
+import { duckOf, type PlacedSound } from '../model/sounds';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
 import type { PlacedFocus } from '../model/focus';
@@ -193,7 +193,7 @@ export function useExport() {
         }] : [])],
         ghosts: placeDissolves(segments).map((ghost) => ({ ...ghost, file: ghost.sourceId ? request.sources.get(ghost.sourceId)!.file : null })),
         sounds: [...request.sounds.map(({ from, to, item }) => (
-          { from, to, start: item.start, file: request.sources.get(item.mediaId)!.file, gain: item.gain, duck: item.kind === 'voice' })),
+          { from, to, start: item.start, file: request.sources.get(item.mediaId)!.file, gain: item.gain, duck: duckOf(item) })),
         ...request.inserts.filter(({ insert }) => insert.sound).map(({ from, to, insert: { mediaId, start } }) => (
           { from, to, start, file: request.sources.get(mediaId)!.file, gain: 1 }))],
         destination,

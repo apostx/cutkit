@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TITLE_COLORS, type PlacedTitle } from '../model/titles';
+import { TITLE_COLORS, type CaptionStyle, type PlacedTitle } from '../model/titles';
 import type { Segment } from '../model/types';
 import { SpeechGate, SpeechInfo, useSpeech } from './SpeechModule';
 import { WritingProgress, useWriting } from './Writing';
@@ -20,11 +20,14 @@ interface Props {
   onSeek: (time: number) => void;
   spokenColor: string | null;
   onSpokenColor: (color: string | null) => void;
+  captionStyle: CaptionStyle;
+  onCaptionStyle: (style: CaptionStyle) => void;
 }
 
+const STYLES: [CaptionStyle, string][] = [['plain', 'Egyszerű'], ['pop', 'Felpattanó'], ['box', 'Dobozos'], ['band', 'Sávos']];
 const SPOKEN_COLORS = TITLE_COLORS.filter(([color]) => color !== '#ffffff');
 
-export function CaptionPanel({ missing, onWrite, lines, time, onLines, onText, onClear, onSeek, spokenColor, onSpokenColor }: Props) {
+export function CaptionPanel({ missing, onWrite, lines, time, onLines, onText, onClear, onSeek, spokenColor, onSpokenColor, captionStyle, onCaptionStyle }: Props) {
   const ready = useSpeech().name === 'ready';
   const writing = useWriting();
   const [silent, setSilent] = useState(false);
@@ -72,15 +75,19 @@ export function CaptionPanel({ missing, onWrite, lines, time, onLines, onText, o
             {doubtful > 0 ? `Javítsd ki, ami hibás. ${doubtful} sort sárgával megjelöltem, ott a legvalószínűbb a hiba, de a többit is olvasd el.` : 'Javítsd ki, ami hibás. Az üresen hagyott sor nem jelenik meg.'}
           </p>
           <CaptionLines ref={list} lines={lines} time={time} onSeek={onSeek} onText={onText} />
-          <label className="check">
+          <fieldset className="sizes">
+            <legend>Stílus</legend>
+            {STYLES.map(([id, label]) => <button type="button" key={id} aria-pressed={captionStyle === id} onClick={() => onCaptionStyle(id)}>{label}</button>)}
+          </fieldset>
+          {(captionStyle === 'plain' || captionStyle === 'pop') && <label className="check">
             <input type="checkbox" checked={spokenColor !== null} onChange={(e) => onSpokenColor(e.target.checked ? SPOKEN_COLORS[0][0] : null)} />
             <span>Az épp kimondott szó kiemelése</span>
-          </label>
-          {spokenColor !== null && (
+          </label>}
+          {(spokenColor !== null || captionStyle === 'box' || captionStyle === 'band') && (
             <fieldset className="swatches">
-              <legend>A kiemelés színe</legend>
+              <legend>{captionStyle === 'box' ? 'A doboz színe' : captionStyle === 'band' ? 'A sáv színe' : 'A kiemelés színe'}</legend>
               {SPOKEN_COLORS.map(([color, name]) => (
-                <button type="button" key={color} aria-label={name} aria-pressed={color === spokenColor} style={{ background: color }} onClick={() => onSpokenColor(color)} />
+                <button type="button" key={color} aria-label={name} aria-pressed={color === (spokenColor ?? SPOKEN_COLORS[0][0])} style={{ background: color }} onClick={() => onSpokenColor(color)} />
               ))}
             </fieldset>
           )}
