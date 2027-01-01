@@ -4,9 +4,11 @@ import {
 } from 'mediabunny';
 import { isEnhancing, prepareEnhancer, through, type AnalysisOptions, type Enhance } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
-import { loopSong, measureSpeech, mixMusic, planMusic, type MusicVolume, type Song, type Speech } from '../audio/music';
+import { planMusic, type MusicVolume, type Song, type Speech } from '../audio/music';
+import { loopSong, measureSpeech, mixMusic } from '../audio/song';
 import { limited, mixSounds, type SoundJob } from '../audio/mix';
-import { renderPcm, type PlacedSegment } from '../audio/pcm';
+import type { PlacedSegment } from '../audio/pcm';
+import { renderPcm } from '../audio/render';
 import { openSong, type OpenMedia } from '../media/open';
 
 /** A hang írása darabokban halad, hogy a kép mellett tudjon menni. Mindig azt adja vissza, meddig jutott. */

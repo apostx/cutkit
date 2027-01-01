@@ -2185,6 +2185,40 @@ test('képernyőfelvétel: a kamera a sarokba kerül, és vágás után is együ
   await expect(page.getByRole('button', { name: 'Bevágás módosítása: Kamera' })).toBeVisible();
 });
 
+test.describe('az ablakok külön töltődnek', () => {
+  test.use({ serviceWorkers: 'block' }); // különben a már eltett példányt adná
+
+  test('ha egy ablak nem tud betöltődni, a szerkesztő attól még megy', async ({ page }) => {
+    await page.route(/SpeedDialog/, (route) => route.abort());
+    await open(page);
+    await useTool(page, 'Sebesség');
+    const alert = page.getByRole('alert').filter({ hasText: 'nem sikerült betölteni' });
+    await expect(alert).toBeVisible();
+    await alert.getByRole('button', { name: 'Bezárás' }).click();
+    await expect(alert).toHaveCount(0);
+    await step(page, 15);
+    await page.keyboard.press('s');
+    await expect(page.locator('.clip')).toHaveCount(2);
+  });
+
+  test('amíg egy ablak töltődik, az Esc már bezárja', async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(/SpeedDialog/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await open(page);
+    await useTool(page, 'Sebesség');
+    await page.keyboard.press('Escape');
+    release();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await useTool(page, 'Sebesség');
+    await expect(page.getByRole('dialog', { name: /Sebesség/ })).toBeVisible();
+  });
+});
+
 test('egyszerű nézet: alapból hat gomb, a többi leírással egy listában, és ami kell, kitűzhető', async ({ page }) => {
   await open(page);
   const bar = page.getByRole('toolbar', { name: 'Vágás' }).getByRole('button');

@@ -1,7 +1,6 @@
 import type { Source } from '../model/types';
-import { openMedia } from '../media/open';
+import { grabber, reader } from '../media/lazy';
 import { suggest } from './correction';
-import { grabFrame } from './preview';
 import { PictureRenderer } from './renderer';
 
 export interface ThumbnailStyle {
@@ -17,6 +16,7 @@ const MAX_BYTES = 2_000_000;
 const FONT = "'Bricolage Grotesque Variable', 'Figtree Variable', sans-serif";
 
 export async function thumbnailFrame(source: Source, time: number, width = MAX_WIDTH): Promise<OffscreenCanvas> {
+  const [{ openMedia }, { grabFrame }] = await Promise.all([reader(), grabber()]);
   const media = await openMedia(source.file);
   try {
     return await grabFrame(media.video, time, width);

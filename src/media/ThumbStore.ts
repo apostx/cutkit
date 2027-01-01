@@ -1,6 +1,7 @@
-import { CanvasSink, EncodedPacketSink } from 'mediabunny';
+import type { CanvasSink, EncodedPacketSink } from 'mediabunny';
 import type { Source } from '../model/types';
-import { openMedia, type OpenMedia } from './open';
+import { reader } from './lazy';
+import type { OpenMedia } from './open';
 
 type Thumb = HTMLCanvasElement | OffscreenCanvas;
 interface Reader {
@@ -58,6 +59,7 @@ export class ThumbStore {
 
   private async open(source: Source): Promise<Reader | null> {
     try {
+      const { openMedia, pictures } = await reader();
       const media = await openMedia(source.file);
       if (!(await media.video.canDecode())) {
         media.input.dispose();
@@ -65,8 +67,7 @@ export class ThumbStore {
       }
       return {
         media,
-        canvases: new CanvasSink(media.video, { height: HEIGHT }),
-        packets: new EncodedPacketSink(media.video),
+        ...pictures(media.video, HEIGHT),
       };
     } catch {
       return null;

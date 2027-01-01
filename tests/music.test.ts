@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mixMusic, planMusic, songPosition, speechFrom, type Song, type Speech } from '../src/audio/music';
+import { planMusic, songPosition, speechFrom, type Song, type Speech } from '../src/audio/music';
+import { mixMusic } from '../src/audio/song';
 import { RATE } from '../src/audio/loudness';
 import { silence, type Pcm, type PlacedSegment } from '../src/audio/pcm';
 import { STEP } from '../src/audio/silence';

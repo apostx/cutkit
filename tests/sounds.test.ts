@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bestShift } from '../src/audio/align';
 import { EFFECTS, toWav } from '../src/audio/effects';
-import { DUCKED, duckAt } from '../src/audio/mix';
+import { DUCKED, duckAt } from '../src/audio/duck';
 import { planMusic } from '../src/audio/music';
 import { placeSounds, soundAt, withDubs, type SoundItem } from '../src/model/sounds';
 import { removeRanges } from '../src/model/timeline';

@@ -1,4 +1,4 @@
-import { duckAt } from '../audio/mix';
+import { duckAt } from '../audio/duck';
 import type { PlacedSound } from '../model/sounds';
 import { gainOf, isMuted, locate, speedOf } from '../model/timeline';
 import type { Clip, Source } from '../model/types';

@@ -1,6 +1,6 @@
 import type { OpenMedia } from '../media/open';
 import { Fft } from './fft';
-import { renderPcm } from './pcm';
+import { renderPcm } from './render';
 
 /**
  * Két, egyszerre készült hangfelvétel egymáshoz igazítása. Először a hangerő-ugrások mintázatát vetjük össze az egész

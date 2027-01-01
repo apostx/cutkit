@@ -2,7 +2,8 @@ import type { OpenMedia } from '../media/open';
 import { Denoiser, NoiseProfiler } from './denoise';
 import { Limiter } from './limiter';
 import { Gain, LoudnessMeter, RATE, integratedLoudness, levelingGains } from './loudness';
-import { renderPcm, soundDuration, type Pcm, type PlacedSegment, type Stage } from './pcm';
+import { soundDuration, type Pcm, type PlacedSegment, type Stage } from './pcm';
+import { renderPcm } from './render';
 
 export interface Enhance {
   /** Egyenletes, a YouTube-hoz illő hangerő. */

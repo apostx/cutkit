@@ -26,8 +26,6 @@ export interface Recording {
 /** Az MP4 a legjobb: gyorsan menthető, és mindenhol megy. */
 const TYPES = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 
-export const canRecordScreen = () => typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices;
-
 /** Érthető magyarázat a böngésző hibájára; null, ha a felhasználó egyszerűen meggondolta magát. */
 export function recordError(error: unknown, step: 'screen' | 'camera'): string | null {
   const name = (error as DOMException).name;

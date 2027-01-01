@@ -1,6 +1,8 @@
 import { openSong } from '../media/open';
+import { duckAt } from './duck';
 import { Limiter } from './limiter';
-import { renderPcm, type Pcm } from './pcm';
+import type { Pcm } from './pcm';
+import { renderPcm } from './render';
 
 /** Egy hang a videó hangja mellett, például egy bevágott videóé. */
 export interface SoundJob {
@@ -14,22 +16,8 @@ export interface SoundJob {
   duck?: boolean;
 }
 
-/** Ennyire halkul a videó hangja narráció alatt, és ennyi idő alatt. */
-export const DUCKED = 0.22;
-const RAMP = 0.35;
 /** Ennyi mintánként számoljuk újra. */
 const GRID = 480;
-
-/** A videó hangjának erősítése a narrációk körül. */
-export function duckAt(items: readonly Pick<SoundJob, 'from' | 'to' | 'duck'>[], time: number): number {
-  let gain = 1;
-  for (const { from, to, duck } of items) {
-    if (!duck || time < from - RAMP || time > to + RAMP) continue;
-    const near = Math.min(1, (time - from + RAMP) / RAMP, (to + RAMP - time) / RAMP);
-    gain = Math.min(gain, 1 - (1 - DUCKED) * near);
-  }
-  return gain;
-}
 
 const FADE = 0.015;
 

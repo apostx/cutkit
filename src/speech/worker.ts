@@ -1,5 +1,6 @@
 import * as ort from 'onnxruntime-web/wasm';
-import { placedLength, renderPcm, soundDuration, type PlacedSegment } from '../audio/pcm';
+import { placedLength, soundDuration, type PlacedSegment } from '../audio/pcm';
+import { renderPcm } from '../audio/render';
 import { RATE } from '../audio/loudness';
 import { findSilences, silenceMeter } from '../audio/silence';
 import { openSource, type SourceFile } from '../media/open';

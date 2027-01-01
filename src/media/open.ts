@@ -1,5 +1,5 @@
 import {
-  ADTS, BlobSource, FLAC, Input, MATROSKA, MP3, MP4, OGG, QTFF, WAVE, WEBM,
+  ADTS, BlobSource, CanvasSink, EncodedPacketSink, FLAC, Input, MATROSKA, MP3, MP4, OGG, QTFF, WAVE, WEBM,
   type InputAudioTrack, type InputVideoTrack,
 } from 'mediabunny';
 
@@ -51,3 +51,6 @@ export async function openSong(file: Blob): Promise<{ input: Input; audio: Input
     throw error;
   }
 }
+
+/** Kicsinyített képek és a kulcskockák helye, a filmszalaghoz. */
+export const pictures = (video: InputVideoTrack, height: number) => ({ canvases: new CanvasSink(video, { height }), packets: new EncodedPacketSink(video) });
