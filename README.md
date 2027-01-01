@@ -4,6 +4,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 
 - Több videó behozása, kettévágás, a széle levágása, törlés, sorrend, némítás, visszavonás
 - **Egyszerű nézet:** alapból csak a vágás gombjai látszanak. Minden más a „Több eszköz” listában van, egymondatos leírással; amit gyakran használsz, kitűzheted az eszköztárra
+- **Kereső és javaslatok:** a „Több eszköz” ablakban hétköznapi szavakkal is lehet keresni („halk”, „zajos”, „vízjel”). A program rövid mintákból megnézi a felvételt, és ha rázkódik, sötét, szemcsés, halk vagy zajos, ajánl hozzá eszközt. A küszöböket 21 felvételen állítottam be, köztük 8 valódin
 - **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264, HEVC és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Ha ezt az eszköz nem tudja (pl. nincs HEVC-kódolója), a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Mentés megadott méretre:** például „férjen bele 100 MB-ba”; a felbontást is ehhez választja, és ha a kódoló túllövi, kisebbel újrapróbálja (legfeljebb négyszer)
@@ -16,6 +17,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Kivágott részek:** minden, ami a felvételekből kimaradt, megnézhető, és egy gombbal visszatehető a helyére
 - **Hullámforma az idősávon:** a darabok alján látszik, hol szól a hang; a felvétel hangos részeihez mérve, így a halkan felvett beszéd is látszik
 - **Könnyű előnézet:** nagy (jellemzően 4K-s) felvételről kisebb, 960 képpontos másolat készül a háttérben, sűrű kulcskockákkal; a lejátszó azt mutatja, a mentés mindig az eredetiből készül
+- **Lépések:** minden módosítás névvel, sorban; bármelyikre vissza lehet ugrani, és onnan előre is
+- **Tárhely:** mi mennyi helyet foglal a böngészőben (letöltött modellek, félbehagyott vágások, előnézetek), és onnan törölhető
 - **Mentett változatok:** a vágás korábbi állapotai, névvel; folytatáskor a program magától is eltesz egyet
 - **Gyorsbillentyűk:** J-K-L, ugrás vágásról vágásra, szélek levágása; a `?` mutatja a listát
 - **Képes áttekintő:** a darabok képpel, húzással átrendezve, több darab egyszerre is kijelölhető (áthelyezés, hangerő, némítás, törlés); **jegyzetek** az idősávon; **beállítás átvitele** a többi darabra
@@ -66,6 +69,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Külön mikrofon:** a diktafonnal vagy telefonnal felvett hang a két hang mintázata alapján a videóhoz igazodik, és annak hangja helyett szól
 - **Állandó intró és outró:** egyszer kell beállítani, utána új videónál magától bekerül (kikapcsolható). Ha más a formátuma, mint a felvételé, H.264, HEVC és VP9 esetén gyors mentésnél csak az intró kódolódik újra, a felvétel érintetlen marad. Legfeljebb 200 MB; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **YouTube-hoz** (a Mentés ablak fülein):
+  - *Feltöltőcsomag:* a videó, az összegyűjtött Shortsok, a bélyegképek, a feliratfájlok és a leírás egy menetben, gépen egy mappába
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc; ugyanitt 4:5-ös és négyzetes is az Instagramhoz
   - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet. A felismerőt (660 MB) külön gombbal, egyszer kell letölteni, közben tovább lehet dolgozni; kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
   - *Kiemelt szó és feliratstílusok:* az épp kimondott szó más színű; a felirat lehet egyszerű, szavanként felpattanó, dobozos vagy színes sávos

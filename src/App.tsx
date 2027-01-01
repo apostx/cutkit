@@ -31,7 +31,7 @@ import { clearStoredExports, measureMotion, measureSong, measureSpeech } from '.
 import { isPhone } from './device';
 import { ThumbStore } from './media/ThumbStore';
 import { probe } from './media/probe';
-import { cancelProxies, findProxies, makeProxies, removeProxies, wantsProxy } from './media/proxy';
+import { cancelProxies, findProxies, finishedProxies, makeProxies, removeProxies, wantsProxy } from './media/proxy';
 import { WaveStore } from './media/waves';
 import { commandOf, fasterPace, type Command } from './model/keys';
 import { formatTime, resolutionLabel } from './model/format';
@@ -80,6 +80,8 @@ const GrainDialog = lazily(() => import('./components/GrainDialog').then((m) => 
 const SplitDialog = lazily(() => import('./components/SplitDialog').then((m) => m.SplitDialog));
 const RetakesDialog = lazily(() => import('./components/RetakesDialog').then((m) => m.RetakesDialog));
 const PaceDialog = lazily(() => import('./components/PaceDialog').then((m) => m.PaceDialog));
+const StepsDialog = lazily(() => import('./components/StepsDialog').then((m) => m.StepsDialog));
+const StorageDialog = lazily(() => import('./components/StorageDialog').then((m) => m.StorageDialog));
 const VersionsDialog = lazily(() => import('./components/VersionsDialog').then((m) => m.VersionsDialog));
 const ProxyDialog = lazily(() => import('./components/ProxyDialog').then((m) => m.ProxyDialog));
 const KeysDialog = lazily(() => import('./components/KeysDialog').then((m) => m.KeysDialog));
@@ -159,7 +161,9 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  /** A javaslatok közül jött: a képjavítás már bekapcsolva várja. */
+  const [savePicture, setSavePicture] = useState(false);
+  const [dialog, setDialog] = useState<'tools' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -854,6 +858,20 @@ export function App() {
     </div>
   );
 
+  const dropProxies = async () => {
+    const gone = [...proxies];
+    setProxies(new Map());
+    gone.forEach(([, url]) => URL.revokeObjectURL(url));
+    await removeProxies([...finishedProxies()]);
+  };
+  const storage = dialog === 'storage' && (
+    <StorageDialog projectId={projectId.current} onClose={() => setDialog(null)} onRemoveProxies={dropProxies}
+      onDeleteProject={async (id) => {
+        await save(); // a törléskor a gazdátlan fájlok is elmennek: előbb legyen leírva, mi kell
+        await deleteProject(id);
+        setRecent(await listProjects());
+      }} />
+  );
   const prompter = dialog === 'prompter' && (
     <PrompterDialog onClose={() => setDialog(null)} onDone={(source) => {
       setDialog(null); // a kezdőlapról indítva a szerkesztő már új ablakot nyitna
@@ -868,7 +886,7 @@ export function App() {
       if (file) void openBundle(file);
     }} /><Start busy={busy} recent={recent} missing={missing} onPick={() => { setGuide(null); pick(); }} onSample={() => { setGuide('tour'); addSample(); }} onGuide={(kind) => { setGuide(kind); pick(); }} onRecord={canRecordScreen() ? () => setDialog('record') : undefined} onPrompter={canRecordCamera() ? () => setDialog('prompter') : undefined} onBundle={() => bundleInput.current?.click()}
       onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
-      onCancelResume={() => { resuming.current = null; setMissing(null); }} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{notice}</>;
+      onCancelResume={() => { resuming.current = null; setMissing(null); }} onStorage={() => setDialog('storage')} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{storage}{notice}</>;
   }
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
@@ -946,7 +964,9 @@ export function App() {
     overview: { run: () => openTool('overview'), blocked: noClip },
     note: { run: () => { setEditedNote(null); openTool('note'); }, blocked: noClip, used: notes.length > 0 },
     copy: { run: () => openTool('copy'), blocked: noClip ?? (currentClip?.fixed || currentClip?.freeze ? 'Intróról, outróról és álló képről nem lehet átvinni.' : copyTargets(clips, current, false).length ? undefined : 'Nincs másik darab, amire át lehetne vinni.') },
+    steps: { run: () => openTool('steps'), blocked: history.past.length + history.future.length < 2 ? 'Még nem módosítottál semmit.' : undefined },
     versions: { run: () => openTool('versions') },
+    storage: { run: () => openTool('storage') },
     proxy: { run: () => openTool('proxy'), blocked: bulky.length > 0 || proxies.size > 0 ? undefined : 'Nincs rá szükség: ezek a felvételek nem nagyok.', used: proxies.size > 0 },
     ...(!phone && { keys: { run: () => openTool('keys') } }),
     tidy: { run: () => openTool('tidy'), blocked: quiet },
@@ -1238,6 +1258,8 @@ export function App() {
         );
       })()}
       {dialog === 'keys' && <KeysDialog onClose={() => setDialog(null)} />}
+      {storage}
+      {dialog === 'steps' && <StepsDialog history={history} onClose={() => setDialog(null)} onJump={(to) => { pause(); setMessage(null); unsaved.current = true; dispatch({ type: 'jump', to }); }} />}
       {dialog === 'versions' && projectId.current && (
         <VersionsDialog projectId={projectId.current} project={project} onClose={() => setDialog(null)}
           onRestore={async ({ edits, name }) => {
@@ -1254,12 +1276,7 @@ export function App() {
       {dialog === 'proxy' && (
         <ProxyDialog wanting={bulky} ready={proxies.size} onClose={() => setDialog(null)}
           onMake={() => makeProxies(bulky, (id, url) => setProxies((old) => new Map(old).set(id, url)))}
-          onRemove={() => {
-            const gone = [...proxies];
-            setProxies(new Map());
-            gone.forEach(([, url]) => URL.revokeObjectURL(url));
-            void removeProxies(gone.map(([id]) => id));
-          }} />
+          onRemove={() => void dropProxies()} />
       )}
       {dialog === 'copy' && currentClip && (
         <CopyDialog clips={clips} index={current} source={sources.get(currentClip.sourceId)!} onClose={() => setDialog(null)}
@@ -1420,7 +1437,20 @@ export function App() {
           music={track} sounds={placedSounds} english={english} onEnglish={(next, merge) => change(({ english: old }) => ({ english: next(old) }), merge)}
           shown={showSubtitles} onShown={(on) => change({ showSubtitles: on })} onClose={() => setDialog(null)} />
       )}
-      {dialog === 'tools' && <ToolsDialog states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} />}
+      {dialog === 'tools' && (
+        <ToolsDialog clips={clips} sources={sources} states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} onSaveTab={openSave}
+          facts={{ bars: !!tools.frame && !tools.frame.blocked && !tools.frame.used && hasOddClip(clips, sources, frame), bulky: bulky[0]?.id ?? null, single: clips.length < 3 ? total : 0 }}
+          onAdvice={(cure, sourceId) => {
+            if (cure === 'light') {
+              setSavePicture(true);
+              return openSave('video');
+            }
+            // Ami egy darabról szól, ahhoz előbb odaállunk.
+            const at = sourceId && currentClip?.sourceId !== sourceId ? clips.findIndex((c) => c.sourceId === sourceId && !c.fixed && !c.freeze) : -1;
+            if (at >= 0) seek(clipStart(clips, at) + 0.001);
+            openTool(cure);
+          }} />
+      )}
       {(dialog === 'bookends' || dialog === 'style') && (
         <LibraryDialog part={dialog} clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
           makeStyle={(auto) => styleOf(project, library, auto)}
@@ -1527,15 +1557,16 @@ export function App() {
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
-          music={track} titles={placedTitles} subtitles={placedSubtitles} firstTab={saveTab} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
+          music={track} titles={placedTitles} subtitles={placedSubtitles} firstTab={saveTab} firstPicture={savePicture} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           about={project.about} onAbout={(about) => change({ about }, 'leiras')} thumbs={project.thumbs} onThumbs={(thumbs, merge) => change({ thumbs }, merge)}
+          scripts={[{ end: '', name: 'Magyar', lines: subtitles }, { end: '-en', name: 'angol', lines: english }]}
           focuses={placedFocuses} size={size} reframed={frame.shape === 'wide' && !!mainSource && canWiden(mainSource) || (frame.edges === 'blur' && hasOddClip(clips, sources, frame))} blurEdges={frame.edges === 'blur'} bar={bar} fitShort={project.fitShort} onFitShort={(fitShort) => change({ fitShort })}
           onCheck={() => openTool('check')}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
           faces={faces} onSearch={search} look={look} grades={tint.grades} format={format} onFormat={(value) => change({ format: value })} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}
           framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} transcript={spoken} onWrite={write} spokenColor={spokenColor} onSpokenColor={(color) => change({ spokenColor: color })} captionStyle={captionStyle} onCaptionStyle={(style) => change({ captionStyle: style })} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
-          onClose={() => setDialog((open) => (open === 'export' ? null : open))} />
+          onClose={() => { setSavePicture(false); setDialog((open) => (open === 'export' ? null : open)); }} />
       )}
       {dialog === 'bloopers' && (
         <BlooperDialog clips={clips} sources={sources} onClose={() => setDialog(null)}

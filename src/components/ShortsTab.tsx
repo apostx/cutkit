@@ -3,13 +3,11 @@ import { isPhone } from '../device';
 import { formatBytes, formatTime } from '../model/format';
 import { toSearch } from '../faces/search';
 import type { Range } from '../audio/silence';
-import { faceAt, followFaces, steady } from '../model/faces';
-import { compilePath, mergePoints, pathAt, setPoint, shiftPath } from '../model/path';
+import { faceAt, steady } from '../model/faces';
+import { mergePoints, pathAt, setPoint } from '../model/path';
 import { FORMATS, LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
-import { captionsFrom, cropSign, placeDrafts, placeTitles, sliceTitles, type PlacedTitle } from '../model/titles';
-import { sliceRange } from '../model/inserts';
-import { sliceSongs } from '../model/songs';
+import { captionsFrom, placeDrafts } from '../model/titles';
 import { StageLayer } from '../player/StageLayer';
 import { placeWords } from '../model/transcript';
 import { behindView, throughView } from '../model/view';
@@ -27,8 +25,8 @@ import { FitPreview } from './FitPreview';
 import { useFollow } from './useFollow';
 import { Icon } from './icons';
 import type { SaveProps, SaveSettings } from './SaveDialog';
-import type { ExportRequest } from './useExport';
-import { bitrateFor } from './VideoTab';
+import { bitrateFor } from './videoPlan';
+import { shortMaker, shortPath } from './shortMaker';
 
 /** Az idősáv azon részei, amik egyik részletbe sem esnek. */
 function outside(ranges: readonly Range[], total: number): Range[] {
@@ -54,7 +52,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const first = sources.get(mainSourceId(part.length ? part : clips))!;
   const shape = FORMATS.find(({ id }) => id === format)!;
   const window = cropWindow(first.width, first.height, shape.ratio);
-  const path = useMemo(() => (follow ? followFaces(faces, clips, follow.picks, window.width, first.width / first.height) : compilePath(framePath, clips)), [follow, faces, framePath, clips, window.width]);
+  const path = useMemo(() => shortPath({ follow, faces, framePath, clips }, window.width, first), [follow, faces, framePath, clips, window.width]);
   const crop = { x, ...(path.length > 0 && { path }) };
   const position = fitShort ? 0.5 : cropAt(crop, now, window.width);
   const clipNow = clips[locate(clips, now)?.index ?? 0];
@@ -103,23 +101,8 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
   const segments = toSegments(part);
   const drafts = useMemo(() => placeDrafts(captions, clips).filter((c) => c.from < to - 0.05 && c.to > from + 0.05), [captions, clips, from, to]);
-  /** A címek és a felirat. A rajzolt jelek a jelenethez tartoznak, ezért a kivágással együtt kell őket áthelyezni. */
-  const titlesFor = (fixedX: number): PlacedTitle[] => [
-    ...titles.flatMap((item) => {
-      if (!item.title.sign) return [item];
-      if (fitShort && window.width < 1) {
-        // A teljes kép középen áll, a jel vele együtt kicsinyedik.
-        const tall = shape.ratio / (first.width / first.height);
-        const place = (y: number) => 0.5 + (y - 0.5) * tall;
-        return [{ ...item, title: { ...item.title, sign: { ...item.title.sign, y1: place(item.title.sign.y1), y2: place(item.title.sign.y2) } } }];
-      }
-      const left = cropAt({ x: fixedX, ...(path.length > 0 && { path }) }, (item.from + item.to) / 2, window.width) * (1 - window.width);
-      const sign = cropSign(item.title.sign, left, (1 - window.height) / 2, window.width, window.height);
-      return sign ? [{ ...item, title: { ...item.title, sign } }] : [];
-    }),
-    ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor, captionStyle })),
-  ];
-  const onScreen = useMemo(() => titlesFor(x), [titles, captions, clips, spokenColor, captionStyle, path, x, fitShort, window.width, window.height]);
+  const { request, titlesFor } = shortMaker({ clips, sources, zoom, music, titles, inserts, covers, logo, sounds, focuses, bar, fitShort, format, captions, look, grades, spokenColor, captionStyle, canPicture, enhance, picture }, path);
+  const onScreen = useMemo(() => titlesFor(x, first), [titles, captions, clips, spokenColor, captionStyle, path, x, fitShort, window.width, window.height]);
   const searching = useSearch().name === 'searching';
   const writing = useWriting().name === 'writing' || searching;
   /** Követéshez a mostani részletet és a listán lévőket kell átnézni. */
@@ -144,35 +127,6 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const problem = length < 1 ? 'A vége az eleje után legyen, legalább 1 másodperccel.'
     : format === 'shorts' && length > LONGEST_SHORT + 0.5 ? 'Egy Shorts legfeljebb 3 perc lehet. Válassz rövidebb részt.' : null;
   const extras = [picture && 'képjavítás', enhance && 'hangjavítás', zooming && 'vágások elrejtése'].filter(Boolean);
-
-  /** A részletben szóló zenék; egyik sem félbevágva indul, hanem az elejéről. */
-  const tune = (a: number, b: number) => {
-    const songs = sliceSongs(music?.songs ?? [], a, b);
-    return music && songs.length > 0 ? { ...music, songs } : null;
-  };
-  /** Egy részlet mentése. Minden, ami a teljes videó idejében van, a részlet elejéhez igazodik. */
-  const request = (range: { from: number; to: number; x: number }, suffix = ''): ExportRequest => {
-    const chosen = removeRanges(clips, [{ from: 0, to: range.from }, { from: range.to, to: total }]);
-    const pieces = toSegments(chosen);
-    const main = sources.get(mainSourceId(chosen))!;
-    const fit = fitShort && cropWindow(main.width, main.height, shape.ratio).width < 1;
-    const output = shortSize(main, shape.ratio);
-    const files = [...new Set(chosen.map((c) => sources.get(c.sourceId)!))];
-    const rate = bitrateFor(output.width, output.height, Math.max(...files.map((s) => s.frameRate)), files);
-    return {
-      segments: pieces, sources, enhance, music: tune(range.from, range.to), picture: picture && canPicture, smart: false,
-      estimate: ((rate + 192_000) * (range.to - range.from)) / 8,
-      fileName: `${main.name}-${shape.suffix}${suffix}.mp4`,
-      titles: sliceTitles(titlesFor(range.x), range.from, range.to),
-      inserts: sliceRange(inserts, range.from, range.to),
-      covers: sliceRange(covers, range.from, range.to).map((c) => ({ ...c, path: shiftPath(c.path, range.from) })),
-      sounds: sliceRange(sounds, range.from, range.to),
-      logo: logo && { ...logo, range: { from: logo.range.from - range.from, to: logo.range.to - range.from } },
-      zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null, look, grades,
-      focuses: sliceRange(focuses, range.from, range.to), blurEdges: false, bar,
-      precise: { ...output, bitrate: rate, crop: { x: range.x, ratio: shape.ratio, ...(fit && { fit }), ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
-    };
-  };
 
   return (
     <>

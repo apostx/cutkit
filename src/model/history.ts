@@ -18,6 +18,8 @@ export type HistoryAction =
   /** Másik vágás megnyitása, vagy null-lal visszatérés a kezdőlapra. */
   | { type: 'open'; project: Project | null }
   | { type: 'undo' }
+  /** Ugrás egy lépésre: az állapot sorszáma a legrégebbitől számolva. */
+  | { type: 'jump'; to: number }
   | { type: 'redo' };
 
 const LIMIT = 200;
@@ -40,6 +42,10 @@ export function historyReducer(state: History, action: HistoryAction): History {
     }
     case 'open':
       return action.project ? { past: [EMPTY_PROJECT], present: action.project, future: [], merge: null } : emptyHistory;
+    case 'jump': {
+      const all = [...past, present, ...future];
+      return all[action.to] && action.to !== past.length ? { past: all.slice(0, action.to), present: all[action.to], future: all.slice(action.to + 1), merge: null } : state;
+    }
     case 'undo': {
       const previous = past[past.length - 1];
       return previous ? { past: past.slice(0, -1), present: previous, future: [present, ...future], merge: null } : state;

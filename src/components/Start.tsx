@@ -23,9 +23,10 @@ interface Props {
   onResume: (project: SavedProject) => void;
   onDelete: (project: SavedProject) => void;
   onCancelResume: () => void;
+  onStorage: () => void;
 }
 
-export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onPrompter, onResume, onDelete, onCancelResume }: Props) {
+export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onPrompter, onResume, onDelete, onCancelResume, onStorage }: Props) {
   if (missing) {
     return (
       <main className="start">
@@ -87,6 +88,7 @@ export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBund
           </section>
         )}
         <p className="hint">Másik gépen kezdted el? <button type="button" className="link" onClick={onBundle} disabled={busy}>Projektfájl megnyitása</button></p>
+        {recent.length > 0 && <p className="hint">Betelt a hely? <button type="button" className="link" onClick={onStorage} disabled={busy}>Tárhely megtekintése</button></p>}
       </div>
       <div className="start-strip" aria-hidden="true">
         <img src={naplemente} alt="" /><img src={vitorlas} alt="" /><img src={bringa} alt="" />

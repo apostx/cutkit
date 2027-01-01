@@ -21,6 +21,8 @@ export function balance(text: string): string[] {
 }
 
 /** Feliratfájl, amit a YouTube és a lejátszók is ismernek. */
+export const srtFile = (lines: readonly PlacedTitle[], name: string) => new File([toSrt(lines)], `${name}.srt`, { type: 'application/x-subrip' });
+
 export const toSrt = (lines: readonly PlacedTitle[]): string => lines
   .filter(({ title }) => title.text.trim())
   .map(({ from, to, title }, i) => `${i + 1}\r\n${stamp(from)} --> ${stamp(to)}\r\n${balance(title.text).join('\r\n')}\r\n`)

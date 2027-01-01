@@ -3574,3 +3574,112 @@ test('első megnyitás után net nélkül is elindul', async ({ page, context })
   await page.reload();
   await expect(page.getByRole('button', { name: 'Videó kiválasztása' })).toBeVisible();
 });
+
+test('eszközkereső és javaslatok: hétköznapi szóra is talál, és magától ajánl a felvételhez', async ({ page }) => {
+  await open(page, [join(import.meta.dirname, '../fixtures/remeg.mp4')]);
+  await page.getByRole('button', { name: 'Több eszköz' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Ajánlott: Remegés elsimítása' })).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole('searchbox').fill('halk');
+  const hits = dialog.getByRole('list', { name: 'Találatok' });
+  await expect(hits.getByRole('button', { name: 'Hangerő', exact: true })).toBeVisible();
+  await expect(hits.getByRole('button', { name: 'Logó', exact: true })).toHaveCount(0);
+  await dialog.getByRole('searchbox').fill('qqq');
+  await expect(dialog.getByText('Erre nem találtam eszközt.')).toBeVisible();
+  await dialog.getByRole('searchbox').fill('borító');
+  await hits.getByRole('button', { name: 'Bélyegkép' }).click();
+  await expect(page.getByRole('tab', { name: 'Bélyegkép' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Bezárás', exact: true }).click();
+  await page.getByRole('button', { name: 'Több eszköz' }).click();
+  await dialog.getByRole('button', { name: 'Ajánlott: Remegés elsimítása' }).click();
+  await expect(page.getByRole('heading', { name: 'Remegés elsimítása' })).toBeVisible();
+});
+
+test('lépések: bármelyikre vissza lehet ugrani, és onnan előre is', async ({ page }) => {
+  await open(page);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await useTool(page, 'Lépések');
+  const dialog = page.getByRole('dialog');
+  const steps = dialog.getByRole('listitem');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.first()).toContainText('Darab törlése');
+  await expect(steps.last()).toContainText('Megnyitás');
+  await steps.nth(1).getByRole('button').click();
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await steps.first().getByRole('button').click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await expect(steps.first()).toContainText('Most itt tartasz');
+});
+
+test('tárhely: látszik, mi mennyit foglal, és a régi vágás onnan is törölhető', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.summary')).toContainText('automatikusan mentve');
+  await useTool(page, 'Tárhely');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Most nyitva')).toBeVisible();
+  await expect(dialog.getByText('foglalt, a böngésző legfeljebb')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'CutKit, vissza a kezdőlapra' }).click();
+  await expect(page.getByRole('heading', { name: 'Félbehagyott vágások' })).toBeVisible();
+  await page.getByRole('button', { name: 'Tárhely megtekintése' }).click();
+  await expect(dialog.getByRole('listitem').first()).toContainText('1 MB');
+  await dialog.getByRole('button', { name: 'h264-aac törlése' }).click();
+  await dialog.getByRole('button', { name: 'h264-aac: biztosan törlöm' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Félbehagyott vágások' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Bezárás', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Félbehagyott vágások' })).toHaveCount(0);
+});
+
+test('feltöltőcsomag: videó, Shorts, bélyegkép, felirat és leírás egy menetben', async ({ page }, info) => {
+  const desktop = info.project.name === 'gep';
+  await page.addInitScript(() => {
+    Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('csomag', { create: true }) });
+  });
+  if (desktop) await fakeSpeech(page, [{ text: 'Szép', from: 0.5, to: 0.9, sure: 1 }, { text: 'napot.', from: 1, to: 1.5, sure: 1 }]);
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  const dialog = page.getByRole('dialog');
+  if (desktop) {
+    await useTool(page, 'Felirat');
+    await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+    await dialog.getByRole('button', { name: 'Leírom a videót' }).click();
+    await dialog.getByRole('button', { name: 'Felirat készítése' }).click();
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Csomag');
+  await expect(dialog.getByRole('checkbox', { name: /^Shorts/ })).toBeDisabled();
+  await tab(page, 'Shorts');
+  await slide(page, 'Hely a videóban', 2);
+  await page.getByRole('button', { name: 'Innen induljon' }).click();
+  await slide(page, 'Hely a videóban', 4);
+  await page.getByRole('button', { name: 'Eddig tartson' }).click();
+  await page.getByRole('button', { name: 'Felveszem a listára' }).click();
+  await tab(page, 'Bélyegkép');
+  await dialog.getByLabel('Felirat', { exact: true }).fill('BALATON');
+  await tab(page, 'Leírás');
+  await dialog.getByLabel(/Miről szól/).fill('Egy nap a Balatonnál.');
+  await tab(page, 'Csomag');
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(desktop ? 5 : 4);
+  await dialog.getByRole('button', { name: 'Elkészítem mindet' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a csomag' })).toBeVisible({ timeout: 45_000 });
+  const names = ['minta-vagott.mp4', 'minta-shorts-1.mp4', 'minta-belyegkep.jpg', ...(desktop ? ['minta.srt'] : []), 'minta-leiras.txt'];
+  if (!desktop) {
+    await expect(dialog.locator('.saved-item')).toHaveCount(4);
+    for (const [i, name] of names.entries()) await expect(dialog.locator('.saved-item').nth(i)).toContainText(name);
+    return;
+  }
+  await expect(dialog).toContainText(names.join(', '));
+  const read = (name: string) => page.evaluate(async (file) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('csomag');
+    return [...new Uint8Array(await (await (await folder.getFileHandle(file)).getFile()).arrayBuffer())];
+  }, name).then((bytes) => Buffer.from(bytes));
+  expect((await read('minta-leiras.txt')).toString()).toBe('Egy nap a Balatonnál.');
+  expect((await read('minta.srt')).toString()).toContain('Szép napot.');
+  expect((await read('minta-belyegkep.jpg')).subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+  const path = info.outputPath('rovid.mp4');
+  writeFileSync(path, await read('minta-shorts-1.mp4'));
+  expect((await inspect(path)).duration).toBeCloseTo(2, 1);
+});

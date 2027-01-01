@@ -9,6 +9,7 @@ import type { PlacedFocus } from '../model/focus';
 import type { WarpKind } from '../model/warp';
 import type { ProgressBar } from '../picture/bar';
 import type { Checkup } from '../model/check';
+import type { Inspection } from '../model/advice';
 import type { Region } from '../picture/follow';
 import type { Nudge, Strength } from '../picture/steady';
 import type { Segment, Source } from '../model/types';
@@ -110,6 +111,14 @@ export interface CheckJob {
   files: ({ id: string } & SourceFile)[];
 }
 
+/** Gyors ránézés egy felvételre, rövid mintákból: miben lehetne segíteni? */
+export interface InspectJob {
+  type: 'inspect';
+  file: { id: string } & SourceFile;
+  picture: Range[];
+  sound: Range[];
+}
+
 /** A kamera remegésének mérése egy darabon. */
 export interface MotionJob {
   type: 'motion';
@@ -166,6 +175,7 @@ export type WorkerMessage =
   | { type: 'follow'; points: FollowedPoint[] }
   | { type: 'motion'; plan: Nudge[] }
   | { type: 'checkup'; checkup: Checkup }
+  | { type: 'inspection'; inspection: Inspection }
   | { type: 'done' }
   | { type: 'error'; message: string };
 
@@ -246,7 +256,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -291,6 +301,12 @@ export const detectBloopers = (
 export const checkVideo = (segments: Segment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
   ask<Checkup>({ type: 'checkup', segments, files: filesOf(segments, sources) }, signal, (message, resolve) => {
     if (message.type === 'checkup') resolve(message.checkup);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
+
+export const inspectSource = (source: Source, windows: Pick<InspectJob, 'picture' | 'sound'>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Inspection>({ type: 'inspect', file: { id: source.id, ...fileOf(source) }, ...windows }, signal, (message, resolve) => {
+    if (message.type === 'inspection') resolve(message.inspection);
     else if (message.type === 'analysis') onProgress(message.ratio);
   });
 

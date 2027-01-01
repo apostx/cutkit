@@ -85,14 +85,24 @@ async function freeName(folder: FileSystemDirectoryHandle, name: string): Promis
   }
 }
 
-/** Több videó helye: gépen egy mappa, máshol a böngésző tárhelye. Null, ha a felhasználó meggondolta magát. */
-async function chooseDestinations(requests: readonly ExportRequest[]): Promise<(() => Promise<Destination>)[] | null> {
+/** Több fájl helye: gépen egy mappa, máshol a böngésző tárhelye. Null, ha a felhasználó meggondolta magát. */
+async function chooseDestinations(requests: readonly ExportRequest[]): Promise<{ videos: (() => Promise<Destination>)[]; /** Egy már kész, kicsi fájl elhelyezése. */ keep: (file: File) => Promise<SavedItem> } | null> {
   const picker = (window as SaveFilePicker).showDirectoryPicker;
   if (picker && !isPhone()) {
     try {
       const folder = await picker.call(window, { mode: 'readwrite' });
       // A fájl csak a sorra kerüléskor jön létre, így megszakításnál nem maradnak üres fájlok.
-      return requests.map(({ fileName }) => async () => ({ kind: 'file', handle: await folder.getFileHandle(await freeName(folder, fileName), { create: true }) }));
+      const place = async (name: string) => folder.getFileHandle(await freeName(folder, name), { create: true });
+      return {
+        videos: requests.map(({ fileName }) => async () => ({ kind: 'file', handle: await place(fileName) })),
+        keep: async (file) => {
+          const handle = await place(file.name);
+          const stream = await handle.createWritable();
+          await stream.write(file);
+          await stream.close();
+          return { file: null, name: handle.name };
+        },
+      };
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return null;
       throw error;
@@ -100,7 +110,7 @@ async function chooseDestinations(requests: readonly ExportRequest[]): Promise<(
   }
   const estimate = requests.reduce((sum, r) => sum + r.estimate, 0);
   await prepareStorage(estimate);
-  return requests.map(({ fileName }) => async () => ({ kind: 'storage', name: fileName }));
+  return { videos: requests.map(({ fileName }) => async () => ({ kind: 'storage', name: fileName })), keep: async (file) => ({ file, name: file.name }) };
 }
 
 async function prepareStorage(estimate: number) {
@@ -152,13 +162,16 @@ export function useExport() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  const run = async (requests: ExportRequest[]) => {
+  const run = async (requests: ExportRequest[], extras?: () => Promise<File[]>) => {
     let destinations: (() => Promise<Destination>)[] | null;
-    if (requests.length === 1) {
+    let keep: ((file: File) => Promise<SavedItem>) | null = null;
+    if (requests.length === 1 && !extras) {
       const only = await chooseDestination(requests[0]);
       destinations = only && [async () => only];
     } else {
-      destinations = await chooseDestinations(requests);
+      const chosen = await chooseDestinations(requests);
+      destinations = chosen?.videos ?? null;
+      keep = chosen?.keep ?? null;
     }
     if (!destinations) return;
     // Ne aludjon el a képernyő mentés közben: telefonon az leállítaná.
@@ -168,6 +181,7 @@ export function useExport() {
       for (const [i, request] of requests.entries()) {
         items.push(await make(request, await destinations[i](), requests.length > 1 ? `${i + 1}/${requests.length}` : null));
       }
+      for (const file of (await extras?.()) ?? []) items.push(await keep!(file));
       setStage({ name: 'saved', items });
     } finally {
       void lock?.release();
@@ -220,8 +234,9 @@ export function useExport() {
 
   return {
     stage,
-    start: (request: ExportRequest | ExportRequest[]) => {
-      run([request].flat()).catch((error) => setStage({ name: 'setup', error: error instanceof ExportCanceled ? undefined : (error as Error).message }));
+    /** `extras`: a videók után elkészülő kis fájlok (felirat, bélyegkép), amik melléjük kerülnek. */
+    start: (request: ExportRequest | ExportRequest[], extras?: () => Promise<File[]>) => {
+      run([request].flat(), extras).catch((error) => setStage({ name: 'setup', error: error instanceof ExportCanceled ? undefined : (error as Error).message }));
     },
     cancel: () => running.current?.cancel(),
     /** Nem videó, hanem már kész fájl (pl. bélyegkép) átadása. */

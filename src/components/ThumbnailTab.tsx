@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { combineGrades } from '../model/grade';
-import { lookOf } from '../model/looks';
 import { MOST_TEXTS, MOST_THUMBS, THUMB_COLORS, copyDesign, isPlain, newDesign, newText, type ThumbDesign, type ThumbText } from '../model/thumbs';
 import { anchor, locate } from '../model/timeline';
-import { isWhole } from '../model/view';
-import { NEUTRAL } from '../picture/correction';
-import { coverCanvas, coversAt } from '../picture/covers';
-import { containBox, drawFitted, hasBars } from '../picture/fill';
-import { PictureRenderer, WHOLE } from '../picture/renderer';
-import { composeThumbnail, encodeThumbnail, thumbnailFrame, type TextBox } from '../picture/thumbnail';
-import { drawView } from '../picture/view';
+import { composeThumbnail, type TextBox } from '../picture/thumbnail';
 import { Icon } from './icons';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
+import { THUMB_NAMES as NAMES, thumbFiles, thumbFrame } from './thumbFiles';
 
 interface Props extends SaveProps {
   canPicture: boolean;
@@ -22,9 +15,8 @@ interface Props extends SaveProps {
   onReady: (...files: File[]) => void;
 }
 
-const NAMES = ['A', 'B', 'C'];
-
 export function ThumbnailTab({ clips, sources, time, covers, look, grades, size, blurEdges, canPicture, designs, onDesigns, onReady }: Props) {
+  const scene = { clips, sources, covers, look, grades, size, blurEdges };
   const player = useRef<MiniPlayerHandle>(null);
   const here = (t: number) => {
     const { index, sourceTime } = locate(clips, t)!;
@@ -53,40 +45,13 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
   const change = (next: Partial<ThumbDesign>, merge?: string) => onDesigns(list.map((d) => (d.id === design.id ? { ...d, ...next } : d)), merge && `belyegkep ${design.id} ${merge}`);
   const setText = (id: string, next: Partial<ThumbText>, merge?: string) => change({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...next } : t)) }, merge && `${id} ${merge}`);
 
-  /** Amit a videóban kitakart, az a bélyegképen se látsszon. */
-  const frameOf = async (spot: Pick<ThumbDesign, 'sourceId' | 'time'>, at: number, width?: number) => {
+  const frameOf = async (spot: Pick<ThumbDesign, 'sourceId' | 'time'>, at: number, width: number) => {
     const key = `${spot.sourceId}@${spot.time.toFixed(3)}@${at.toFixed(3)}`;
-    const known = width && cache.current.get(key);
+    const known = cache.current.get(key);
     if (known) return known;
-    const frame = await thumbnailFrame(sources.get(spot.sourceId)!, spot.time, width);
-    coverCanvas(frame.getContext('2d')!, coversAt(covers, at, frame.width, frame.height));
-    const { view, fixed } = clips[locate(clips, at)!.index];
-    const [own, grade] = [lookOf(look), grades[spot.sourceId]];
-    const style = fixed ? null : grade ? { id: '', name: '', matrix: own ? combineGrades(own.matrix, grade) : grade } : own;
-    let done = frame;
-    if (!isWhole(view) || style) {
-      done = new OffscreenCanvas(frame.width, frame.height);
-      drawView(done.getContext('2d')!, frame, view, frame.width, frame.height);
-      if (style) {
-        const renderer = new PictureRenderer(frame.width, frame.height);
-        done.getContext('2d')!.drawImage(renderer.draw(done, NEUTRAL, WHOLE, style), 0, 0);
-        renderer.close();
-      }
-    }
-    const ratio = size.width / size.height;
-    if (hasBars(done.width / done.height, size.width, size.height)) {
-      // A bélyegkép is olyan alakú legyen, mint a videó.
-      const whole = new OffscreenCanvas(width ?? size.width, Math.round((width ?? size.width) / ratio));
-      const context = whole.getContext('2d', { alpha: false })!;
-      const box = containBox(done.width / done.height, whole.width, whole.height);
-      if (blurEdges) drawFitted(context, done, done.width, done.height, whole.width, whole.height);
-      else context.drawImage(done, box.x, box.y, box.width, box.height);
-      done = whole;
-    }
-    if (width) {
-      cache.current.set(key, done);
-      if (cache.current.size > 6) cache.current.delete(cache.current.keys().next().value!);
-    }
+    const done = await thumbFrame(scene, spot, at, width);
+    cache.current.set(key, done);
+    if (cache.current.size > 6) cache.current.delete(cache.current.keys().next().value!);
     return done;
   };
 
@@ -166,13 +131,7 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
     setBusy(true);
     setError(null);
     try {
-      const files: File[] = [];
-      for (const d of chosenOnes) {
-        const at = d.id === design.id ? now : placeOf(d);
-        const blob = await encodeThumbnail((await composeThumbnail(await frameOf(d, at), d)).picture);
-        const name = sources.get(d.sourceId)!.name;
-        files.push(new File([blob], `${name}-belyegkep${chosenOnes.length > 1 ? `-${NAMES[list.findIndex((x) => x.id === d.id)]}` : ''}.jpg`, { type: 'image/jpeg' }));
-      }
+      const files = await thumbFiles(scene, chosenOnes.map((d) => ({ design: d, at: d.id === design.id ? now : placeOf(d), name: chosenOnes.length > 1 ? `-${NAMES[list.findIndex((x) => x.id === d.id)]}` : '' })));
       onReady(...files);
     } catch (problem) {
       setError((problem as Error).message);

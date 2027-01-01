@@ -165,6 +165,22 @@ export async function listProjects(): Promise<SavedProject[]> {
   return kept;
 }
 
+/** A vágásokhoz eltett másolatok mérete. */
+export async function fileSizes(): Promise<Map<string, number>> {
+  const sizes = new Map<string, number>();
+  const request = (await open()).transaction('files').objectStore('files').openCursor();
+  await new Promise<void>((resolve, reject) => {
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return resolve();
+      sizes.set(String(cursor.key), (cursor.value as File).size);
+      cursor.continue();
+    };
+  });
+  return sizes;
+}
+
 export async function deleteProject(id: string) {
   const transaction = (await open()).transaction('projects', 'readwrite');
   transaction.objectStore('projects').delete(id);
@@ -260,6 +276,7 @@ export function matchSource(missing: SavedSource[], file: { name: string; size: 
  */
 const MADE = /^keszitett-(.+)\.render$/;
 export const madeName = (id: string) => `keszitett-${id}.render`;
+export const madeOf = (fileName: string) => MADE.exec(fileName)?.[1];
 
 async function findMade({ id, fileName }: SavedSource): Promise<File | null> {
   try {
@@ -312,7 +329,7 @@ export function setAuto(kind: Kind, on: boolean) {
   localStorage.setItem(AUTO_KEY, JSON.stringify({ ...autoSwitches(), [kind]: on }));
 }
 
-const allItems = async () => {
+export const allItems = async () => {
   const items = await result((await open()).transaction('library').objectStore('library').getAll() as IDBRequest<(LibraryItem | StyleItem)[]>);
   const switches = autoSwitches();
   return items.map((item) => ({ ...item, auto: switches[item.kind] ?? item.auto }));

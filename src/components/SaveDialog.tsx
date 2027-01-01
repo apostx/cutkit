@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
 import type { Matrix34 } from '../model/grade';
@@ -21,9 +21,11 @@ import type { Clip, Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import { PictureRenderer } from '../picture/renderer';
 import { ChaptersTab } from './ChaptersTab';
+import { PackageTab } from './PackageTab';
 import { ShortsTab } from './ShortsTab';
 import { ThumbnailTab } from './ThumbnailTab';
 import { VideoTab } from './VideoTab';
+import { NO_CHOICE } from './videoPlan';
 import { Icon } from './icons';
 import { useExport, type ExportRequest, type SavedItem, type Stage } from './useExport';
 import type { ThumbDesign } from '../model/thumbs';
@@ -103,23 +105,27 @@ export interface SaveSettings {
   picture: boolean;
   onPicture: (on: boolean) => void;
   error?: string;
-  start: (request: ExportRequest | ExportRequest[]) => void;
+  start: (request: ExportRequest | ExportRequest[], extras?: () => Promise<File[]>) => void;
 }
 
 const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
 const canSound = typeof AudioDecoder !== 'undefined';
 
-const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegkép'], ['chapters', 'Leírás']] as const;
+const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegkép'], ['chapters', 'Leírás'], ['package', 'Csomag']] as const;
 
 interface Props extends SaveProps {
   /** Ezzel a füllel nyílik. */
   firstTab: SaveTab;
+  /** A képjavítás már bekapcsolva várja. */
+  firstPicture: boolean;
   chapters: Chapters;
   onChapters: (chapters: Chapters, merge?: string) => void;
   about: string;
   onAbout: (text: string) => void;
   thumbs: ThumbDesign[];
   onThumbs: (thumbs: ThumbDesign[], merge?: string) => void;
+  /** A teljes videó feliratai, nyelvenként. */
+  scripts: { end: string; name: string; lines: Title[] }[];
   /** Átnézés mentés előtt, külön ablakban. */
   onCheck: () => void;
   /** A félkész projekt egy fájlban; `withFootage`: a videókkal együtt. */
@@ -129,13 +135,14 @@ interface Props extends SaveProps {
 
 export type SaveTab = (typeof TABS)[number][0];
 
-export function SaveDialog({ firstTab, chapters, onChapters, about, onAbout, thumbs, onThumbs, onCheck, onPack, onClose, ...props }: Props) {
+export function SaveDialog({ firstTab, firstPicture, chapters, onChapters, about, onAbout, thumbs, onThumbs, scripts, onCheck, onPack, onClose, ...props }: Props) {
   const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport();
   const [tab, setTab] = useState<SaveTab>(firstTab);
   const [wanted, setWanted] = useState(savedEnhance);
-  const [wantsPicture, setWantsPicture] = useState(false);
+  const [wantsPicture, setWantsPicture] = useState(firstPicture);
+  const [choice, setChoice] = useState(NO_CHOICE);
   const [canPicture] = useState(() => canVideo && PictureRenderer.supported());
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -155,7 +162,6 @@ export function SaveDialog({ firstTab, chapters, onChapters, about, onAbout, thu
     start,
   };
 
-  const allTitles = useMemo(() => [...props.titles, ...props.subtitles], [props.titles, props.subtitles]);
   const running = stage.name === 'running';
   return (
     <dialog ref={dialog} className="sheet" aria-labelledby="export-title" onClose={onClose}
@@ -176,9 +182,10 @@ export function SaveDialog({ firstTab, chapters, onChapters, about, onAbout, thu
           </div>
           {props.uncheckedFaces && tab !== 'chapters' && <p className="error" role="alert">Az arcok kitakarását kérted, de van a videóban rész, amit még nem néztem át: ott minden arc látszik. A Több eszköz, Kitakarás alatt indíthatod el.</p>}
           {tab === 'video' && <button type="button" className="choice" onClick={onCheck}><Icon name="checkup" size={20} />Előbb átnézem, nem maradt-e benne hiba</button>}
-          {tab === 'video' && <><VideoTab {...props} {...settings} titles={allTitles} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
+          {tab === 'video' && <><VideoTab {...props} {...settings} choice={choice} onChoice={setChoice} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
           {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} designs={thumbs} onDesigns={onThumbs} onReady={finish} />}
+          {tab === 'package' && <PackageTab {...props} {...settings} choice={choice} chapters={chapters} about={about} thumbs={thumbs} scripts={scripts} />}
           {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} about={about} onAbout={onAbout} />}
         </>
       )}
@@ -226,6 +233,7 @@ function ProjectExport({ sources, onPack }: { sources: Map<string, Source>; onPa
 }
 
 function finishedTitle([first, ...more]: SavedItem[]) {
+  if (more.some(({ name }) => name.split('.').pop() !== first.name.split('.').pop())) return 'Kész a csomag';
   if (more.length > 0) return `Kész mind a ${more.length + 1} ${first.file?.type.startsWith('image/') ? 'bélyegkép' : 'videó'}`;
   if (first.file?.type.startsWith('image/')) return 'Kész a bélyegkép';
   if (first.sound) return 'Kész a hangfájl';
@@ -240,7 +248,10 @@ function Saved({ items, onClose, onBack }: { items: SavedItem[]; onClose: () => 
     return () => created.forEach((url) => url && URL.revokeObjectURL(url));
   }, [items]);
   const files = items.flatMap(({ file }) => file ?? []);
-  const shareable = files.length > 0 && isPhone() && navigator.canShare?.({ files });
+  /** A galériába csak kép és videó való. */
+  const media = files.filter(({ type }) => /^(video|image|audio)/.test(type));
+  const shared = media.length > 0 ? media : files;
+  const shareable = files.length > 0 && isPhone() && navigator.canShare?.({ files: shared });
   const again = <button type="button" className="btn big" onClick={onBack}>Mást is mentek</button>;
 
   if (files.length === 0) {
@@ -259,7 +270,7 @@ function Saved({ items, onClose, onBack }: { items: SavedItem[]; onClose: () => 
       {only && urls[0] && only.type.startsWith('video/') && <video className="result" src={urls[0]} controls playsInline />}
       {only && urls[0] && only.type.startsWith('audio/') && <audio className="result" src={urls[0]} controls />}
       {shareable && (
-        <button type="button" className="btn primary big" onClick={() => navigator.share({ files }).catch(() => {})}>
+        <button type="button" className="btn primary big" onClick={() => navigator.share({ files: shared }).catch(() => {})}>
           <Icon name="share" />Mentés a galériába vagy megosztás
         </button>
       )}

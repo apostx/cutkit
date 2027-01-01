@@ -11,14 +11,16 @@ import { renderPcm } from '../audio/render';
 import { followBoth } from '../picture/followVideo';
 import { measureShake } from '../picture/shake';
 import { steadyPlan } from '../picture/steady';
+import { inspectPicture } from '../picture/inspect';
 import { findScenes } from '../picture/scenes';
 import { findBlack } from '../picture/dark';
 import { STIR, findStir } from '../picture/stir';
 import { findSilences, isNoisy, seemsSpeech, silenceMeter, type Range } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, Destination, ExportJob, CheckJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, Destination, ExportJob, CheckJob, InspectJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { LONG_SILENCE, type Checkup } from '../model/check';
+import type { Inspection } from '../model/advice';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -32,7 +34,7 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
@@ -42,6 +44,7 @@ self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | M
   else if (data.type === 'follow') void follow(data);
   else if (data.type === 'motion') void motion(data);
   else if (data.type === 'checkup') void checkup(data);
+  else if (data.type === 'inspect') void inspect(data);
   else if ('file' in data) void measure(data);
   else void listen(data);
 };
@@ -223,6 +226,28 @@ function joinRanges(ranges: readonly Range[], gap: number): Range[] {
     else out.push({ from, to });
   }
   return out;
+}
+
+async function inspect({ file: { id, ...file }, picture, sound }: InspectJob) {
+  try {
+    const source = await openSource(file);
+    let done = 0;
+    const step = () => send({ type: 'analysis', ratio: ++done / (picture.length + 1) });
+    const look = await source.video.canDecode() ? await inspectPicture(source.video, picture, step, abort.signal) : null;
+    let heard: Inspection['sound'] = null;
+    if (sound.length > 0 && source.audio && await source.audio.canDecode()) {
+      const [meter, loud] = [silenceMeter(), new LoudnessMeter()];
+      const placed = placeSound(sound.map(({ from, to }) => ({ sourceId: id, in: from, out: to, muted: false })));
+      for await (const block of renderPcm(placed, new Map([[id, source]]), RATE)) {
+        abort.signal.throwIfAborted();
+        for (const m of [meter, loud]) m.add(block);
+      }
+      heard = { loudness: integratedLoudness(loud.energies), noisy: isNoisy(meter.energies), speech: seemsSpeech(meter.energies) };
+    }
+    send({ type: 'inspection', inspection: { picture: look, sound: heard } });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
 }
 
 async function motion({ file, from, to, strength }: MotionJob) {
