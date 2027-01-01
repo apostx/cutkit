@@ -25,6 +25,10 @@ export interface Source {
   turned?: { from: string; by: Turn };
   /** A program készítette (pl. megfordított darab), máshonnan nem szerezhető vissza: mindig tároljuk. */
   made?: true;
+  /** Az átalakított darab melyik felvétel melyik részéből készült. */
+  origin?: { id: string; in: number; out: number };
+  /** Az idősávra hozták be, nem bevágásnak vagy logónak. */
+  footage?: true;
   /** Külön mikrofonnal felvett hang, ami a videóé helyett szól; `offset` másodperccel később tart. */
   dub?: { file: File; url: string; offset: number };
 }
@@ -48,8 +52,8 @@ export interface Clip {
   freeze?: true;
   /** Átmenet az előző darabból. */
   dissolve?: Dissolve;
-  /** Kameraváltás: a kép vált, de a hang megszakítás nélkül folytatódik az előző darabból. */
-  follows?: true;
+  /** Kameraváltás: a kép vált, de a hang megszakítás nélkül folytatódik az előző darabból, ha az még ott végződik, ahol a váltáskor. */
+  follows?: true | { sourceId: string; out: number };
   /** Mentéskor: ennyivel jár a hang a kép előtt, mert a két kamera kockái nem egyszerre készültek. */
   slip?: number;
 }

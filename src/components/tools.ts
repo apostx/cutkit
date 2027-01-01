@@ -2,10 +2,10 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
-  | 'bookends' | 'style';
+  | 'end' | 'bookends' | 'style';
 
 export interface ToolInfo {
   id: ToolId;
@@ -19,6 +19,16 @@ export interface ToolInfo {
 
 /** Minden, ami az alap vágáson túl van, aszerint csoportosítva, hogy mit szeretne az ember. */
 export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
+  {
+    name: 'Áttekintés',
+    tools: [
+      { id: 'check', icon: 'checkup', name: 'Ellenőrzés mentés előtt', short: 'Ellenőriz', about: 'Megkeresi a fekete képet, a hosszú csendet, a recsegő hangot és az ott maradt morzsákat.' },
+      { id: 'leftovers', icon: 'drawer', name: 'Kivágott részek', short: 'Kivágott', about: 'Amit kidobtál, azt itt megnézheted, és visszateheted a helyére.' },
+      { id: 'overview', icon: 'cards', name: 'Képes áttekintő', short: 'Áttekint', about: 'Minden darab egymás mellett, képpel; húzással átrendezheted.' },
+      { id: 'note', icon: 'note', name: 'Jegyzet', about: 'Emlékeztető magadnak az idősávon, például „ide kell még egy kép”.' },
+      { id: 'copy', icon: 'copy', name: 'Beállítás átvitele', short: 'Átvitel', about: 'A kijelölt darab hangereje, igazítása vagy tempója a többire is.' },
+    ],
+  },
   {
     name: 'Gyorsabb vágás',
     tools: [
@@ -67,8 +77,9 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     ],
   },
   {
-    name: 'Minden videódhoz',
+    name: 'YouTube és állandó elemek',
     tools: [
+      { id: 'end', icon: 'endcard', name: 'Záróképernyő', short: 'Végkép', about: 'Végkép üres hellyel, ahová a YouTube az ajánlott videókat teszi.' },
       { id: 'bookends', icon: 'bookend', name: 'Intró és outró', short: 'Intró', about: 'Egyszer beállítod, és minden új videódba bekerül.' },
       { id: 'style', icon: 'style', name: 'Saját stílus', short: 'Stílus', about: 'A logó, a zene és a címek színe minden videódban ugyanaz.' },
     ],

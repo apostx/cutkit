@@ -59,7 +59,7 @@ export async function copyAudio(segments: PlacedSegment[], media: Map<string, Op
 /** Dekódolás, közös formátumra hozás (sztereó), csend a néma részekre, igény szerint javítás, majd újrakódolás. */
 export async function encodeAudio(
   segments: PlacedSegment[], media: Map<string, OpenMedia>, enhance: Enhance | null = null, analysis: AnalysisOptions = {},
-  music: MusicTrack | null = null, sounds: SoundJob[] = [],
+  music: MusicTrack | null = null, sounds: SoundJob[] = [], bitrate = 192_000,
 ): Promise<AudioOutput> {
   const rates = new Set<number>();
   for (const s of segments) {
@@ -90,7 +90,7 @@ export async function encodeAudio(
   }
   const codec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate });
   if (!codec) throw new Error('Ez a böngésző nem tud hangot kódolni.');
-  const source = new AudioSampleSource({ codec, quality: new Quality({ bitrate: 192_000 }) });
+  const source = new AudioSampleSource({ codec, quality: new Quality({ bitrate }) });
 
   async function* pump(): AudioPump {
     let written = 0; // ennyi minta ment ki eddig

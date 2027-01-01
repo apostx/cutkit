@@ -3,18 +3,21 @@ import { align } from '../audio/align';
 import { findBloopers } from '../audio/bloopers';
 import { ClapListener, findHits, findSignals } from '../audio/claps';
 import { prepareEnhancer, through } from '../audio/enhance';
-import { RATE } from '../audio/loudness';
+import { ClippingMeter } from '../audio/clipping';
+import { LoudnessMeter, RATE, integratedLoudness } from '../audio/loudness';
 import { measureBeats, measureSong, measureSpeech } from '../audio/song';
-import { placedLength, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
+import { placeSound, placedLength, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
 import { renderPcm } from '../audio/render';
 import { followBoth } from '../picture/followVideo';
 import { measureShake } from '../picture/shake';
 import { steadyPlan } from '../picture/steady';
 import { findScenes } from '../picture/scenes';
-import { findSilences, isNoisy, seemsSpeech, silenceMeter } from '../audio/silence';
+import { findBlack } from '../picture/dark';
+import { findSilences, isNoisy, seemsSpeech, silenceMeter, type Range } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, Destination, ExportJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, Destination, ExportJob, CheckJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import { LONG_SILENCE, type Checkup } from '../model/check';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -28,7 +31,7 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob | CheckJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
@@ -36,6 +39,7 @@ self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | M
   else if (data.type === 'scenes') void scenes(data);
   else if (data.type === 'follow') void follow(data);
   else if (data.type === 'motion') void motion(data);
+  else if (data.type === 'checkup') void checkup(data);
   else if ('file' in data) void measure(data);
   else void listen(data);
 };
@@ -166,6 +170,59 @@ async function follow({ file, from, to, time, region }: FollowJob) {
   }
 }
 
+async function checkup({ segments, files }: CheckJob) {
+  try {
+    const media = await openAll(files);
+    const placed = placeSound(segments);
+    const total = soundDuration(placed);
+    const black: Range[] = [];
+    for (const s of placed) {
+      if (s.freeze || !(await media.get(s.sourceId)!.video.canDecode())) continue;
+      const found = await findBlack(media.get(s.sourceId)!.video, s.start, s.end, (time) => rarely({ type: 'analysis', ratio: (0.5 * (s.outStart + (time - s.start) / (s.speed ?? 1))) / total }), abort.signal);
+      for (const { from, to } of found) {
+        const range = { from: s.outStart + (from - s.start) / (s.speed ?? 1), to: s.outStart + (to - s.start) / (s.speed ?? 1) };
+        const last = black[black.length - 1];
+        if (last && range.from - last.to < 0.05) last.to = range.to;
+        else black.push(range);
+      }
+    }
+    const audible = placed.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
+    let result: Pick<Checkup, 'silence' | 'distorted' | 'loudness'> = { silence: [], distorted: [], loudness: null };
+    if (audible.length > 0) {
+      for (const s of audible) if (!(await media.get(s.sourceId)!.audio!.canDecode())) throw new Error('A videó hangját ez a böngésző nem tudja feldolgozni.');
+      const [meter, loud, clipping] = [silenceMeter(), new LoudnessMeter(), new ClippingMeter()];
+      let position = 0;
+      for await (const block of renderPcm(placed, media, RATE)) {
+        abort.signal.throwIfAborted();
+        for (const m of [meter, loud, clipping]) m.add(block);
+        position += block[0].length;
+        rarely({ type: 'analysis', ratio: 0.5 + (0.5 * position) / RATE / total });
+      }
+      const heard = (time: number) => audible.some((s) => time >= s.outStart && time < s.outStart + placedLength(s));
+      const loudness = integratedLoudness(loud.energies);
+      result = {
+        silence: findSilences(meter.energies, heard).filter(({ from, to }) => to - from >= LONG_SILENCE),
+        distorted: joinRanges(clipping.bad.map((second) => ({ from: second, to: Math.min(total, second + 1) })), 3),
+        loudness: Number.isFinite(loudness) ? loudness : null,
+      };
+    }
+    send({ type: 'checkup', checkup: { black, ...result } });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+/** Az egymáshoz közeli részek egybe. */
+function joinRanges(ranges: readonly Range[], gap: number): Range[] {
+  const out: Range[] = [];
+  for (const { from, to } of ranges) {
+    const last = out[out.length - 1];
+    if (last && from - last.to <= gap) last.to = to;
+    else out.push({ from, to });
+  }
+  return out;
+}
+
 async function motion({ file, from, to, strength }: MotionJob) {
   try {
     const { video } = await openSource({ file });
@@ -217,6 +274,7 @@ async function start(job: ExportJob) {
       precise: job.precise,
       smart: job.smart,
       reverse: job.reverse,
+      soundOnly: job.soundOnly,
       steady: job.steady,
       key: job.key,
       signal: abort.signal,

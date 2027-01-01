@@ -34,6 +34,8 @@ export interface PreciseSettings {
   width: number;
   height: number;
   bitrate: number;
+  /** A hang adatsebessége, ha szorít a hely. */
+  audioBitrate?: number;
   /** Shorts: a kép kitölti az álló keretet, a szélei lemaradnak. */
   crop?: Crop | null;
 }
@@ -50,6 +52,8 @@ export interface RunOptions {
   steady?: SteadyJob | null;
   /** Zöld háttér cseréje. */
   key?: KeyJob | null;
+  /** Csak a hang, kép nélkül. */
+  soundOnly?: boolean;
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
@@ -92,7 +96,8 @@ export async function runExport(requested: RunOptions): Promise<void> {
   const options = { ...requested, segments: await snapSegments(requested.segments, requested.media) };
   const output = new Output({ format: new Mp4OutputFormat(), target: options.target });
   try {
-    if (options.precise) await exportPrecise(output, options, options.precise);
+    if (options.soundOnly) await exportSound(output, options);
+    else if (options.precise) await exportPrecise(output, options, options.precise);
     else if (options.smart) await exportSmart(output, options);
     else await exportFast(output, options);
     options.signal?.throwIfAborted();
@@ -121,11 +126,23 @@ function audioFollower(audio: AudioOutput | null) {
 }
 
 /** A hang újrakódolva, a kért javításokkal és háttérzenével. */
-const renderAudio = (sound: PlacedSegment[], { media, enhance, music, sounds, onAnalysis, signal }: RunOptions) =>
-  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds);
+const renderAudio = (sound: PlacedSegment[], { media, enhance, music, sounds, onAnalysis, signal, precise }: RunOptions) =>
+  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds, precise?.audioBitrate);
 
 /** Van-e a videóén kívül más hang is. */
 const hasExtraSound = ({ music, sounds }: RunOptions) => !!music || !!sounds?.length;
+
+async function exportSound(output: Output, options: RunOptions) {
+  const placed = placeSound(options.segments);
+  const audio = await renderAudio(placed, options);
+  output.addAudioTrack(audio.source);
+  await output.start();
+  for await (const position of audio.pump) {
+    options.signal?.throwIfAborted();
+    options.onProgress?.(position, soundDuration(placed));
+  }
+  audio.source.close();
+}
 
 async function exportFast(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;

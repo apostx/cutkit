@@ -29,7 +29,7 @@ export async function derive(
   try {
     const file = (await job.result)!;
     if (signal.aborted) throw new ExportCanceled();
-    return { ...(await probe(new File([file], `${source.name} (${suffix}).mp4`, { type: 'video/mp4' }))), id, name: source.name, made: true };
+    return { ...(await probe(new File([file], `${source.name} (${suffix}).mp4`, { type: 'video/mp4' }))), id, name: source.name, made: true, origin: { id: source.id, in: clip.in, out: clip.out } };
   } catch (error) {
     await (await navigator.storage.getDirectory()).removeEntry(name).catch(() => {});
     throw error;

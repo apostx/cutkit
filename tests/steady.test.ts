@@ -82,7 +82,8 @@ describe('a remegés elsimítása', () => {
 });
 
 describe('tárgykövetés', () => {
-  const frame = (x: number, y: number, hidden = false) => paint((u, v) => (!hidden && Math.abs(u - x) < 18 && Math.abs(v - y) < 10 ? texture((u - x) * 2.3 + 1000, (v - y) * 2.3) : texture(u, v) * 0.6 + 40));
+  const back = paint((u, v) => texture(u, v) * 0.6 + 40).data;
+  const frame = (x: number, y: number, hidden = false) => paint((u, v) => (!hidden && Math.abs(u - x) < 18 && Math.abs(v - y) < 10 ? texture((u - x) * 2.3 + 1000, (v - y) * 2.3) : back[v * W + u]));
   it('végigmegy a tárggyal, és szól, ha eltűnt', () => {
     const at = (i: number): [number, number] => [70 + i * 2.5, 60 + 20 * Math.sin(i / 6)];
     const tracker = new RegionTracker(frame(...at(0)), { x: 70, y: 60, width: 36, height: 20 });

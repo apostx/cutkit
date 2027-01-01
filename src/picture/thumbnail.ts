@@ -1,14 +1,10 @@
 import type { Source } from '../model/types';
 import { grabber, reader } from '../media/lazy';
+import type { ThumbDesign } from '../model/thumbs';
 import { suggest } from './correction';
+import { fitText } from './fit';
+import { paintTitle } from './titles';
 import { PictureRenderer } from './renderer';
-
-export interface ThumbnailStyle {
-  text: string;
-  position: 'top' | 'bottom';
-  /** Fényerő, kontraszt és színek javítása ezen az egy képen. */
-  vivid: boolean;
-}
 
 /** A YouTube ezt a szélességet ajánlja; telefonról 2 MB a feltöltés határa. */
 const MAX_WIDTH = 3840;
@@ -25,29 +21,19 @@ export async function thumbnailFrame(source: Source, time: number, width = MAX_W
   }
 }
 
-/** A lehető legnagyobb betű, amivel a szöveg legfeljebb három sorban elfér. */
-export function fitText(
-  text: string, width: number, height: number, measure: (line: string, size: number) => number,
-): { size: number; lines: string[] } {
-  const words = text.trim().split(/\s+/);
-  const wrap = (size: number) => {
-    const lines: string[] = [];
-    for (const word of words) {
-      const longer = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
-      if (lines.length && measure(longer, size) <= width) lines[lines.length - 1] = longer;
-      else lines.push(word);
-    }
-    return lines;
-  };
-  const smallest = height * 0.05;
-  let size = height * 0.2;
-  for (;; size *= 0.94) {
-    const lines = wrap(size);
-    if (size <= smallest || (lines.length <= 3 && lines.every((line) => measure(line, size) <= width))) return { size, lines };
-  }
+/** Egy felirat helye a képen, képpontban. */
+export interface TextBox {
+  id: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Ennyit mozdulhat el a képen belül. */
+  free: { x: number; y: number };
 }
 
-export async function composeThumbnail(frame: OffscreenCanvas, { text, position, vivid }: ThumbnailStyle): Promise<OffscreenCanvas> {
+/** A kész bélyegkép, és hogy hol vannak rajta a feliratok (a húzáshoz). */
+export async function composeThumbnail(frame: OffscreenCanvas, { texts, vivid, sign }: Pick<ThumbDesign, 'texts' | 'vivid' | 'sign'>): Promise<{ picture: OffscreenCanvas; boxes: TextBox[] }> {
   const { width, height } = frame;
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d')!;
@@ -65,29 +51,39 @@ export async function composeThumbnail(frame: OffscreenCanvas, { text, position,
       renderer.close();
     }
   }
+  if (sign) {
+    const { canvas: image, x, y } = paintTitle({ style: 'sign', text: '', sub: '', color: sign.color, sign }, width, height);
+    context.drawImage(image, x, y);
+  }
 
-  if (text.trim()) {
-    const font = (size: number) => `800 ${size}px ${FONT}`;
-    await document.fonts.load(font(40), text);
-    const margin = width * 0.05;
-    const measure = (line: string, size: number) => {
-      context.font = font(size);
-      return context.measureText(line).width;
-    };
-    const { size, lines } = fitText(text, width - 2 * margin, height, measure);
+  const written = texts.filter(({ text }) => text.trim());
+  const font = (size: number) => `800 ${size}px ${FONT}`;
+  await document.fonts.load(font(40), written.map(({ text }) => text).join('') || 'a');
+  const margin = width * 0.05;
+  const measure = (line: string, size: number) => {
+    context.font = font(size);
+    return context.measureText(line).width;
+  };
+  const boxes = written.map(({ id, text, x, y, size: wanted, color }): TextBox => {
+    const { size, lines } = fitText(text, width - 2 * margin, height * (wanted === 'big' ? 1 : 0.5), measure);
     context.font = font(size);
     context.textBaseline = 'alphabetic';
     context.lineJoin = 'round';
     context.lineWidth = size * 0.22;
     context.strokeStyle = '#0d151b';
-    context.fillStyle = '#fff';
+    context.fillStyle = color;
     const step = size * 1.04;
-    const first = position === 'top' ? margin + size * 0.82 : height - margin - size * 0.12 - step * (lines.length - 1);
+    const [blockWidth, blockHeight] = [Math.max(...lines.map((line) => context.measureText(line).width)), size * 0.94 + step * (lines.length - 1)];
+    const free = { x: Math.max(0, width - 2 * margin - blockWidth), y: Math.max(0, height - 2 * margin - blockHeight) };
+    const [left, top] = [margin + x * free.x, margin + y * free.y];
+    // Középen középre, jobb oldalon jobbra zár.
+    const at = (line: string, i: number) => [left + (blockWidth - context.measureText(line).width) * x, top + size * 0.82 + i * step] as const;
     // Előbb minden körvonal, hogy a következő sor ne takarjon bele az előzőbe.
-    lines.forEach((line, i) => context.strokeText(line, margin, first + i * step));
-    lines.forEach((line, i) => context.fillText(line, margin, first + i * step));
-  }
-  return canvas;
+    lines.forEach((line, i) => context.strokeText(line, ...at(line, i)));
+    lines.forEach((line, i) => context.fillText(line, ...at(line, i)));
+    return { id, left, top, width: blockWidth, height: blockHeight, free };
+  });
+  return { picture: canvas, boxes };
 }
 
 /** JPEG, ami telefonról is feltölthető: előbb a minőségből, aztán a méretből enged. */

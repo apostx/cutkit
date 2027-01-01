@@ -1,6 +1,24 @@
 import type { Enhance } from '../audio/enhance';
 
 const SOUND_KEY = 'cutkit-hang';
+const STANDING_KEY = 'cutkit-leiras';
+
+/** A YouTube-leírás minden videónál ugyanaz a része. */
+export const savedStanding = (): string => {
+  try {
+    return localStorage.getItem(STANDING_KEY) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+export function saveStanding(text: string) {
+  try {
+    localStorage.setItem(STANDING_KEY, text);
+  } catch {
+    // Privát ablakban csak most érvényes.
+  }
+}
 
 /** A hangjavítás utoljára választott beállítása; a következő mentésnél is ez lesz. */
 export function savedEnhance(): Enhance {

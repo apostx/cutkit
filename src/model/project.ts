@@ -3,6 +3,8 @@ import { NO_CHAPTERS, type Chapters } from './chapters';
 import type { Cover } from './covers';
 import type { Insert } from './inserts';
 import type { Logo } from './logo';
+import type { Note } from './notes';
+import type { ThumbDesign } from './thumbs';
 import type { PathPoint } from './path';
 import type { Dub, SoundItem } from './sounds';
 import { NO_FACES, type FaceMap, type HideFaces } from './faces';
@@ -54,9 +56,25 @@ export interface Project {
   follow: { picks: string[] } | null;
   /** Minden arc kitakarva, kivéve akiket meg kell hagyni. */
   hideFaces: HideFaces | null;
+  /** Jegyzetek magadnak. */
+  notes: Note[];
+  /** A videó végére tett záróképernyő; a kép maga egy felvétel. */
+  endCard: EndCard | null;
+  /** A YouTube-leírás eleje: miről szól ez a videó. */
+  about: string;
+  /** Bélyegkép-tervek, legfeljebb három, hogy össze lehessen hasonlítani őket. */
+  thumbs: ThumbDesign[];
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null };
+export interface EndCard {
+  sourceId: string;
+  layout: 'one' | 'two';
+  text: string;
+  /** `last`: az utolsó kocka elmosva; egyébként egy szín, vagy saját kép. */
+  back: 'last' | 'photo' | `#${string}`;
+}
+
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [] };
 
 type Spot = { sourceId: string; time: number };
 
@@ -66,7 +84,7 @@ function moveSpots(project: Project, to: (spot: Spot) => Spot | null): Project {
   return {
     ...project,
     titles: move(project.titles), captions: move(project.captions), subtitles: move(project.subtitles), inserts: move(project.inserts),
-    sounds: move(project.sounds), shorts: move(project.shorts), chapters: { ...project.chapters, items: move(project.chapters.items) },
+    sounds: move(project.sounds), shorts: move(project.shorts), notes: move(project.notes), thumbs: move(project.thumbs), chapters: { ...project.chapters, items: move(project.chapters.items) },
   };
 }
 
@@ -148,7 +166,7 @@ export function twoCameras(project: Project, main: string, camera: Camera, range
       .filter(([a, b]) => b - a > 0.1).sort((a, b) => a[0] - b[0]);
     const pieces: Clip[] = [];
     const { view: _, dissolve, ...plain } = clip;
-    const add = (piece: Clip) => pieces.push(pieces.length ? { ...piece, id: newId(), follows: true } : { ...piece, ...(dissolve && { dissolve }) });
+    const add = (piece: Clip) => pieces.push(pieces.length ? { ...piece, id: newId(), follows: { sourceId: pieces[pieces.length - 1].sourceId, out: pieces[pieces.length - 1].out } } : { ...piece, ...(dissolve && { dissolve }) });
     let at = clip.in;
     for (const [a, b] of shown) {
       if (a - at > 0.05) add({ ...plain, ...(clip.view && { view: clip.view }), in: at, out: a });

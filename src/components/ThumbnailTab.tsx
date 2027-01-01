@@ -1,107 +1,264 @@
-import { useEffect, useRef, useState } from 'react';
-import { locate } from '../model/timeline';
-import { composeThumbnail, encodeThumbnail, thumbnailFrame, type ThumbnailStyle } from '../picture/thumbnail';
-import { coverCanvas, coversAt } from '../picture/covers';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { lookOf } from '../model/looks';
+import { MOST_TEXTS, MOST_THUMBS, THUMB_COLORS, copyDesign, isPlain, newDesign, newText, type ThumbDesign, type ThumbText } from '../model/thumbs';
+import { anchor, locate } from '../model/timeline';
 import { isWhole } from '../model/view';
 import { NEUTRAL } from '../picture/correction';
+import { coverCanvas, coversAt } from '../picture/covers';
 import { PictureRenderer, WHOLE } from '../picture/renderer';
+import { composeThumbnail, encodeThumbnail, thumbnailFrame, type TextBox } from '../picture/thumbnail';
 import { drawView } from '../picture/view';
-import { MiniPlayer } from './MiniPlayer';
+import { Icon } from './icons';
+import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 
-export function ThumbnailTab({ clips, sources, time, covers, look, canPicture, onReady }: SaveProps & { canPicture: boolean; onReady: (file: File) => void }) {
-  const [now, setNow] = useState(time);
+interface Props extends SaveProps {
+  canPicture: boolean;
+  /** Az elkezdett tervek; üres, ha még nincs egy sem. */
+  designs: ThumbDesign[];
+  onDesigns: (designs: ThumbDesign[], merge?: string) => void;
+  onReady: (...files: File[]) => void;
+}
+
+const NAMES = ['A', 'B', 'C'];
+
+export function ThumbnailTab({ clips, sources, time, covers, look, canPicture, designs, onDesigns, onReady }: Props) {
+  const player = useRef<MiniPlayerHandle>(null);
+  const here = (t: number) => {
+    const { index, sourceTime } = locate(clips, t)!;
+    return { sourceId: clips[index].sourceId, time: Math.min(sourceTime, clips[index].out - 0.01) };
+  };
+  /** A terv képkockájának helye a mostani vágásban. */
+  const placeOf = (design: ThumbDesign) => anchor(clips, design)?.at ?? 0;
+  const [first] = useState(() => {
+    const spot = here(time);
+    return newDesign(spot.sourceId, spot.time);
+  });
+  const list = designs.length ? designs : [first];
+  const [chosen, setChosen] = useState(list[0].id);
+  const design = list.find((d) => d.id === chosen) ?? list[0];
+  const [now, setNow] = useState(() => (designs.length ? placeOf(design) : time));
   const [playing, setPlaying] = useState(false);
-  const [style, setStyle] = useState<ThumbnailStyle>({ text: '', position: 'bottom', vivid: false });
+  const [drawing, setDrawing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** A kész terv arról a kockáról, amelyikről készült; léptetéskor a videó látszik helyette. */
-  const [shown, setShown] = useState<number | null>(null);
+  /** Melyik kockáról készült a látható terv; léptetéskor a videó látszik helyette. */
+  const [shown, setShown] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const cache = useRef<{ key: string; frame: OffscreenCanvas } | null>(null);
+  const boxes = useRef<TextBox[]>([]);
+  const cache = useRef(new Map<string, OffscreenCanvas>());
 
-  const position = locate(clips, now)!;
-  const source = sources.get(clips[position.index].sourceId)!;
-  const at = Math.min(position.sourceTime, clips[position.index].out - 0.01);
-  const plain = !style.text.trim() && !style.vivid;
+  const change = (next: Partial<ThumbDesign>, merge?: string) => onDesigns(list.map((d) => (d.id === design.id ? { ...d, ...next } : d)), merge && `belyegkep ${design.id} ${merge}`);
+  const setText = (id: string, next: Partial<ThumbText>, merge?: string) => change({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...next } : t)) }, merge && `${id} ${merge}`);
+
   /** Amit a videóban kitakart, az a bélyegképen se látsszon. */
-  const covered = async (width?: number) => {
-    const frame = await thumbnailFrame(source, at, width);
-    coverCanvas(frame.getContext('2d')!, coversAt(covers, now, frame.width, frame.height));
-    const { view, fixed } = clips[position.index];
+  const frameOf = async (spot: Pick<ThumbDesign, 'sourceId' | 'time'>, at: number, width?: number) => {
+    const key = `${spot.sourceId}@${spot.time.toFixed(3)}@${at.toFixed(3)}`;
+    const known = width && cache.current.get(key);
+    if (known) return known;
+    const frame = await thumbnailFrame(sources.get(spot.sourceId)!, spot.time, width);
+    coverCanvas(frame.getContext('2d')!, coversAt(covers, at, frame.width, frame.height));
+    const { view, fixed } = clips[locate(clips, at)!.index];
     const style = fixed ? null : lookOf(look);
-    if (isWhole(view) && !style) return frame;
-    const shown = new OffscreenCanvas(frame.width, frame.height);
-    drawView(shown.getContext('2d')!, frame, view, frame.width, frame.height);
-    if (style) {
-      const renderer = new PictureRenderer(frame.width, frame.height);
-      shown.getContext('2d')!.drawImage(renderer.draw(shown, NEUTRAL, WHOLE, style), 0, 0);
-      renderer.close();
+    let done = frame;
+    if (!isWhole(view) || style) {
+      done = new OffscreenCanvas(frame.width, frame.height);
+      drawView(done.getContext('2d')!, frame, view, frame.width, frame.height);
+      if (style) {
+        const renderer = new PictureRenderer(frame.width, frame.height);
+        done.getContext('2d')!.drawImage(renderer.draw(done, NEUTRAL, WHOLE, style), 0, 0);
+        renderer.close();
+      }
     }
-    return shown;
+    if (width) {
+      cache.current.set(key, done);
+      if (cache.current.size > 6) cache.current.delete(cache.current.keys().next().value!);
+    }
+    return done;
   };
 
+  const spot = useMemo(() => here(now), [clips, now]);
+  /** A mostani terv azzal a kockával, ami épp látszik. */
+  const current = useMemo(() => ({ ...design, ...spot }), [design, spot]);
+  const key = JSON.stringify(current);
+  const spotKey = JSON.stringify(spot);
+  const plain = isPlain(current);
   useEffect(() => {
-    if (plain || playing) {
+    if ((plain && !drawing) || playing) {
       setShown(null);
       return;
     }
     let stale = false;
     const timer = setTimeout(async () => {
-      const key = `${source.id}@${at.toFixed(3)}`;
-      if (cache.current?.key !== key) cache.current = { key, frame: await covered(960) };
-      const picture = await composeThumbnail(cache.current.frame, style);
+      const { picture, boxes: found } = await composeThumbnail(await frameOf(current, now, 960), current);
       if (stale || !canvas.current) return;
-      canvas.current.width = picture.width;
-      canvas.current.height = picture.height;
+      boxes.current = found;
+      Object.assign(canvas.current, { width: picture.width, height: picture.height });
       canvas.current.getContext('2d')!.drawImage(picture, 0, 0);
-      setShown(now);
-    }, 200);
+      setShown(spotKey);
+    }, cache.current.size ? 16 : 200);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [source, at, now, style, plain, playing]);
+  }, [key, plain, drawing, playing]);
 
-  const save = async () => {
+  /** Léptetéskor a terv képkockája is vele megy; az első, üres tervet nem mentjük el feleslegesen. */
+  const settled = useRef(now);
+  useEffect(() => {
+    if (playing || Math.abs(settled.current - now) < 1e-3) return;
+    const timer = setTimeout(() => {
+      settled.current = now;
+      if (designs.length) change(spot, 'kocka');
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [now, playing]);
+  const choose = (next: ThumbDesign) => {
+    setChosen(next.id);
+    settled.current = placeOf(next);
+    player.current?.seek(settled.current);
+  };
+
+  const point = (e: PointerEvent | globalThis.PointerEvent) => {
+    const box = canvas.current!.getBoundingClientRect();
+    return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+  };
+  const grab = (e: PointerEvent<HTMLCanvasElement>) => {
+    const el = e.currentTarget;
+    const from = point(e);
+    const text = [...boxes.current].reverse().find((b) => from.x * el.width > b.left - 10 && from.x * el.width < b.left + b.width + 10 && from.y * el.height > b.top - 10 && from.y * el.height < b.top + b.height + 10);
+    const moved = text && design.texts.find((t) => t.id === text.id);
+    if (!drawing && !moved) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const keep = (v: number) => Math.min(1, Math.max(0, v));
+    const stroke = `${e.timeStamp}`;
+    const go = (event: globalThis.PointerEvent) => {
+      const to = point(event);
+      if (drawing) change({ sign: { shape: 'arrow', color: '#ff5a36', ...design.sign, x1: keep(from.x), y1: keep(from.y), x2: keep(to.x), y2: keep(to.y) } }, stroke);
+      else setText(moved!.id, { x: keep(moved!.x + ((to.x - from.x) * el.width) / Math.max(1, text!.free.x)), y: keep(moved!.y + ((to.y - from.y) * el.height) / Math.max(1, text!.free.y)) }, stroke);
+    };
+    const end = () => {
+      el.removeEventListener('pointermove', go);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('pointercancel', end);
+      setDrawing(false);
+    };
+    el.addEventListener('pointermove', go);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  };
+
+  const save = async (chosenOnes: ThumbDesign[]) => {
     setBusy(true);
     setError(null);
     try {
-      const blob = await encodeThumbnail(await composeThumbnail(await covered(), style));
-      onReady(new File([blob], `${source.name}-belyegkep.jpg`, { type: 'image/jpeg' }));
+      const files: File[] = [];
+      for (const d of chosenOnes) {
+        const at = d.id === design.id ? now : placeOf(d);
+        const blob = await encodeThumbnail((await composeThumbnail(await frameOf(d, at), d)).picture);
+        const name = sources.get(d.sourceId)!.name;
+        files.push(new File([blob], `${name}-belyegkep${chosenOnes.length > 1 ? `-${NAMES[list.findIndex((x) => x.id === d.id)]}` : ''}.jpg`, { type: 'image/jpeg' }));
+      }
+      onReady(...files);
     } catch (problem) {
       setError((problem as Error).message);
       setBusy(false);
     }
   };
+  const all = list.map((d) => (d.id === design.id ? current : d));
 
   return (
     <>
-      <MiniPlayer clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} onPlaying={setPlaying}>
-        <canvas ref={canvas} className="cover" style={{ visibility: shown === now ? 'visible' : 'hidden' }} />
+      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} onPlaying={setPlaying}>
+        <canvas ref={canvas} className={`cover${drawing ? ' drawing' : ''}`} aria-label="Bélyegkép" onPointerDown={grab} style={{ visibility: shown === spotKey ? 'visible' : 'hidden' }} />
       </MiniPlayer>
-      <label className="field">
-        <span>Felirat</span>
-        <input type="text" value={style.text} maxLength={60} placeholder="Nem kötelező, pár szó" onChange={(e) => setStyle({ ...style, text: e.target.value })} />
-      </label>
-      {style.text.trim() && (
-        <fieldset className="sizes">
-          <legend>Felirat helye</legend>
-          <button type="button" aria-pressed={style.position === 'top'} onClick={() => setStyle({ ...style, position: 'top' })}>Fent</button>
-          <button type="button" aria-pressed={style.position === 'bottom'} onClick={() => setStyle({ ...style, position: 'bottom' })}>Lent</button>
-        </fieldset>
-      )}
+      {drawing && <p role="status">Húzd végig a képen: ahonnan indítod, onnan mutat oda, ahol elengeded.</p>}
+      {design.texts.map((t, i) => (
+        <div key={t.id} className="thumb-text">
+          <label className="field">
+            <span>{i === 0 ? 'Felirat' : `${i + 1}. felirat`}</span>
+            <input type="text" value={t.text} maxLength={60} placeholder="Nem kötelező, pár szó" onChange={(e) => setText(t.id, { text: e.target.value }, 'szoveg')} />
+          </label>
+          {(t.text.trim() || i > 0) && (
+            <div className="thumb-tools">
+              <span className="sizes">
+                {([['big', 'Nagy'], ['small', 'Kicsi']] as const).map(([size, label]) => <button type="button" key={size} aria-pressed={t.size === size} onClick={() => setText(t.id, { size })}>{label}</button>)}
+              </span>
+              <span className="sizes">
+                <button type="button" aria-pressed={t.y < 0.3} onClick={() => setText(t.id, { y: 0 })}>Fent</button>
+                <button type="button" aria-pressed={t.y > 0.7} onClick={() => setText(t.id, { y: 1 })}>Lent</button>
+              </span>
+              <span className="swatches">
+                {THUMB_COLORS.map(([hex, name]) => <button type="button" key={hex} aria-label={`${i + 1}. felirat színe: ${name}`} aria-pressed={t.color === hex} style={{ background: hex }} onClick={() => setText(t.id, { color: hex })} />)}
+              </span>
+              {i > 0 && <button type="button" className="icon-btn" aria-label={`${i + 1}. felirat törlése`} onClick={() => change({ texts: design.texts.filter((x) => x.id !== t.id) })}><Icon name="trash" size={20} /></button>}
+            </div>
+          )}
+        </div>
+      ))}
+      {design.texts.some((t) => t.text.trim()) && <p className="note">A feliratot a képen húzással is máshová teheted.</p>}
+      <div className="title-actions stack">
+        {design.texts.length < MOST_TEXTS && <button type="button" className="choice" onClick={() => change({ texts: [...design.texts, newText(design.texts)] })}><Icon name="plus" size={18} />Még egy felirat</button>}
+        {design.sign
+          ? <button type="button" className="choice" onClick={() => change({ sign: null })}><Icon name="trash" size={18} />Nyíl törlése</button>
+          : <button type="button" className="choice" aria-pressed={drawing} onClick={() => setDrawing(!drawing)}><Icon name="arrow" size={18} />Nyíl rajzolása</button>}
+      </div>
       {canPicture && (
         <label className="check">
-          <input type="checkbox" checked={style.vivid} onChange={(e) => setStyle({ ...style, vivid: e.target.checked })} />
+          <input type="checkbox" checked={design.vivid} onChange={(e) => change({ vivid: e.target.checked })} />
           <span><strong>Élénkebb kép</strong><span>Világosabb, kontrasztosabb, színesebb.</span></span>
         </label>
       )}
+      <section aria-labelledby="variants-title">
+        <h3 id="variants-title">Változatok</h3>
+        <p className="note">Nagyjából ekkorában látják majd a nézők. Ha ilyen kicsiben is érthető, akkor jó.</p>
+        <div className="variants">
+          {all.map((d, i) => (
+            <span key={d.id}>
+              <button type="button" aria-pressed={d.id === design.id} aria-label={`${NAMES[i]} változat`} onClick={() => choose(list[i])}><Variant design={d} frame={() => frameOf(d, d.id === design.id ? now : placeOf(d), 960)} /></button>
+              {list.length > 1 && <button type="button" className="icon-btn" aria-label={`${NAMES[i]} változat törlése`} onClick={() => onDesigns(list.filter((x) => x.id !== d.id))}><Icon name="trash" size={18} /></button>}
+            </span>
+          ))}
+          {list.length < MOST_THUMBS && (
+            <button type="button" className="choice" onClick={() => {
+              const next = copyDesign(current);
+              onDesigns([...all, next]);
+              setChosen(next.id);
+            }}><Icon name="plus" size={18} />Új változat</button>
+          )}
+        </div>
+      </section>
       <div className="sheet-foot">
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="button" className="btn primary big" disabled={busy} onClick={save}>{busy ? 'Készül…' : 'Bélyegkép elkészítése'}</button>
+        <div className="title-actions stack">
+          {list.length > 1 && <button type="button" className="btn big" disabled={busy} onClick={() => save(all)}>Mind a {list.length} változat</button>}
+          <button type="button" className="btn primary big" disabled={busy} onClick={() => save([current])}>{busy ? 'Készül…' : 'Bélyegkép elkészítése'}</button>
+        </div>
       </div>
     </>
   );
+}
+
+/** Egy terv kicsiben, valódi méretarányban. */
+function Variant({ design, frame }: { design: ThumbDesign; frame: () => Promise<OffscreenCanvas> }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const key = JSON.stringify(design);
+  useEffect(() => {
+    let stale = false;
+    const timer = setTimeout(async () => {
+      const { picture } = await composeThumbnail(await frame(), design);
+      const el = canvas.current;
+      if (stale || !el) return;
+      Object.assign(el, { width: 336, height: Math.round((336 * picture.height) / picture.width) });
+      const context = el.getContext('2d')!;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(picture, 0, 0, el.width, el.height);
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [key]);
+  return <canvas ref={canvas} className="clip-picture" width={16} height={9} />;
 }

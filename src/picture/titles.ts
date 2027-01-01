@@ -1,5 +1,5 @@
 import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type Sign, type TitleLook, type TitleStyle } from '../model/titles';
-import { fitText } from './thumbnail';
+import { fitText } from './fit';
 
 const DISPLAY = "'Bricolage Grotesque Variable', 'Figtree Variable', sans-serif";
 const TEXT = "'Figtree Variable', sans-serif";

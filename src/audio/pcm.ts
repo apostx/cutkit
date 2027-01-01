@@ -32,7 +32,7 @@ export interface PlacedSegment {
   /** A kép igazítása; a hangot nem érinti. */
   view?: View;
   /** Kameraváltás: a hang az előzőből megszakítás nélkül folytatódik, `slip` másodperccel a kép előtt. */
-  follows?: true;
+  follows?: Segment['follows'];
   slip?: number;
   /** Ennyi ideig erősödik fel az elején, és halkul el a végén, másodpercben. Alapból egy hajszálnyi, kattanás ellen. */
   fadeIn?: number;

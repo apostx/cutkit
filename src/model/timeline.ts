@@ -134,6 +134,9 @@ export function freeze(clips: readonly Clip[], time: number, length: number): Cl
   return [...parts.slice(0, after), still, ...parts.slice(after)];
 }
 
+/** Egy képből készült felvétel (pl. záróképernyő) ennyi ideig kitartva. */
+export const stillClip = (sourceId: string, length: number): Clip => ({ id: newId(), sourceId, in: 0, out: INSTANT, speed: INSTANT / length, freeze: true, muted: true });
+
 export const setFreeze = (clips: readonly Clip[], index: number, length: number): Clip[] =>
   clips.map((clip, i) => (i === index && clip.freeze ? { ...clip, speed: (clip.out - clip.in) / length } : clip));
 
@@ -172,6 +175,16 @@ export function move(clips: readonly Clip[], index: number, delta: -1 | 1): Clip
   return next;
 }
 
+/** Egy darab máshová húzása; az intró az elején, az outró a végén marad. */
+export function moveTo(clips: readonly Clip[], from: number, to: number): Clip[] {
+  const first = clips.findIndex((c) => c.fixed !== 'intro');
+  const last = clips.length - 1 - (clips[clips.length - 1]?.fixed === 'outro' ? 1 : 0);
+  if (clips[from]?.fixed || first < 0) return [...clips];
+  const next = clips.filter((_, i) => i !== from);
+  next.splice(Math.min(Math.max(to, first), last), 0, clips[from]);
+  return next;
+}
+
 /** Amelyik felvételből a legtöbb van: ehhez igazodik a kész videó mérete, formátuma és neve. */
 export function mainSourceId(clips: readonly Segment[]): string {
   const lengths = new Map<string, number>();
@@ -188,6 +201,9 @@ export function append(clips: readonly Clip[], added: readonly Clip[]): Clip[] {
 /** Összeér-e a két darab a forrásban is, vagyis ugyanúgy folytatódik-e köztük a felvétel? */
 export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS && speedOf(a) === speedOf(b) && gainOf(a) === gainOf(b) && a.view === b.view;
 
+/** Kameraváltás-e: a hang az előző darabból folytatódik. Átrendezés vagy további vágás után már nem az. */
+const follows = (a: Segment, b: Segment) => b.follows === true || (!!b.follows && b.follows.sourceId === a.sourceId && Math.abs(b.follows.out - a.out) < 1e-3);
+
 /**
  * Az egymás után következő, a forrásban is összeérő darabokat egybeolvasztja.
  * Enélkül egy sima kettévágás is felesleges illesztést hagyna a kész videóban.
@@ -198,7 +214,7 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
     const prev = out[out.length - 1];
     const muted = isMuted(c);
     if (prev && prev.muted === muted && !c.dissolve && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(c.follows && { follows: c.follows }), ...(c.dissolve && { dissolve: c.dissolve }) });
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(prev && follows(prev, c) && { follows: c.follows }), ...(c.dissolve && { dissolve: c.dissolve }) });
   }
   return out;
 }

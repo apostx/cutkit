@@ -5,6 +5,7 @@ import type { Song, Speech } from '../audio/music';
 import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
+import type { Checkup } from '../model/check';
 import type { Region } from '../picture/follow';
 import type { Nudge, Strength } from '../picture/steady';
 import type { Segment, Source } from '../model/types';
@@ -30,6 +31,7 @@ export interface ExportJob {
   precise: PreciseSettings | null;
   smart: boolean;
   reverse?: boolean;
+  soundOnly?: boolean;
   steady?: SteadyJob | null;
   key?: KeyJob | null;
   enhance: Enhance | null;
@@ -85,6 +87,13 @@ export interface FollowedPoint {
   scale: number;
 }
 
+/** Mentés előtti átnézés: fekete kép, hosszú csend, torz hang. */
+export interface CheckJob {
+  type: 'checkup';
+  segments: Segment[];
+  files: ({ id: string } & SourceFile)[];
+}
+
 /** A kamera remegésének mérése egy darabon. */
 export interface MotionJob {
   type: 'motion';
@@ -131,6 +140,7 @@ export type WorkerMessage =
   | { type: 'beats'; beats: number[] }
   | { type: 'follow'; points: FollowedPoint[] }
   | { type: 'motion'; plan: Nudge[] }
+  | { type: 'checkup'; checkup: Checkup }
   | { type: 'done' }
   | { type: 'error'; message: string };
 
@@ -154,6 +164,7 @@ export interface ExportSettings {
   precise: PreciseSettings | null;
   smart: boolean;
   reverse?: boolean;
+  soundOnly?: boolean;
   steady?: SteadyJob | null;
   key?: KeyJob | null;
   enhance: Enhance | null;
@@ -170,7 +181,7 @@ export interface ExportSettings {
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, reverse, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -187,7 +198,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
       if (destination.kind === 'file') return resolve(null);
       const root = await navigator.storage.getDirectory();
       const stored = await (await root.getFileHandle(destination.name)).getFile();
-      resolve(new File([stored], destination.name, { type: 'video/mp4' }));
+      resolve(new File([stored], destination.name, { type: soundOnly ? 'audio/mp4' : 'video/mp4' }));
     };
     worker.onerror = (event) => {
       worker.terminate();
@@ -195,12 +206,12 @@ export function startExport({ segments, sources, destination, precise, smart, re
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
   return { result, cancel };
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob | CheckJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -241,6 +252,12 @@ export const detectBloopers = (
   if (message.type === 'bloopers') resolve(message.bloopers);
   else if (message.type === 'analysis') onProgress(message.ratio);
 });
+
+export const checkVideo = (segments: Segment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Checkup>({ type: 'checkup', segments, files: filesOf(segments, sources) }, signal, (message, resolve) => {
+    if (message.type === 'checkup') resolve(message.checkup);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
 
 export const measureMotion = (job: Omit<MotionJob, 'type'>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
   ask<Nudge[]>({ type: 'motion', ...job }, signal, (message, resolve) => {
@@ -290,7 +307,7 @@ export async function clearStoredExports() {
     const root = await navigator.storage.getDirectory();
     const names: string[] = [];
     for await (const [name] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
-      if (name.endsWith('.mp4')) names.push(name);
+      if (/\.(mp4|m4a)$/.test(name)) names.push(name);
     }
     await Promise.all(names.map((name) => root.removeEntry(name).catch(() => {})));
   } catch {

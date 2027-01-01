@@ -6,10 +6,15 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Egyszerű nézet:** alapból csak a vágás gombjai látszanak. Minden más a „Több eszköz” listában van, egymondatos leírással; amit gyakran használsz, kitűzheted az eszköztárra
 - **Gyors mentés:** a videó adatait újrakódolás nélkül másolja, így nem romlik a minőség, és hosszú 4K anyagnál is gyors. H.264, HEVC és VP9 videónál a vágások körüli pár kockát újrakódolja, így képkockára pontos. Ha ezt az eszköz nem tudja (pl. nincs HEVC-kódolója), a vágás a megelőző kulcskockára kerül; a program kiírja, ez mekkora eltérés
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
+- **Mentés megadott méretre:** például „férjen bele 100 MB-ba”; a felbontást is ehhez választja, és ha a kódoló túllövi, kisebbel újrapróbálja (legfeljebb négyszer)
+- **Csak a hang mentése** M4A fájlba
 - **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
 - **Rendbetétel egy gombbal:** hosszú szünetek, „ööö”-k, hangerő és zaj; előbb megmutatja, mit talált
 - **Vezetett mód és bemutató:** a kezdőlapról indítva lépésenként végigvezet egy YouTube-videón vagy egy Shortson, a mintavideón pedig ki is próbálható a vágás
+- **Ellenőrzés mentés előtt:** fekete kép, hosszú csend, recsegő hang, felvillanó darab, halk vagy néma videó, megmaradt jegyzet; a fölösleges részek pipával kivághatók. A torz hangot tömörített beszéden mértem ki: téves riasztás nem volt, az erős torzítást megfogja, az enyhét nem
+- **Kivágott részek:** minden, ami a felvételekből kimaradt, megnézhető, és egy gombbal visszatehető a helyére
+- **Képes áttekintő:** a darabok képpel, húzással átrendezve; **jegyzetek** az idősávon; **beállítás átvitele** a többi darabra
 - **Gyors válogatás:** nézés közben (akár 2×-es sebességgel) két gombbal jelölhető, mi kell és mi nem
 - **Jelenetekre darabolás:** ott vágja ketté az anyagot, ahol a kép vált. Próbán, 30 valódi felvételből összevágott videóban mind a 29 váltást megtalálta, téves nélkül; a lassú átúszást nem ismeri fel
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
@@ -48,7 +53,10 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
   - *Javasolt részletek:* önmagukban is érthető, 15–58 másodperces részek a leírt szöveg alapján
   - *Arckövető keret:* a Shorts kerete magától követi a legnagyobb arcot, vagy akire rákoppintasz; kis mozgásnál áll, nagynál lágyan utánamegy
   - *Mozgó keret:* a megadott pontok között úszik
-  - *Bélyegkép:* teljes felbontású JPEG egy képkockából, felirattal és élénkítéssel, 2 MB alatt
+  - *Bélyegkép:* teljes felbontású JPEG egy képkockából, legfeljebb három húzható felirattal, nyíllal és élénkítéssel, 2 MB alatt; három változat hasonlítható össze kicsiben, és a tervek a projektben maradnak
+  - *Leírás:* a videóról szóló szöveg, a fejezetek és a minden videónál ugyanaz a rész (linkek) egyben másolható
+  - *Segédvonalak Shortshoz:* a Google hirdetési ajánlása szerinti biztosan szabad rész kerete
+  - *Záróképernyő:* 10–20 másodperces végkép, üres hellyel az ajánlott videóknak és a feliratkozásnak
   - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak. A szövegből javaslatot is ad (Utiyama–Isahara-felosztás); alcímekkel tagolt lexikoncikkeken a javasolt határok fele esett valódi témaváltásra, találomra ez 30% lenne
   - *Több Shorts egyszerre:* a részletek listába gyűjthetők, és egy menetben, külön fájlokba készülnek el
 - **Saját stílus:** a logó, a zene és a címek színe elmenthető, és új videónál magától bekerül (kikapcsolható)

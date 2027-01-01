@@ -114,6 +114,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const writing = useWriting().name === 'writing' || searching;
   /** Követéshez a mostani részletet és a listán lévőket kell átnézni. */
   const unseen = follow ? toSearch(toSegments(removeRanges(clips, outside([{ from, to }, ...shorts], total))), faces) : [];
+  const [guides, setGuides] = useState(false);
   const [playing, setPlaying] = useState(false);
   const player = useRef<MiniPlayerHandle>(null);
   const layer = useRef<StageLayer | null>(null);
@@ -159,13 +160,19 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   return (
     <>
       <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 ? tap : undefined}>
-        <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} /></span>
+        <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} />{guides && format === 'shorts' && <span className="safe" aria-hidden="true"><i>Ide ne tegyél fontosat</i></span>}</span>
       </MiniPlayer>
       <fieldset className="sizes">
         <legend>Formátum</legend>
         {FORMATS.map(({ id, name, about }) => <button type="button" key={id} aria-pressed={id === format} title={about} onClick={() => onFormat(id)}>{name}</button>)}
       </fieldset>
       <p className="note">{shape.about}.</p>
+      {format === 'shorts' && (
+        <label className="check">
+          <input type="checkbox" checked={guides} onChange={(e) => setGuides(e.target.checked)} />
+          <span><strong>Mutasd, mit takarhat el a YouTube</strong><span>{guides ? 'A szaggatott kereten belül a gombok és a leírás sem takar. Csak segítség, a kész videóba nem kerül bele.' : 'A gombok és a leírás a kép jobb szélén és alján jelennek meg.'}</span></span>
+        </label>
+      )}
       {window.width < 1 && (
         <>
           <fieldset className="sizes">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { checkFast, type FastCheck } from '../export/check';
 import { formatBytes, resolutionLabel } from '../model/format';
+import { LIMITS, fitInto } from '../model/limit';
 import { clipLength, mainSourceId, toSegments, totalDuration } from '../model/timeline';
 import type { Source } from '../model/types';
 import { isWhole } from '../model/view';
@@ -36,7 +37,10 @@ export function VideoTab({
   clips, sources, time, zoom, onZoom, music, titles, inserts, covers, logo, sounds, look, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
 }: SaveProps & SaveSettings) {
   const [fast, setFast] = useState<FastCheck | null>(null);
-  const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
+  const [choice, setChoice] = useState<'fast' | 'precise' | 'sound' | null>(null);
+  /** Legfeljebb ekkora lehet a fájl, MB-ban; null, ha mindegy. */
+  const [limit, setLimit] = useState<number | null>(null);
+  const [custom, setCustom] = useState('');
   const [sizeIndex, setSizeIndex] = useState(0);
 
   const segments = useMemo(() => toSegments(clips), [clips]);
@@ -62,22 +66,27 @@ export function VideoTab({
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
   const tolerance = canEncode ? (heavy ? 2 : 0.5) : Infinity;
-  const mode = redraw ? 'precise' : choice ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
+  const canListen = canSound && (audible || music !== null || sounds.length > 0 || inserts.some(({ insert }) => insert.sound));
+  const mode = choice === 'sound' && canListen ? 'sound' : redraw ? 'precise' : (choice === 'sound' ? null : choice) ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
 
-  const size = sizes[sizeIndex];
-  const bitrate = bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used);
-  const estimate = mode === 'fast'
+  const frameRate = Math.max(...used.map((s) => s.frameRate));
+  const megabytes = mode === 'precise' ? limit : null;
+  const fit = megabytes ? fitInto(megabytes, duration, main, frameRate, bitrateFor(even(main.width), even(main.height), frameRate, used), canListen) : null;
+  const size = fit ?? sizes[sizeIndex];
+  const bitrate = fit?.bitrate ?? bitrateFor(size.width, size.height, frameRate, used);
+  const estimate = mode === 'sound' ? (192_000 * duration) / 8 : mode === 'fast'
     ? segments.reduce((sum, s) => {
       const source = sources.get(s.sourceId)!;
       return sum + (source.file.size * clipLength(s)) / source.duration;
     }, 0)
-    : ((bitrate + 192_000) * duration) / 8;
+    : ((bitrate + (fit?.audio ?? 192_000)) * duration) / 8;
 
   const save = () => start({
     segments, sources, estimate, enhance, picture, music, titles, inserts, covers, logo, sounds,
-    fileName: `${main.name}-vagott.mp4`,
+    fileName: mode === 'sound' ? `${main.name}-hang.m4a` : `${main.name}-vagott.mp4`,
     zoom: zooming ? zoom : null, look,
-    precise: mode === 'precise' ? { ...size, bitrate } : null,
+    precise: mode === 'precise' ? { width: size.width, height: size.height, bitrate, ...(fit && { audioBitrate: fit.audio }) } : null,
+    ...(mode === 'sound' && { soundOnly: true }), ...(megabytes && { limit: megabytes * 1e6 }),
     smart: mode === 'fast' && fast?.ok === true && fast.smart,
   });
 
@@ -102,8 +111,26 @@ export function VideoTab({
                 : 'Ez a böngésző nem tud videót kódolni. Frissítsd, vagy próbáld Chrome-mal.'}</span>
           </span>
         </label>
+        {canListen && (
+          <label className={`option${mode === 'sound' ? ' on' : ''}`}>
+            <input type="radio" name="mode" checked={mode === 'sound'} onChange={() => setChoice('sound')} />
+            <span>
+              <strong>Csak a hang</strong>
+              <span>A kész videó hangja egy M4A fájlban, például podcasthoz.</span>
+            </span>
+          </label>
+        )}
       </div>
-      {mode === 'precise' && sizes.length > 1 && (
+      {mode === 'precise' && (
+        <fieldset className="sizes">
+          <legend>Mekkora lehet a fájl?</legend>
+          {[null, ...LIMITS].map((mb) => <button type="button" key={mb} aria-pressed={limit === mb && !custom} onClick={() => { setLimit(mb); setCustom(''); }}>{mb ? `${mb} MB` : 'Mindegy'}</button>)}
+          <input type="number" inputMode="numeric" min={1} max={100_000} value={custom} placeholder="Más" aria-label="Legfeljebb ennyi MB" aria-pressed={!!custom}
+            onChange={(e) => { setCustom(e.target.value); setLimit(Number(e.target.value) >= 1 ? Number(e.target.value) : null); }} />
+        </fieldset>
+      )}
+      {fit && <p className={fit.poor ? 'error' : 'note'} role="status">{fit.poor ? `Ekkora helyre csak ${resolutionLabel(fit.width, fit.height)} felbontású, gyenge minőségű videó fér. Rövidítsd meg, vagy engedj nagyobb fájlt.` : `Ehhez ${resolutionLabel(fit.width, fit.height)} lesz a felbontás.`}</p>}
+      {mode === 'precise' && !fit && sizes.length > 1 && (
         <fieldset className="sizes">
           <legend>Felbontás</legend>
           {sizes.map((s, i) => (
@@ -111,10 +138,10 @@ export function VideoTab({
           ))}
         </fieldset>
       )}
-      {canPicture && canEncode && (
+      {mode !== 'sound' && canPicture && canEncode && (
         <PictureOptions segments={segments} sources={sources} time={time} checked={picture} onChange={onPicture} />
       )}
-      {canPicture && canEncode && jumps > 0 && (
+      {mode !== 'sound' && canPicture && canEncode && jumps > 0 && (
         <ZoomOptions segments={segments} sources={sources} jumps={jumps} value={zoom} onChange={onZoom} />
       )}
       {audible && canSound && (
@@ -123,8 +150,8 @@ export function VideoTab({
       <div className="sheet-foot">
         {error && <p className="error" role="alert">{error}</p>}
         <p className="note">Várható méret: kb. {formatBytes(estimate)}. Hagyd nyitva az oldalt, amíg elkészül.</p>
-        <button type="button" className="btn primary big" disabled={!fast || (mode === 'fast' ? !fastOk : !canEncode)} onClick={save}>
-          Videó elkészítése
+        <button type="button" className="btn primary big" disabled={!fast || (mode === 'sound' ? false : mode === 'fast' ? !fastOk : !canEncode)} onClick={save}>
+          {mode === 'sound' ? 'Hangfájl elkészítése' : 'Videó elkészítése'}
         </button>
       </div>
     </>

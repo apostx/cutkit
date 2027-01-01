@@ -14,6 +14,7 @@ import type { PlacedInsert } from '../model/inserts';
 import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
+import { tighten } from '../model/limit';
 import { renderTitles } from '../picture/titles';
 
 export type Stage =
@@ -25,6 +26,8 @@ export type Stage =
 export interface SavedItem {
   file: File | null;
   name: string;
+  /** Csak hang. */
+  sound?: boolean;
 }
 
 export interface ExportRequest {
@@ -34,6 +37,10 @@ export interface ExportRequest {
   /** Várható méret bájtban. */
   estimate: number;
   precise: PreciseSettings | null;
+  /** Ekkora lehet a fájl, bájtban; ha a kódoló túllövi, kisebbel újrakezdjük. */
+  limit?: number;
+  /** Csak a hang, kép nélkül. */
+  soundOnly?: boolean;
   smart: boolean;
   enhance: Enhance | null;
   picture: boolean;
@@ -108,7 +115,7 @@ async function chooseDestination({ fileName, estimate, segments, sources }: Expo
     try {
       handle = await picker.call(window, {
         suggestedName: fileName,
-        types: [{ description: 'MP4 videó', accept: { 'video/mp4': ['.mp4'] } }],
+        types: [fileName.endsWith('.m4a') ? { description: 'Hangfájl', accept: { 'audio/mp4': ['.m4a'] } } : { description: 'MP4 videó', accept: { 'video/mp4': ['.mp4'] } }],
       });
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return null;
@@ -160,7 +167,7 @@ export function useExport() {
     }
   };
 
-  const make = async (request: ExportRequest, destination: Destination, part: string | null): Promise<SavedItem> => {
+  const make = async (request: ExportRequest, destination: Destination, part: string | null, attempt = 1): Promise<SavedItem> => {
     const { picture, enhance, segments } = request;
     const total = segments.reduce((sum, s) => sum + clipLength(s), 0);
     const startedAt = performance.now();
@@ -193,7 +200,12 @@ export function useExport() {
       });
       running.current = job;
       const file = await job.result;
-      return { file, name: destination.kind === 'file' ? destination.handle.name : request.fileName };
+      const { limit, precise } = request;
+      const bytes = (file ?? (destination.kind === 'file' ? await destination.handle.getFile() : null))?.size ?? 0;
+      if (limit && precise && bytes > limit && attempt < 4) {
+        return await make({ ...request, precise: tighten(precise, limit / bytes) }, destination, `${attempt + 1}. próba, hogy beleférjen`, attempt + 1);
+      }
+      return { file, name: destination.kind === 'file' ? destination.handle.name : request.fileName, ...(request.soundOnly && { sound: true }) };
     } finally {
       running.current = null;
     }
@@ -206,7 +218,7 @@ export function useExport() {
     },
     cancel: () => running.current?.cancel(),
     /** Nem videó, hanem már kész fájl (pl. bélyegkép) átadása. */
-    finish: (file: File) => setStage({ name: 'saved', items: [{ file, name: file.name }] }),
+    finish: (...files: File[]) => setStage({ name: 'saved', items: files.map((file) => ({ file, name: file.name })) }),
     reset: () => setStage({ name: 'setup' }),
   };
 }

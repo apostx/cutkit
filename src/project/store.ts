@@ -14,6 +14,8 @@ export interface SavedSource {
   /** Elforgatva kell megnyitni. */
   turned?: Source['turned'];
   made?: true;
+  origin?: Source['origin'];
+  footage?: true;
 }
 
 /** A régebben mentett vágásokból a később bevezetett részek hiányozhatnak. */
@@ -113,8 +115,8 @@ export const toSaved = (id: string, { music: song, ...edits }: Project, sources:
   time,
   ...edits,
   music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
-  sources: [...sources.values()].map(({ id: sourceId, name, file, duration, handle, turned, made }) => ({
-    id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }), ...(turned && { turned }), ...(made && { made }),
+  sources: [...sources.values()].map(({ id: sourceId, name, file, duration, handle, turned, made, origin, footage }) => ({
+    id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }), ...(turned && { turned }), ...(made && { made }), ...(origin && { origin }), ...(footage && { footage }),
   })),
 });
 

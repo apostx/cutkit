@@ -563,14 +563,14 @@ test('bélyegkép: teljes felbontású JPEG, felirattal', async ({ page }, info)
 test('fejezetek: hozzáadás, elnevezés, ellenőrzés, és újratöltés után is megvannak', async ({ page }) => {
   await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
-  await tab(page, 'Fejezetek');
-  await expect(page.getByRole('dialog')).toContainText('Legalább 3 fejezet kell');
+  await tab(page, 'Leírás');
+  await expect(page.getByRole('textbox', { name: 'A kész leírás' })).toHaveValue(''); // egyetlen fejezetnek nincs értelme
   for (const [at, title] of [[8, 'Bringázás'], [4, 'Vitorlás']] as const) {
     await slide(page, 'Hely a videóban', at);
     await page.getByRole('button', { name: /Új fejezet itt/ }).click();
     await page.keyboard.type(title);
   }
-  const list = page.getByRole('textbox', { name: 'Fejezetlista a videó leírásához' });
+  const list = page.getByRole('textbox', { name: 'A kész leírás' });
   await expect(list).toHaveValue('0:00 Bevezető\n0:04 Vitorlás\n0:08 Bringázás');
   await expect(page.getByRole('dialog')).toContainText('legalább 10 másodperc');
   await page.getByRole('button', { name: 'Bezárás' }).click();
@@ -578,7 +578,7 @@ test('fejezetek: hozzáadás, elnevezés, ellenőrzés, és újratöltés után 
   await page.reload();
   await recent(page).click();
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
-  await tab(page, 'Fejezetek');
+  await tab(page, 'Leírás');
   await expect(list).toHaveValue('0:00 Bevezető\n0:04 Vitorlás\n0:08 Bringázás');
   await page.getByRole('button', { name: '0:04 fejezet törlése' }).click();
   await expect(list).toHaveValue('0:00 Bevezető\n0:08 Bringázás');
@@ -1373,7 +1373,7 @@ test('javaslatok a szövegből: fejezetek és Shorts-részletek', async ({ page 
   await page.getByTestId('file-input').setInputFiles({ name: 'hosszu.mp4', mimeType: 'video/mp4', buffer: readFileSync(film) }); // az útvonalban ékezet van
   await expect(page.locator('.clip')).toHaveCount(1);
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
-  await tab(page, 'Fejezetek');
+  await tab(page, 'Leírás');
   await page.getByRole('button', { name: 'Javasolj fejezeteket' }).click();
   await page.getByRole('button', { name: 'Letöltöm' }).click();
   await page.getByRole('button', { name: 'Leírom a videót' }).click({ timeout: 10_000 });
@@ -2217,6 +2217,286 @@ test.describe('az ablakok külön töltődnek', () => {
     await useTool(page, 'Sebesség');
     await expect(page.getByRole('dialog', { name: /Sebesség/ })).toBeVisible();
   });
+});
+
+test('kivágott részek: amit kidobtak, megnézhető és a helyére visszatehető', async ({ page }) => {
+  await open(page, [sample]);
+  await step(page, 60);
+  await page.keyboard.press('s');
+  await step(page, 90);
+  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.time')).toContainText('/ 0:09,0');
+  await useTool(page, 'Kivágott részek');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /0:03,0 hosszú/ }).click();
+  await dialog.getByRole('button', { name: 'Lejátszás' }).click();
+  await expect(dialog.getByRole('button', { name: 'Szünet' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Visszateszem a helyére' }).click();
+  await expect(dialog).toContainText('Visszatettem ide: 0:02,0.');
+  await expect(dialog).toContainText('minden benne van a videóban');
+  await dialog.getByRole('button', { name: 'Bezárás' }).click();
+  await expect(page.locator('.clip')).toHaveCount(3);
+  await expect(page.locator('.time')).toContainText('0:02,0 / 0:12,0');
+  // Újratöltés után is tudja, mi volt a felvétel: a teljesen kitörölt darab is visszajön.
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(700);
+  await page.reload();
+  await recent(page).click();
+  await useTool(page, 'Kivágott részek');
+  await expect(dialog.getByRole('button', { name: /0:03,0 hosszú/ })).toBeVisible();
+});
+
+test('képes áttekintő: húzással és gombbal is átrendezhető', async ({ page, isMobile }) => {
+  await open(page, [sample]);
+  for (const count of [60, 60]) {
+    await step(page, count);
+    await page.keyboard.press('s');
+  }
+  await useTool(page, 'Képes áttekintő');
+  const dialog = page.getByRole('dialog');
+  const names = async () => (await dialog.locator('.cards button').allInnerTexts()).map((t) => t.replace(/^\d\.\s*/, '').trim());
+  await expect.poll(names).toEqual(['0:02,0', '0:02,0', '0:07,9']);
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const grip = (await dialog.locator('.grip').nth(2).boundingBox())!;
+  const first = (await dialog.locator('.cards button').first().boundingBox())!;
+  if (isMobile) {
+    await dialog.getByRole('button', { name: /^3\. darab/ }).click();
+    await dialog.getByRole('button', { name: 'Előrébb' }).click();
+    await dialog.getByRole('button', { name: 'Előrébb' }).click();
+  } else {
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2, { steps: 6 });
+    await expect.poll(names).toEqual(['0:07,9', '0:02,0', '0:02,0']); // már húzás közben
+    await page.mouse.up();
+  }
+  await expect.poll(names).toEqual(['0:07,9', '0:02,0', '0:02,0']);
+  await expect(dialog.getByRole('button', { name: 'Előrébb' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Ide ugrom' }).click();
+  await expect(page.locator('.time')).toContainText('0:00,0 / 0:12,0');
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  if (isMobile) await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await useTool(page, 'Képes áttekintő');
+  await expect.poll(names).toEqual(['0:02,0', '0:02,0', '0:07,9']);
+});
+
+test('jegyzet: az idősávon látszik, módosítható, és a kész videóba nem kerül bele', async ({ page }, info) => {
+  await open(page);
+  await step(page, 30);
+  await useTool(page, 'Jegyzet');
+  await page.getByLabel('Mit kell itt még megcsinálni?').fill('ide kell egy kép');
+  await page.getByRole('button', { name: 'Felírom ide: 0:01,0' }).click();
+  const mark = page.getByRole('button', { name: 'Jegyzet módosítása: ide kell egy kép' });
+  await expect(mark).toBeVisible();
+  if (hasFfmpeg) expect(frames(await save(page, info, 'Gyors'))).toEqual(range(0, 100));
+  else return;
+  await page.getByRole('button', { name: 'Bezárás', exact: true }).click();
+  await mark.click();
+  await page.getByRole('button', { name: 'Megvan, törlöm' }).click();
+  await expect(mark).toHaveCount(0);
+});
+
+test('beállítás átvitele: a hangerő a többi darabra is átkerül', async ({ page }) => {
+  await open(page);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await useTool(page, 'Hangerő');
+  await page.getByRole('slider', { name: 'Hangerő' }).fill('150');
+  await page.getByRole('button', { name: 'Beállítom' }).click();
+  await useTool(page, 'Beállítás átvitele');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { name: /Hangerő\s*150%/ })).toBeChecked(); // csak az van bejelölve, ami itt más
+  await expect(dialog.getByRole('checkbox', { name: /Sebesség/ })).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Átviszem 1 darabra' }).click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+  await useTool(page, 'Hangerő');
+  await expect(page.getByRole('slider', { name: 'Hangerő' })).toHaveValue('150');
+});
+
+test('ellenőrzés mentés előtt: megtalálja a fekete képet és a hosszú csendet, és kivágja', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const film = info.outputPath('hibas.mp4');
+  // 2–3 mp között fekete; 6 és 12 mp között csend, előtte-utána szaggatott hang.
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "testsrc2=s=320x180:r=30:d=15,drawbox=c=black:t=fill:enable='between(t,2,2.999)'", '-f', 'lavfi', '-i', "aevalsrc='0.3*sin(2*PI*300*t)*gt(sin(2*PI*1.5*t),0)*not(between(t,6,12))+0.0005*(random(0)-0.5)':s=48000:d=15", '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '45', '-c:a', 'aac', film]);
+  await open(page, []);
+  await page.getByTestId('file-input').setInputFiles({ name: 'hibas.mp4', mimeType: 'video/mp4', buffer: readFileSync(film) });
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('button', { name: /Előbb átnézem/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ellenőrzés' });
+  await expect(dialog.getByRole('status')).toContainText('2 dolgot találtam', { timeout: 20_000 });
+  await expect(dialog).toContainText(/Fekete kép\s*0:0(2,0|1,9) · 0:01,[01]/);
+  await expect(dialog).toContainText(/Hosszú csend\s*0:0[56],\d · 0:06,\d/);
+  await dialog.getByRole('checkbox', { name: /Fekete kép kivágása/ }).check();
+  await dialog.getByRole('button', { name: 'Kivágom a jelölteket' }).click();
+  await expect(page.locator('.time')).toContainText(/\/ 0:1(4,0|3,9)/);
+  // Másodszorra már csak a csend van.
+  await useTool(page, 'Ellenőrzés mentés előtt');
+  await expect(dialog.getByRole('status')).toContainText('1 dolgot találtam', { timeout: 20_000 });
+  await dialog.getByRole('button', { name: /^Megnézem: Hosszú csend/ }).click();
+  await expect(page.locator('.time')).toContainText(/^0:0[45]/);
+});
+
+/** Gépen a kiválasztott „helyre” ment, telefonon letölt: mindkettőből a kész fájl. */
+async function made(page: Page, info: TestInfo, heading: string, name: string) {
+  await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 30_000 });
+  return collect(page, info, name);
+}
+
+test('csak a hang mentése: M4A, a vágott videó hangjával', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await page.keyboard.press('Delete');
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: 'Csak a hang' }).check();
+  await page.getByRole('button', { name: 'Hangfájl elkészítése' }).click();
+  const path = await made(page, info, 'Kész a hangfájl', 'h264-aac-hang.m4a');
+  const info2 = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-show_entries', 'format=duration', '-of', 'json', path], { encoding: 'utf8' })) as { streams: { codec_type: string; codec_name: string }[]; format: { duration: string } };
+  expect(info2.streams).toEqual([{ codec_name: 'aac', codec_type: 'audio' }]);
+  expect(Number(info2.format.duration)).toBeCloseTo(1, 1);
+});
+
+test('mentés megadott méretre: belefér, és megmondja, mekkora lesz a felbontás', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  const film = info.outputPath('zajos.mp4');
+  // Zajos kép: korlát nélkül jóval nagyobb lenne.
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=5,noise=alls=25:allf=t', '-f', 'lavfi', '-i', 'sine=f=300:r=48000:d=5', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-c:a', 'aac', film]);
+  expect(statSync(film).size).toBeGreaterThan(5e6);
+  await open(page, []);
+  await page.getByTestId('file-input').setInputFiles({ name: 'zajos.mp4', mimeType: 'video/mp4', buffer: readFileSync(film) });
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: 'Újrakódolás' }).check();
+  await page.getByRole('spinbutton', { name: 'Legfeljebb ennyi MB' }).fill('2'); // a zaj miatt elsőre nem fog beleférni
+  await expect(page.getByRole('status')).toContainText('720p');
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  const path = await made(page, info, 'Kész a videó', 'zajos-vagott.mp4');
+  expect(statSync(path).size).toBeLessThan(2e6);
+  expect(statSync(path).size).toBeGreaterThan(0.6e6);
+  expect((await inspect(path)).duration).toBeCloseTo(5, 0);
+});
+
+test('záróképernyő: a végére kerül, cserélhető, és gyors mentéssel is benne van', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  await open(page, [sample]);
+  await useTool(page, 'Záróképernyő');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Egy szín' }).click();
+  await dialog.getByRole('button', { name: 'Sárga' }).click();
+  await dialog.getByRole('button', { name: '10 mp' }).click();
+  await expect(dialog).toContainText('a tiéd ezzel együtt 22 másodperc');
+  await dialog.getByRole('button', { name: 'A videó végére teszem' }).click();
+  await expect(page.locator('.clip')).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.locator('.time')).toContainText('/ 0:22,0');
+  await useTool(page, 'Záróképernyő');
+  await dialog.getByRole('button', { name: 'Kék' }).click();
+  await dialog.getByRole('button', { name: 'Kicserélem' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.clip')).toHaveCount(2);
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  const [r, g, b] = colorAt(path, 400, '60:40:20:660');
+  expect(Math.max(Math.abs(r - 0x4a), Math.abs(g - 0xa8), Math.abs(b - 0xff))).toBeLessThan(12);
+  expect((await inspect(path)).duration).toBeCloseTo(22, 1);
+  await page.getByRole('button', { name: 'Bezárás', exact: true }).click();
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('bélyegkép-szerkesztő: húzható feliratok, nyíl, és változatok egymás mellett', async ({ page }) => {
+  await open(page, [sample]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Bélyegkép');
+  await page.getByRole('textbox', { name: 'Felirat' }).fill('NAPLEMENTE');
+  const canvas = page.getByLabel('Bélyegkép', { exact: true }).and(page.locator('canvas'));
+  await expect(canvas).toHaveCSS('visibility', 'visible', { timeout: 10_000 });
+  await page.getByRole('button', { name: '1. felirat színe: Sárga' }).click();
+  /** Hol van a sárga felirat közepe, a kép magasságának arányában. */
+  const middle = () => canvas.evaluate((el: HTMLCanvasElement) => {
+    const { data } = el.getContext('2d')!.getImageData(0, 0, el.width, el.height);
+    let [sum, count] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - 255) + Math.abs(data[i + 1] - 210) + Math.abs(data[i + 2] - 63) < 8) [sum, count] = [sum + Math.floor(i / 4 / el.width), count + 1];
+    return count > 2000 ? sum / count / el.height : null;
+  });
+  await expect.poll(middle).toBeGreaterThan(0.7);
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.85);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.45, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(middle).toBeLessThan(0.55);
+
+  await page.getByRole('button', { name: 'Új változat' }).click();
+  await page.getByRole('textbox', { name: 'Felirat' }).fill('');
+  await page.getByRole('button', { name: 'Nyíl rajzolása' }).click();
+  await expect(canvas).toHaveCSS('visibility', 'visible');
+  await canvas.scrollIntoViewIfNeeded();
+  const again = (await canvas.boundingBox())!;
+  await page.mouse.move(again.x + again.width * 0.2, again.y + again.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(again.x + again.width * 0.6, again.y + again.height * 0.5, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Nyíl törlése' })).toBeVisible();
+  await expect.poll(middle).toBeNull();
+  await page.getByRole('button', { name: 'A változat', exact: true }).click();
+  await expect.poll(middle).toBeLessThan(0.55);
+
+  // A tervek a projektben maradnak.
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.waitForTimeout(600);
+  await page.reload();
+  await recent(page).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Bélyegkép');
+  await page.getByRole('button', { name: 'Mind a 2 változat' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész mind a 2 bélyegkép' })).toBeVisible({ timeout: 15_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).nth(1).click()]);
+  expect(download.suggestedFilename()).toBe('minta-belyegkep-B.jpg');
+});
+
+test('leírás: a fejezetek és a minden videónál ugyanaz a rész egyben másolható', async ({ page, context, browserName }) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, [sample]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Leírás');
+  await page.getByLabel('Miről szól a videó?').fill('Őszi túra.');
+  await page.getByLabel('Minden videónál ugyanaz').fill('Írj: pelda@pelda.hu');
+  await slide(page, 'Hely a videóban', 6);
+  await page.getByRole('button', { name: /^Új fejezet itt/ }).click();
+  await page.getByLabel('2. fejezet címe').fill('Hajók');
+  const text = 'Őszi túra.\n\n0:00 Bevezető\n0:06 Hajók\n\nÍrj: pelda@pelda.hu';
+  await expect(page.getByRole('textbox', { name: 'A kész leírás' })).toHaveValue(text);
+  await page.getByRole('button', { name: 'Leírás másolása' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  // Új videónál az állandó rész megmarad, a többi nem.
+  await open(page, [video]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Leírás');
+  await expect(page.getByRole('textbox', { name: 'A kész leírás' })).toHaveValue('Írj: pelda@pelda.hu');
+});
+
+test('Shorts-segédvonalak: a biztosan szabad rész kerete, a kész videóba nem kerül bele', async ({ page }) => {
+  await open(page, [sample]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  await expect(page.locator('.safe')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /Mutasd, mit takarhat el/ }).check();
+  const share = await page.locator('.safe').evaluate((el) => {
+    const [own, crop] = [el.getBoundingClientRect(), el.parentElement!.getBoundingClientRect()];
+    return [own.width / crop.width, own.height / crop.height, (own.top - crop.top) / crop.height];
+  });
+  expect(share[0]).toBeCloseTo(840 / 1080, 1);
+  expect(share[1]).toBeCloseTo(960 / 1920, 1);
+  expect(share[2]).toBeCloseTo(288 / 1920, 1);
+  await page.getByRole('button', { name: '1:1' }).click();
+  await expect(page.locator('.safe')).toHaveCount(0);
 });
 
 test('egyszerű nézet: alapból hat gomb, a többi leírással egy listában, és ami kell, kitűzhető', async ({ page }) => {

@@ -38,7 +38,7 @@ export const GUIDES: Record<GuideKind, { name: string; steps: GuideStep[] }> = {
       { title: 'Vágd ki, ami nem kell', text: 'Kettévágás a rossz rész elején és végén, aztán állj rá, és Törlés. Ha kész vagy, menj tovább.' },
       { title: 'Tedd rendbe', text: 'Egy gombbal kiveszem a hosszú szüneteket, és beállítom a hangot.', actions: [{ label: 'Rendbetétel', tool: 'tidy' }] },
       { title: 'Tegyél rá, amit szeretnél', text: 'Cím, zene vagy felirat. Egyik sem kötelező.', actions: [{ label: 'Cím', tool: 'title' }, { label: 'Zene', tool: 'music' }, { label: 'Felirat', tool: 'subtitles' }] },
-      { title: 'Bélyegkép és fejezetek', text: 'Ezeket a feltöltésnél kéri a YouTube.', actions: [{ label: 'Bélyegkép', save: 'thumbnail' }, { label: 'Fejezetek', save: 'chapters' }] },
+      { title: 'Bélyegkép és fejezetek', text: 'Ezeket a feltöltésnél kéri a YouTube.', actions: [{ label: 'Bélyegkép', save: 'thumbnail' }, { label: 'Leírás és fejezetek', save: 'chapters' }] },
       { title: 'Mentsd el', text: 'Az elkészült fájlt töltsd fel a YouTube-ra.', actions: [{ label: 'Mentés', save: 'video' }] },
     ],
   },

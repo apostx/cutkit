@@ -3,7 +3,7 @@ import { NO_CHAPTERS, chapterAt, chapterProblems, chapterText, placeChapters, ty
 import { cropAround, cropWindow, shortSize } from '../src/model/shorts';
 import { removeRanges } from '../src/model/timeline';
 import type { Clip, Source } from '../src/model/types';
-import { fitText } from '../src/picture/thumbnail';
+import { fitText } from '../src/picture/fit';
 
 const clip = (sourceId: string, from: number, to: number): Clip => ({ id: `${sourceId}${from}`, sourceId, in: from, out: to, muted: false });
 

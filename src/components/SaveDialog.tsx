@@ -23,6 +23,7 @@ import { ThumbnailTab } from './ThumbnailTab';
 import { VideoTab } from './VideoTab';
 import { Icon } from './icons';
 import { useExport, type ExportRequest, type SavedItem, type Stage } from './useExport';
+import type { ThumbDesign } from '../model/thumbs';
 import type { Transcript } from '../model/transcript';
 import { saveEnhance, savedEnhance } from '../project/settings';
 import { BUNDLE_TYPE, isFootage } from '../project/bundle';
@@ -91,13 +92,19 @@ export interface SaveSettings {
 const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
 const canSound = typeof AudioDecoder !== 'undefined';
 
-const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegkép'], ['chapters', 'Fejezetek']] as const;
+const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegkép'], ['chapters', 'Leírás']] as const;
 
 interface Props extends SaveProps {
   /** Ezzel a füllel nyílik. */
   firstTab: SaveTab;
   chapters: Chapters;
   onChapters: (chapters: Chapters, merge?: string) => void;
+  about: string;
+  onAbout: (text: string) => void;
+  thumbs: ThumbDesign[];
+  onThumbs: (thumbs: ThumbDesign[], merge?: string) => void;
+  /** Átnézés mentés előtt, külön ablakban. */
+  onCheck: () => void;
   /** A félkész projekt egy fájlban; `withFootage`: a videókkal együtt. */
   onPack: (withFootage: boolean) => File;
   onClose: () => void;
@@ -105,7 +112,7 @@ interface Props extends SaveProps {
 
 export type SaveTab = (typeof TABS)[number][0];
 
-export function SaveDialog({ firstTab, chapters, onChapters, onPack, onClose, ...props }: Props) {
+export function SaveDialog({ firstTab, chapters, onChapters, about, onAbout, thumbs, onThumbs, onCheck, onPack, onClose, ...props }: Props) {
   const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport();
@@ -151,10 +158,11 @@ export function SaveDialog({ firstTab, chapters, onChapters, onPack, onClose, ..
             ))}
           </div>
           {props.uncheckedFaces && tab !== 'chapters' && <p className="error" role="alert">Az arcok kitakarását kérted, de van a videóban rész, amit még nem néztem át: ott minden arc látszik. A Több eszköz, Kitakarás alatt indíthatod el.</p>}
+          {tab === 'video' && <button type="button" className="choice" onClick={onCheck}><Icon name="checkup" size={20} />Előbb átnézem, nem maradt-e benne hiba</button>}
           {tab === 'video' && <><VideoTab {...props} {...settings} titles={allTitles} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
-          {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} onReady={finish} />}
-          {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} />}
+          {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} designs={thumbs} onDesigns={onThumbs} onReady={finish} />}
+          {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} about={about} onAbout={onAbout} />}
         </>
       )}
 
@@ -201,8 +209,9 @@ function ProjectExport({ sources, onPack }: { sources: Map<string, Source>; onPa
 }
 
 function finishedTitle([first, ...more]: SavedItem[]) {
-  if (more.length > 0) return `Kész mind a ${more.length + 1} videó`;
+  if (more.length > 0) return `Kész mind a ${more.length + 1} ${first.file?.type.startsWith('image/') ? 'bélyegkép' : 'videó'}`;
   if (first.file?.type.startsWith('image/')) return 'Kész a bélyegkép';
+  if (first.sound) return 'Kész a hangfájl';
   return first.file?.type === BUNDLE_TYPE ? 'Kész a projektfájl' : 'Kész a videó';
 }
 
@@ -231,6 +240,7 @@ function Saved({ items, onClose, onBack }: { items: SavedItem[]; onClose: () => 
     <>
       {only && urls[0] && only.type.startsWith('image/') && <img className="result" src={urls[0]} alt="Az elkészült bélyegkép" />}
       {only && urls[0] && only.type.startsWith('video/') && <video className="result" src={urls[0]} controls playsInline />}
+      {only && urls[0] && only.type.startsWith('audio/') && <audio className="result" src={urls[0]} controls />}
       {shareable && (
         <button type="button" className="btn primary big" onClick={() => navigator.share({ files }).catch(() => {})}>
           <Icon name="share" />Mentés a galériába vagy megosztás

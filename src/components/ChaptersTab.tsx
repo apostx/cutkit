@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { chapterAt, chapterProblems, chapterText, placeChapters, type Chapters } from '../model/chapters';
+import { chapterAt, chapterProblems, placeChapters, type Chapters } from '../model/chapters';
+import { LONGEST_DESCRIPTION, composeDescription } from '../model/description';
 import { formatTime } from '../model/format';
 import { suggestChapters } from '../model/suggest';
 import { toSegments, totalDuration } from '../model/timeline';
 import { placeWords, toSentences } from '../model/transcript';
+import { saveStanding, savedStanding } from '../project/settings';
 import { speechPossible } from '../speech/manager';
 import { toWrite } from '../speech/writer';
 import { MiniPlayer } from './MiniPlayer';
@@ -11,12 +13,13 @@ import type { SaveProps } from './SaveDialog';
 import { Icon } from './icons';
 import { WritingGate } from './Writing';
 
-export function ChaptersTab({ clips, sources, time, covers, value, onChange, transcript, onWrite }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void }) {
+export function ChaptersTab({ clips, sources, time, covers, value, onChange, about, onAbout, transcript, onWrite }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void; about: string; onAbout: (text: string) => void }) {
   const [now, setNow] = useState(time);
   const [copied, setCopied] = useState(false);
   const list = useMemo(() => placeChapters(value, clips), [value, clips]);
-  const text = chapterText(list);
-  const problems = chapterProblems(list, totalDuration(clips));
+  const [standing, setStanding] = useState(savedStanding);
+  const text = composeDescription(about, list, standing);
+  const problems = list.length > 1 ? chapterProblems(list, totalDuration(clips)) : [];
   const taken = list.some(({ at }) => Math.abs(at - now) < 1);
 
   const change = (next: Chapters, merge?: string) => {
@@ -62,6 +65,11 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, tra
 
   return (
     <>
+      <label className="field">
+        <span>Miről szól a videó?</span>
+        <textarea rows={3} value={about} maxLength={LONGEST_DESCRIPTION} placeholder="Az első két sor látszik a videó alatt, ezért ide írd a lényeget." onChange={(e) => { setCopied(false); onAbout(e.target.value); }} />
+      </label>
+      <h3>Fejezetek</h3>
       <MiniPlayer clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} />
       <button type="button" className="choice" disabled={taken} onClick={add}><Icon name="plus" size={20} />Új fejezet itt: {formatTime(now, false)}</button>
       {(speechPossible() || transcript.words.length > 0) && (
@@ -86,12 +94,19 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, tra
           </li>
         ))}
       </ul>
-      <textarea className="chapter-text" readOnly rows={Math.min(6, list.length)} value={text} aria-label="Fejezetlista a videó leírásához" />
+      <label className="field">
+        <span>Minden videónál ugyanaz</span>
+        <textarea rows={3} value={standing} maxLength={LONGEST_DESCRIPTION} placeholder="Linkek, elérhetőség, felszerelés… Egyszer kell beírni, a program megjegyzi." onChange={(e) => { setCopied(false); setStanding(e.target.value); saveStanding(e.target.value); }} />
+      </label>
+      <label className="field">
+        <span>Így fog kinézni</span>
+        <textarea className="chapter-text" readOnly rows={Math.min(10, Math.max(3, text.split('\n').length))} value={text} aria-label="A kész leírás" />
+      </label>
       <div className="sheet-foot">
         {problems.length > 0
-          ? <p className="note">A YouTube még nem fogadná el. {problems.join(' ')}</p>
-          : <p className="note">Másold a videó leírásába, a YouTube magától felismeri.</p>}
-        <button type="button" className="btn primary big" onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Kimásolva' : 'Lista másolása'}</button>
+          ? <p className="note">A fejezeteket a YouTube még nem fogadná el. {problems.join(' ')}</p>
+          : <p className="note">{text.length > LONGEST_DESCRIPTION ? `A YouTube legfeljebb ${LONGEST_DESCRIPTION} karaktert enged, ez ${text.length}.` : 'Másold a videó leírásába. A fejezeteket a YouTube magától felismeri.'}</p>}
+        <button type="button" className="btn primary big" disabled={!text} onClick={copy}><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Kimásolva' : 'Leírás másolása'}</button>
       </div>
     </>
   );
