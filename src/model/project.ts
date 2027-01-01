@@ -4,7 +4,8 @@ import type { Insert } from './inserts';
 import type { Logo } from './logo';
 import type { PathPoint } from './path';
 import type { Dub, SoundItem } from './sounds';
-import type { Title } from './titles';
+import type { ShortMark } from './shorts';
+import type { Title, TitleStyle } from './titles';
 import type { Clip, Music } from './types';
 import { NO_ZOOM, type Zoom } from './zoom';
 
@@ -27,6 +28,10 @@ export interface Project {
   sounds: SoundItem[];
   /** Külön mikrofonok hangja, felvételenként. */
   dubs: Record<string, Dub>;
+  /** A címek utoljára választott színe, stílusonként. */
+  titleColors: Partial<Record<TitleStyle, string>>;
+  /** Összegyűjtött Shorts-részletek. */
+  shorts: ShortMark[];
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {} };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [] };

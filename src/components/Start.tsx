@@ -13,12 +13,13 @@ interface Props {
   missing: SavedSource[] | null;
   onPick: () => void;
   onSample: () => void;
+  onBundle: () => void;
   onResume: (project: SavedProject) => void;
   onDelete: (project: SavedProject) => void;
   onCancelResume: () => void;
 }
 
-export function Start({ busy, recent, missing, onPick, onSample, onResume, onDelete, onCancelResume }: Props) {
+export function Start({ busy, recent, missing, onPick, onSample, onBundle, onResume, onDelete, onCancelResume }: Props) {
   if (missing) {
     return (
       <main className="start">
@@ -76,6 +77,7 @@ export function Start({ busy, recent, missing, onPick, onSample, onResume, onDel
             </ul>
           </section>
         )}
+        <p className="hint">Másik gépen kezdted el? <button type="button" className="link" onClick={onBundle} disabled={busy}>Projektfájl megnyitása</button></p>
       </div>
       <div className="start-strip" aria-hidden="true">
         <img src={naplemente} alt="" /><img src={vitorlas} alt="" /><img src={bringa} alt="" />

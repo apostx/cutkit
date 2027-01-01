@@ -224,6 +224,15 @@ button:disabled { cursor: default; }
 .bookend-tools .choice.strong { background: var(--primary); color: #fff; }
 .choice:disabled { opacity: 0.5; }
 .mini-stage .crop canvas { position: absolute; }
+.short-list { display: flex; flex-direction: column; gap: 8px; }
+.short-list ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.short-list li { display: flex; align-items: center; border-radius: var(--radius); background: var(--sunken); }
+.short-list li button:first-child { flex: 1; min-height: 46px; padding: 0 14px; border: 0; background: none; color: var(--ink); font-weight: 600; text-align: left; font-variant-numeric: tabular-nums; }
+.saved-item { display: flex; flex-direction: column; gap: 8px; }
+.transfer { border-top: 1px solid var(--line); padding-top: 12px; }
+.transfer summary { min-height: 32px; font-weight: 600; cursor: pointer; }
+.transfer .choice { width: 100%; }
+.start .link, .sheet .link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 .module { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 14px; padding: 14px 16px; border-radius: 16px; border: 2px dashed var(--line); background: var(--surface); }
 .module > div { display: flex; flex-direction: column; gap: 6px; }
 .module span { color: var(--muted); font-size: 0.9375rem; }

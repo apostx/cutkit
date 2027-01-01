@@ -1,3 +1,5 @@
+import { BUNDLE_TYPE } from './bundle';
+
 /** Egy behozott fájl; ahol a böngésző tudja, ott egy tartós hivatkozással, amivel később is megnyitható. */
 export interface PickedFile {
   file: File;
@@ -16,14 +18,14 @@ const picker = () => (window as unknown as { showOpenFilePicker?: OpenPicker }).
 export const canPickHandles = () => picker() !== undefined;
 
 /** A rendszer fájlválasztója. Mégse esetén üres lista. */
-export async function pickWithHandles({ photos = false, sounds = false, multiple = true } = {}): Promise<PickedFile[]> {
+export async function pickWithHandles({ photos = false, sounds = false, projects = false, multiple = true } = {}): Promise<PickedFile[]> {
   try {
     const handles = await picker()!.call(window, {
       multiple,
       types: [{
         description: photos ? 'Videók és képek' : 'Videók',
         accept: { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.mkv'], ...(photos && { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'] }), ...(sounds && { 'audio/*': ['.mp3', '.m4a', '.wav', '.ogg', '.flac', '.webm'] }) },
-      }],
+      }, ...(projects ? [{ description: 'CutKit-projekt', accept: { [BUNDLE_TYPE]: ['.cutkit'] } }] : [])],
     });
     return await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })));
   } catch (error) {

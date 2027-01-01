@@ -23,10 +23,13 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Állandó intró és outró:** egyszer kell beállítani, utána új videónál magától bekerül (kikapcsolható). Ha más a formátuma, mint a felvételé, H.264, HEVC és VP9 esetén gyors mentésnél csak az intró kódolódik újra, a felvétel érintetlen marad. Legfeljebb 200 MB; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **YouTube-hoz** (a Mentés ablak fülein):
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc
-  - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet; egyszer 660 MB-ot tölt le, és kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
+  - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet. A felismerőt (660 MB) külön gombbal, egyszer kell letölteni, közben tovább lehet dolgozni; kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
   - *Mozgó keret:* a Shorts kerete a megadott pontok között úszik
   - *Bélyegkép:* teljes felbontású JPEG egy képkockából, felirattal és élénkítéssel, 2 MB alatt
   - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak
+  - *Több Shorts egyszerre:* a részletek listába gyűjthetők, és egy menetben, külön fájlokba készülnek el
+- **Saját stílus:** a logó, a zene és a címek színe elmenthető, és új videónál magától bekerül (kikapcsolható)
+- **Projektfájl:** a félkész vágás egy `.cutkit` fájlban átvihető másik gépre vagy telefonra, a videókkal együtt vagy nélkülük
 - **Automatikus mentés:** az utolsó öt félkész vágás a kezdőlapról folytatható. Gépen, Chrome-ban a videó magától megnyílik; máshol a 200 MB-nál nagyobb fájlt újra ki kell választani
 - Telefonon külön elrendezés, telepíthető az asztalra, net nélkül is elindul
 

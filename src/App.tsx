@@ -32,14 +32,17 @@ import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
 import { logoRange } from './model/logo';
 import { insertAt, placeInserts } from './model/inserts';
 import { placeSounds, soundAt, withDubs } from './model/sounds';
+import { placeShorts } from './model/shorts';
 import { placeTitles, titleAt } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
 import { SoundPlayer } from './player/SoundPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
 import { CoverLayer } from './player/CoverLayer';
 import { StageLayer } from './player/StageLayer';
+import { isBundle, packProject, unpackProject } from './project/bundle';
+import { applyStyle, styleOf } from './project/style';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
-import { OldTabOpen, deleteProject, findFiles, findSong, listProjects, loadLibrary, matchSource, restoreProject, saveProject, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
+import { OldTabOpen, deleteProject, findFiles, findSong, listProjects, loadLibrary, loadStyle, matchSource, restoreProject, saveProject, storeFile, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
 
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -95,7 +98,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -215,6 +218,12 @@ export function App() {
 
   const addFiles = useCallback(async (picked: PickedFile[]) => {
     if (picked.length === 0) return;
+    const bundle = picked.find(({ file }) => isBundle(file));
+    if (bundle) {
+      if (projectRef.current.clips.length === 0) void openBundleRef.current(bundle.file);
+      else setMessage('Projektfájlt a kezdőlapon nyithatsz meg.');
+      return;
+    }
     setBusy(true);
     setMessage(null);
     const resume = resuming.current;
@@ -254,6 +263,7 @@ export function App() {
       const before = clipsRef.current;
       const fresh = added.map((s): Clip => ({ id: newId(), sourceId: s.id, in: 0, out: s.duration, muted: false }));
       let next = append(before, fresh);
+      let styled: Awaited<ReturnType<typeof applyStyle>> | null = null;
       if (!projectId.current) {
         projectId.current = newId();
         // Új videó: az állandó intró és outró magától bekerül, ha így van beállítva.
@@ -266,10 +276,14 @@ export function App() {
           added.push(bookend.source);
           next = item.kind === 'intro' ? [bookend.clip, ...next] : [...next, bookend.clip];
         }
+        const usual = await loadStyle().catch(() => null);
+        styled = usual?.auto ? await applyStyle(usual).catch(() => null) : null;
+        if (styled) added.push(...styled.media);
       }
       setSources((old) => new Map([...old, ...added.map((s) => [s.id, s] as const)]));
       const at = next.findIndex((c) => c.id === fresh[0].id);
       commit(next, before.length ? clipStart(next, at) : 0);
+      if (styled) change(styled.edits);
     }
     if (failed.length > 0) {
       setMessage(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
@@ -301,12 +315,14 @@ export function App() {
     }
   };
 
-  const resumeProject = async (project: SavedProject) => {
+  const resumeProject = async (project: SavedProject, brought?: Map<string, File>) => {
     setBusy(true);
     setMessage(null);
     const found = new Map<string, Source>();
     try {
-      for (const [id, { file, handle }] of await findFiles(project)) {
+      const files = brought ? new Map([...brought].map(([id, file]) => [id, { file, handle: undefined }])) : await findFiles(project);
+      for (const [id, { file, handle }] of files) {
+        if (!project.sources.some((s) => s.id === id)) continue;
         found.set(id, { ...(await probe(file)), id, ...(handle && { handle }) });
       }
     } catch (error) {
@@ -321,6 +337,23 @@ export function App() {
     }
     setBusy(false);
   };
+
+  /** Másik gépről hozott projektfájl. */
+  const openBundle = async (file: File) => {
+    setBusy(true);
+    try {
+      const { project: saved, files } = await unpackProject(file);
+      const song = saved.music && files.get(saved.music.id);
+      if (saved.music && song) await storeFile(saved.music.id, song);
+      await resumeProject(saved, files);
+    } catch (error) {
+      setMessage((error as Error).message);
+      setBusy(false);
+    }
+  };
+  const openBundleRef = useRef(openBundle);
+  openBundleRef.current = openBundle;
+  const bundleInput = useRef<HTMLInputElement>(null);
 
   // Fájlok behúzása bárhová az oldalon.
   useEffect(() => {
@@ -418,6 +451,7 @@ export function App() {
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
+  const placedShorts = useMemo(() => placeShorts(shorts, clips), [shorts, clips]);
   const placedCovers = useMemo(() => placeCovers(covers, clips), [covers, clips]);
   const placedLogo = useMemo(() => {
     const range = logoRange(clips);
@@ -592,7 +626,11 @@ export function App() {
   );
 
   if (!editing) {
-    return <>{picker}<Start busy={busy} recent={recent} missing={missing} onPick={pick} onSample={addSample}
+    return <>{picker}<input ref={bundleInput} type="file" accept=".cutkit" hidden data-testid="bundle-input" onChange={(event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (file) void openBundle(file);
+    }} /><Start busy={busy} recent={recent} missing={missing} onPick={pick} onSample={addSample} onBundle={() => bundleInput.current?.click()}
       onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
       onCancelResume={() => { resuming.current = null; setMissing(null); }} />{notice}</>;
   }
@@ -721,18 +759,25 @@ export function App() {
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
           onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('cover'); }}
           onDissolve={() => { setEditedCut(nearestCut(clips, time)); setDialog('dissolve'); }} onLogo={() => setDialog('logo')}
-          onNarration={() => setDialog('narration')} onEffect={() => { setEditedSound(null); setDialog('sound'); }} onMic={() => setDialog('mic')} onAdd={addBookend} onClose={() => setDialog(null)} />
+          onNarration={() => setDialog('narration')} onEffect={() => { setEditedSound(null); setDialog('sound'); }} onMic={() => setDialog('mic')}
+          makeStyle={(auto) => styleOf(project, library, auto)}
+          onStyle={async (style) => {
+            const { edits, media } = await applyStyle(style);
+            media.forEach(addMedia);
+            change(edits);
+          }} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
-        <TitleDialog value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
+        <TitleDialog colors={titleColors} value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
           frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
           onSave={(draft) => {
+            const titleColors = { ...projectRef.current.titleColors, [draft.style]: draft.color };
             if (edited) {
-              change(({ titles: old }) => ({ titles: old.map((t) => (t.id === edited.title.id ? { ...t, ...draft } : t)) }));
+              change(({ titles: old }) => ({ titleColors, titles: old.map((t) => (t.id === edited.title.id ? { ...t, ...draft } : t)) }));
               return;
             }
             const title = titleAt(clips, time, draft, draft.length);
-            if (title) change(({ titles: old }) => ({ titles: [...old, title] }));
+            if (title) change(({ titles: old }) => ({ titleColors, titles: [...old, title] }));
           }}
           onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
       )}
@@ -811,6 +856,8 @@ export function App() {
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
           music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
+          shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
+          onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
           framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}

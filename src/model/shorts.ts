@@ -1,5 +1,6 @@
 import { pathAt, type PathRun } from './path';
-import type { Source } from './types';
+import { anchor, clipLength, locate, newId } from './timeline';
+import type { Clip, Source } from './types';
 
 /** support.google.com/youtube/answer/15424877 */
 export const LONGEST_SHORT = 180;
@@ -21,6 +22,37 @@ export function cropWindow(width: number, height: number): { width: number; heig
 /** Hová kerüljön az ablak, ha a közepe a kép `center` pontjára esik? */
 export function cropAround(center: number, windowWidth: number): number {
   return windowWidth >= 1 ? 0.5 : Math.min(1, Math.max(0, (center - windowWidth / 2) / (1 - windowWidth)));
+}
+
+/** Egy összegyűjtött részlet. A felvételhez kötjük, mint a címeket. */
+export interface ShortMark {
+  id: string;
+  sourceId: string;
+  time: number;
+  length: number;
+  /** A keret helye, ha nem mozog. */
+  x: number;
+}
+
+export interface PlacedShort {
+  id: string;
+  from: number;
+  to: number;
+  x: number;
+}
+
+export function markShort(clips: readonly Clip[], from: number, to: number, x: number): ShortMark | null {
+  const position = locate(clips, from);
+  return position && { id: newId(), sourceId: clips[position.index].sourceId, time: position.sourceTime, length: to - from, x };
+}
+
+export function placeShorts(marks: readonly ShortMark[], clips: readonly Clip[]): PlacedShort[] {
+  const total = clips.reduce((sum, c) => sum + clipLength(c), 0);
+  return marks.flatMap((mark): PlacedShort[] => {
+    const found = anchor(clips, mark);
+    const to = found && Math.min(total, found.at + mark.length);
+    return found && found.missed < mark.length && to! - found.at >= 1 ? [{ id: mark.id, from: found.at, to: to!, x: mark.x }] : [];
+  }).sort((a, b) => a.from - b.from);
 }
 
 /** A keret helye egy adott pillanatban: 0 = a kép bal széle, 1 = a jobb. */

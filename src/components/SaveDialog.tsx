@@ -9,6 +9,7 @@ import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedLogo } from '../model/logo';
 import type { PathPoint } from '../model/path';
+import type { PlacedShort, ShortMark } from '../model/shorts';
 import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle, Title } from '../model/titles';
 import type { Clip, Source } from '../model/types';
@@ -19,7 +20,8 @@ import { ShortsTab } from './ShortsTab';
 import { ThumbnailTab } from './ThumbnailTab';
 import { VideoTab } from './VideoTab';
 import { Icon } from './icons';
-import { useExport, type ExportRequest, type Stage } from './useExport';
+import { useExport, type ExportRequest, type SavedItem, type Stage } from './useExport';
+import { BUNDLE_TYPE, isFootage } from '../project/bundle';
 
 export interface SaveProps {
   clips: readonly Clip[];
@@ -37,6 +39,9 @@ export interface SaveProps {
   /** A Shorts mozgó keretének pontjai; üres, ha egy helyben áll. */
   framePath: PathPoint[];
   onFramePath: (points: PathPoint[], merge?: string) => void;
+  /** Összegyűjtött Shorts-részletek. */
+  shorts: PlacedShort[];
+  onShorts: (change: (old: ShortMark[]) => ShortMark[]) => void;
   /** A Shorts felirata, a felvételhez kötve. */
   captions: Title[];
   /** Azonos `merge` jelű módosítások egy lépésben vonhatók vissza. */
@@ -58,7 +63,7 @@ export interface SaveSettings {
   picture: boolean;
   onPicture: (on: boolean) => void;
   error?: string;
-  start: (request: ExportRequest) => void;
+  start: (request: ExportRequest | ExportRequest[]) => void;
 }
 
 const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
@@ -79,10 +84,12 @@ const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegk
 interface Props extends SaveProps {
   chapters: Chapters;
   onChapters: (chapters: Chapters, merge?: string) => void;
+  /** A félkész projekt egy fájlban; `withFootage`: a videókkal együtt. */
+  onPack: (withFootage: boolean) => File;
   onClose: () => void;
 }
 
-export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
+export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: Props) {
   const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport();
@@ -117,7 +124,7 @@ export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
     <dialog ref={dialog} className="sheet" aria-labelledby="export-title" onClose={onClose}
       onCancel={(e) => { if (running) e.preventDefault(); }}>
       <div className="sheet-head">
-        <h2 id="export-title">{stage.name === 'saved' ? (stage.file?.type.startsWith('image/') ? 'Kész a bélyegkép' : 'Kész a videó') : running ? 'Készül a videó' : 'Mentés'}</h2>
+        <h2 id="export-title">{stage.name === 'saved' ? finishedTitle(stage.items) : running ? `Készül a videó${stage.part ? ` (${stage.part})` : ''}` : 'Mentés'}</h2>
         {!running && (
           <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
         )}
@@ -130,7 +137,7 @@ export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
               <button type="button" key={id} role="tab" aria-selected={tab === id} onClick={() => { reset(); setTab(id); }}>{label}</button>
             ))}
           </div>
-          {tab === 'video' && <VideoTab {...props} {...settings} />}
+          {tab === 'video' && <><VideoTab {...props} {...settings} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
           {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} onReady={finish} />}
           {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} />}
@@ -138,7 +145,7 @@ export function SaveDialog({ chapters, onChapters, onClose, ...props }: Props) {
       )}
 
       {running && <Progress {...stage} onCancel={cancel} />}
-      {stage.name === 'saved' && <Saved file={stage.file} fileName={stage.fileName} onClose={() => dialog.current?.close()} onBack={reset} />}
+      {stage.name === 'saved' && <Saved items={stage.items} onClose={() => dialog.current?.close()} onBack={reset} />}
     </dialog>
   );
 }
@@ -161,36 +168,67 @@ function Progress({ step, done, total, startedAt, onCancel }: Extract<Stage, { n
   );
 }
 
-function Saved({ file, fileName, onClose, onBack }: { file: File | null; fileName: string; onClose: () => void; onBack: () => void }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!file) return;
-    const created = URL.createObjectURL(file);
-    setUrl(created);
-    return () => URL.revokeObjectURL(created);
-  }, [file]);
-  const shareable = file !== null && isPhone() && navigator.canShare?.({ files: [file] });
+/** Másik gépen vagy telefonon folytatáshoz. */
+function ProjectExport({ sources, onPack }: { sources: Map<string, Source>; onPack: (withFootage: boolean) => void }) {
+  const footage = [...sources.values()].filter(isFootage);
+  const size = footage.reduce((sum, s) => sum + s.file.size, 0);
+  const [withFootage, setWithFootage] = useState(size < 300e6);
+  return (
+    <details className="transfer">
+      <summary>Másik gépen vagy telefonon folytatom</summary>
+      <p className="note">Egy fájlba kerül a félkész vágás a címekkel, a zenével és a többivel. A másik gépen a kezdőlapon nyithatod meg.</p>
+      <label className="check">
+        <input type="checkbox" checked={withFootage} onChange={(e) => setWithFootage(e.target.checked)} />
+        <span><strong>A videókkal együtt ({formatBytes(size)})</strong><span>Nélkülük kicsi a fájl, de a videókat a másik gépre is át kell vinned.</span></span>
+      </label>
+      <button type="button" className="choice" onClick={() => onPack(withFootage)}><Icon name="save" size={20} />Projektfájl készítése</button>
+    </details>
+  );
+}
 
-  if (!file) {
+function finishedTitle([first, ...more]: SavedItem[]) {
+  if (more.length > 0) return `Kész mind a ${more.length + 1} videó`;
+  if (first.file?.type.startsWith('image/')) return 'Kész a bélyegkép';
+  return first.file?.type === BUNDLE_TYPE ? 'Kész a projektfájl' : 'Kész a videó';
+}
+
+function Saved({ items, onClose, onBack }: { items: SavedItem[]; onClose: () => void; onBack: () => void }) {
+  const [urls, setUrls] = useState<(string | null)[]>([]);
+  useEffect(() => {
+    const created = items.map(({ file }) => file && URL.createObjectURL(file));
+    setUrls(created);
+    return () => created.forEach((url) => url && URL.revokeObjectURL(url));
+  }, [items]);
+  const files = items.flatMap(({ file }) => file ?? []);
+  const shareable = files.length > 0 && isPhone() && navigator.canShare?.({ files });
+  const again = <button type="button" className="btn big" onClick={onBack}>Mást is mentek</button>;
+
+  if (files.length === 0) {
     return (
       <>
-        <p className="note">Elmentve ide: <strong>{fileName}</strong></p>
+        <p className="note">Elmentve ide: <strong>{items.map(({ name }) => name).join(', ')}</strong></p>
         <button type="button" className="btn primary big" onClick={onClose}>Rendben</button>
-        <button type="button" className="btn big" onClick={onBack}>Mást is mentek</button>
+        {again}
       </>
     );
   }
+  const only = files.length === 1 ? files[0] : null;
   return (
     <>
-      {url && (file.type.startsWith('image/') ? <img className="result" src={url} alt="Az elkészült bélyegkép" /> : <video className="result" src={url} controls playsInline />)}
-      <p className="note">{fileName} · {formatBytes(file.size)}</p>
+      {only && urls[0] && only.type.startsWith('image/') && <img className="result" src={urls[0]} alt="Az elkészült bélyegkép" />}
+      {only && urls[0] && only.type.startsWith('video/') && <video className="result" src={urls[0]} controls playsInline />}
       {shareable && (
-        <button type="button" className="btn primary big" onClick={() => navigator.share({ files: [file] }).catch(() => {})}>
+        <button type="button" className="btn primary big" onClick={() => navigator.share({ files }).catch(() => {})}>
           <Icon name="share" />Mentés a galériába vagy megosztás
         </button>
       )}
-      {url && <a className={`btn big${shareable ? '' : ' primary'}`} href={url} download={fileName}><Icon name="save" />Letöltés</a>}
-      <button type="button" className="btn big" onClick={onBack}>Mást is mentek</button>
+      {items.map(({ file, name }, i) => file && (
+        <div key={name} className="saved-item">
+          <p className="note">{name} · {formatBytes(file.size)}</p>
+          {urls[i] && <a className={`btn big${shareable || !only ? '' : ' primary'}`} href={urls[i]} download={name}><Icon name="save" />Letöltés</a>}
+        </div>
+      ))}
+      {again}
     </>
   );
 }

@@ -4,7 +4,8 @@ import { openMedia } from '../media/open';
 import { formatTime } from '../model/format';
 import type { Clip, Source } from '../model/types';
 import { grabFrame } from '../picture/preview';
-import { loadLibrary, removeLibraryItem, saveLibraryItem, type LibraryItem } from '../project/store';
+import { loadLibrary, loadStyle, removeLibraryItem, saveLibraryItem, saveStyle, type LibraryItem, type StyleItem } from '../project/store';
+import { describeStyle } from '../project/style';
 import { Icon } from './icons';
 
 interface Props {
@@ -21,6 +22,9 @@ interface Props {
   onEffect: () => void;
   onMic: () => void;
   onAdd: (item: LibraryItem) => Promise<void>;
+  /** A mostani videó stílusa, mentéshez; és a mentett stílus alkalmazása erre a videóra. */
+  makeStyle: (auto: boolean) => StyleItem;
+  onStyle: (style: StyleItem) => Promise<void>;
   onClose: () => void;
 }
 
@@ -29,13 +33,15 @@ const KINDS = [
   { kind: 'outro', name: 'Outró' },
 ] as const;
 
-export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, onDissolve, onLogo, onNarration, onEffect, onMic, onAdd, onClose }: Props) {
+export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, onDissolve, onLogo, onNarration, onEffect, onMic, onAdd, makeStyle, onStyle, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => dialog.current?.showModal(), []);
-  const refresh = () => loadLibrary().then(setItems);
+  const [style, setStyle] = useState<StyleItem | null>(null);
+  const refresh = () => Promise.all([loadLibrary().then(setItems), loadStyle().then(setStyle)]);
+  const mine = describeStyle(makeStyle(false));
   useEffect(() => {
     refresh().catch((problem) => {
       setItems([]);
@@ -120,6 +126,46 @@ export function AddDialog({ clips, current, onPick, onMusic, onInsert, onCover, 
           </section>
         );
       })}
+      {items && (
+        <section className="bookend" aria-label="Saját stílus">
+          <div className="bookend-head">
+            <span className="empty"><Icon name="style" /></span>
+            <div>
+              <strong>Saját stílus</strong>
+              <span>{style ? `Elmentve: ${describeStyle(style) || 'üres'}` : 'A logó, a zene és a címek színe, hogy minden videód egyforma legyen.'}</span>
+            </div>
+          </div>
+          {style && (
+            <label className="check">
+              <input type="checkbox" checked={style.auto} onChange={(e) => {
+                const next = { ...style, auto: e.target.checked };
+                setStyle(next);
+                void attempt(() => saveStyle(next));
+              }} />
+              <span>Új videónál magától bekerül</span>
+            </label>
+          )}
+          <div className="bookend-tools">
+            {style && (
+              <button type="button" className="choice strong" onClick={() => attempt(async () => {
+                await onStyle(style);
+                dialog.current?.close();
+              })}>Beteszem</button>
+            )}
+            <button type="button" className="choice" disabled={!mine} title={mine ? `Ebből a videóból: ${mine}` : 'Előbb adj a videóhoz logót, zenét vagy címet.'} onClick={() => attempt(async () => {
+              await saveStyle(makeStyle(style?.auto ?? true));
+              await refresh();
+            })}>{style ? 'Csere a mostanira' : 'Mentés a mostaniból'}</button>
+            {style && (
+              <button type="button" className="icon-btn" aria-label="Saját stílus törlése" onClick={() => attempt(async () => {
+                await removeLibraryItem('style');
+                await refresh();
+              })}><Icon name="trash" /></button>
+            )}
+          </div>
+          {!mine && !style && <p className="note">Előbb adj ehhez a videóhoz logót, zenét vagy címet, utána itt elmentheted.</p>}
+        </section>
+      )}
       <p className="note">Az intrón és az outrón nem dolgozik a képjavítás, a zajszűrés és a csendkereső.</p>
     </dialog>
   );

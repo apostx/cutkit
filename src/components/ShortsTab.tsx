@@ -3,7 +3,7 @@ import { placeSound, sliceSound } from '../audio/pcm';
 import { isPhone } from '../device';
 import { formatBytes, formatTime } from '../model/format';
 import { compilePath, pathAt, setPoint, shiftPath } from '../model/path';
-import { LONGEST_SHORT, cropAt, cropWindow, shortSize } from '../model/shorts';
+import { LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, placeTitles, sliceTitles } from '../model/titles';
 import { sliceRange } from '../model/inserts';
@@ -11,10 +11,12 @@ import { StageLayer } from '../player/StageLayer';
 import { CaptionPanel } from './CaptionPanel';
 import { countJumps } from '../model/zoom';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
+import { Icon } from './icons';
 import type { SaveProps, SaveSettings } from './SaveDialog';
+import type { ExportRequest } from './useExport';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, shorts, onShorts, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -45,7 +47,6 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const segments = toSegments(part);
   const drafts = useMemo(() => placeDrafts(captions, clips).filter((c) => c.from < to - 0.05 && c.to > from + 0.05), [captions, clips, from, to]);
   const onScreen = useMemo(() => [...titles, ...placeTitles(captions, clips)], [titles, captions, clips]);
-  const shownTitles = sliceTitles(onScreen, from, to);
   const [writing, setWriting] = useState(false);
   const [playing, setPlaying] = useState(false);
   const player = useRef<MiniPlayerHandle>(null);
@@ -66,6 +67,28 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const problem = length < 1 ? 'A vége az eleje után legyen, legalább 1 másodperccel.'
     : length > LONGEST_SHORT + 0.5 ? 'Egy Shorts legfeljebb 3 perc lehet. Válassz rövidebb részt.' : null;
   const extras = [picture && 'képjavítás', enhance && 'hangjavítás', zooming && 'vágások elrejtése'].filter(Boolean);
+
+  /** Egy részlet mentése. Minden, ami a teljes videó idejében van, a részlet elejéhez igazodik. */
+  const request = (range: { from: number; to: number; x: number }, suffix = ''): ExportRequest => {
+    const chosen = removeRanges(clips, [{ from: 0, to: range.from }, { from: range.to, to: total }]);
+    const pieces = toSegments(chosen);
+    const main = sources.get(mainSourceId(chosen))!;
+    const output = shortSize(main);
+    const files = [...new Set(chosen.map((c) => sources.get(c.sourceId)!))];
+    const rate = bitrateFor(output.width, output.height, Math.max(...files.map((s) => s.frameRate)), files);
+    return {
+      segments: pieces, sources, enhance, music, picture: picture && canPicture, smart: false,
+      estimate: ((rate + 192_000) * (range.to - range.from)) / 8,
+      fileName: `${main.name}-shorts${suffix}.mp4`,
+      titles: sliceTitles(onScreen, range.from, range.to),
+      inserts: sliceRange(inserts, range.from, range.to),
+      covers: sliceRange(covers, range.from, range.to).map((c) => ({ ...c, path: shiftPath(c.path, range.from) })),
+      sounds: sliceRange(sounds, range.from, range.to),
+      logo: logo && { ...logo, range: { from: logo.range.from - range.from, to: logo.range.to - range.from } },
+      zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null,
+      precise: { ...output, bitrate: rate, crop: { x: range.x, ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
+    };
+  };
 
   return (
     <>
@@ -91,6 +114,27 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
         <strong>{formatTime(from)} – {formatTime(to)}<span>{length.toLocaleString('hu', { maximumFractionDigits: 1 })} mp</span></strong>
         <button type="button" className="choice" onClick={() => setTo(now)}>Eddig tartson</button>
       </div>
+      <div className="short-list">
+        <button type="button" className="choice" disabled={problem !== null || segments.length === 0} onClick={() => {
+          const mark = markShort(clips, from, to, x);
+          if (mark) onShorts((old) => [...old, mark]);
+        }}><Icon name="plus" size={20} />Felveszem a listára</button>
+        {shorts.length === 0 ? <p className="note">Ha több Shortsot készítenél ebből a videóból, gyűjtsd össze a részleteket, és egyszerre elkészülnek.</p> : (
+          <ol>
+            {shorts.map((mark, i) => (
+              <li key={mark.id}>
+                <button type="button" onClick={() => {
+                  setFrom(mark.from);
+                  setTo(mark.to);
+                  setX(mark.x);
+                  player.current?.seek(mark.from);
+                }}>{i + 1}. {formatTime(mark.from)} – {formatTime(mark.to)}</button>
+                <button type="button" className="icon-btn" aria-label={`${i + 1}. részlet törlése`} onClick={() => onShorts((old) => old.filter((m) => m.id !== mark.id))}><Icon name="trash" size={20} /></button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
       {audible && canSound && (isPhone()
         ? <p className="note">Automatikus felirat csak gépen készíthető, mert telefonon nem fér el a memóriában.</p>
         : problem === null && segments.length > 0 && (
@@ -107,16 +151,14 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
           Álló videó, {size.width}×{size.height}, kb. {formatBytes(estimate)}.
           {extras.length > 0 && ` A Videó fülön bekapcsolt ${extras.join(' és ')} itt is érvényes.`}
         </p>
-        <button type="button" className="btn primary big" disabled={!canEncode || problem !== null || segments.length === 0 || writing}
-          onClick={() => start({
-            segments, sources, estimate, enhance, music, titles: shownTitles, inserts: sliceRange(inserts, from, to),
-            covers: sliceRange(covers, from, to).map((c) => ({ ...c, path: shiftPath(c.path, from) })),
-            sounds: sliceRange(sounds, from, to), logo: logo && { ...logo, range: { from: logo.range.from - from, to: logo.range.to - from } }, picture: picture && canPicture, smart: false,
-            fileName: `${first.name}-shorts.mp4`,
-            zoom: zooming ? zoom : null,
-            precise: { ...size, bitrate, crop: { x, ...(path.length > 0 && { path: shiftPath(path, from) }) } },
-          })}>
-          Shorts elkészítése
+        {shorts.length > 0 && (
+          <button type="button" className="btn primary big" disabled={!canEncode || writing} onClick={() => start(shorts.map((mark, i) => request(mark, `-${i + 1}`)))}>
+            Mind a {shorts.length} elkészítése
+          </button>
+        )}
+        <button type="button" className={`btn big${shorts.length > 0 ? '' : ' primary'}`} disabled={!canEncode || problem !== null || segments.length === 0 || writing}
+          onClick={() => start(request({ from, to, x }))}>
+          {shorts.length > 0 ? 'Csak a mostani részlet' : 'Shorts elkészítése'}
         </button>
       </div>
     </>

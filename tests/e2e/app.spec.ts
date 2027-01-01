@@ -1053,6 +1053,8 @@ test('kitakarás: a pontok között mozog, mellette a kép érintetlen, és a b�
   const stage = dialog.locator('.mini-stage');
   const tap = async (x: number, y: number) => {
     // Szándékosan nem görgetünk oda: a képnek a gombok használata után is elérhetőnek kell lennie.
+    // Az ablak beúszik: mozgás közben mérve a koppintás máshová érne.
+    await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
     const box = (await stage.boundingBox())!;
     await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
   };
@@ -1291,6 +1293,124 @@ test('narráció: felvétel a videó alatt, a helyére kerül, és a videó hang
     return most;
   };
   expect(extra(2, 4)).toBeGreaterThan(extra(0.3, 1.5) + 0.05);
+});
+
+test('több Shorts egyszerre: mindegyik külön fájl, a saját hosszával', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('mappa', { create: true }) });
+  });
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  for (const [from, to] of [[1, 3], [5, 8]]) {
+    await slide(page, 'Hely a videóban', from);
+    await page.getByRole('button', { name: 'Innen induljon' }).click();
+    await slide(page, 'Hely a videóban', to);
+    await page.getByRole('button', { name: 'Eddig tartson' }).click();
+    await page.getByRole('button', { name: 'Felveszem a listára' }).click();
+  }
+  await expect(page.locator('.short-list li')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Mind a 2 elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész mind a 2 videó' })).toBeVisible({ timeout: 40_000 });
+  const lengths: number[] = [];
+  if (info.project.name === 'gep') {
+    await expect(page.getByRole('dialog')).toContainText('minta-shorts-1.mp4, minta-shorts-2.mp4');
+    for (const name of ['minta-shorts-1.mp4', 'minta-shorts-2.mp4']) {
+      const path = info.outputPath(name);
+      writeFileSync(path, Buffer.from(await page.evaluate(async (file) => {
+        const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('mappa');
+        const reader = new FileReader();
+        reader.readAsDataURL(await (await folder.getFileHandle(file)).getFile());
+        await new Promise((done) => { reader.onload = done; });
+        return (reader.result as string).split(',')[1];
+      }, name), 'base64'));
+      lengths.push((await inspect(path)).duration);
+    }
+  } else {
+    for (const i of [0, 1]) {
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).nth(i).click()]);
+      const path = info.outputPath(`${i}.mp4`);
+      await download.saveAs(path);
+      lengths.push((await inspect(path)).duration);
+    }
+  }
+  expect(lengths[0]).toBeCloseTo(2, 1);
+  expect(lengths[1]).toBeCloseTo(3, 1);
+});
+
+test('projektfájl: egy másik, üres böngészőben ugyanonnan folytatható', async ({ page, browser }, info) => {
+  const film = join(import.meta.dirname, '../../public/minta.mp4');
+  await open(page, [film]);
+  await step(page, 30);
+  await page.keyboard.press('s');
+  await openMusic(page);
+  await page.getByTestId('music-input').setInputFiles(tune);
+  await expect(page.getByRole('dialog')).toContainText('Amikor beszélsz', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Hangos', exact: true }).click();
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  const pack = async (withFootage: boolean) => {
+    await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+    await page.getByText('Másik gépen vagy telefonon folytatom').click();
+    await page.getByRole('checkbox', { name: /A videókkal együtt/ }).setChecked(withFootage);
+    await page.getByRole('button', { name: 'Projektfájl készítése' }).click();
+    await expect(page.getByRole('heading', { name: 'Kész a projektfájl' })).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).click()]);
+    expect(download.suggestedFilename()).toBe('minta.cutkit');
+    const path = info.outputPath(`${withFootage}.cutkit`);
+    await download.saveAs(path);
+    await page.getByRole('button', { name: 'Bezárás' }).click();
+    return { name: 'minta.cutkit', mimeType: 'application/x-cutkit', buffer: readFileSync(path) };
+  };
+  const [full, light] = [await pack(true), await pack(false)];
+  expect(light.buffer.length).toBeLessThan(full.buffer.length - 400_000);
+
+  for (const bundle of [full, light]) {
+    const other = await (await browser.newContext({ baseURL: info.project.use.baseURL })).newPage();
+    await other.goto('/');
+    await other.getByTestId('bundle-input').setInputFiles({ name: 'rossz.cutkit', mimeType: '', buffer: Buffer.from('nem az') });
+    await expect(other.getByRole('alert')).toContainText('sérült');
+    await other.getByTestId('bundle-input').setInputFiles(bundle);
+    if (bundle === light) {
+      await expect(other.getByText('Válaszd ki újra a videót.')).toBeVisible();
+      await other.getByTestId('file-input').setInputFiles(film);
+    }
+    await expect(other.locator('.clip')).toHaveCount(2);
+    await openMusic(other);
+    await expect(other.getByRole('dialog')).toContainText('zene');
+    await expect(other.getByRole('button', { name: 'Hangos', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await other.context().close();
+  }
+});
+
+test('saját stílus: a logó és a cím színe az új videóba magától bekerül', async ({ page }) => {
+  await open(page);
+  await addButton(page).click();
+  const card = page.getByRole('region', { name: 'Saját stílus' });
+  await expect(card.getByRole('button', { name: 'Mentés a mostaniból' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Logó' }).click();
+  const png = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(60, 60);
+    canvas.getContext('2d')!.fillRect(0, 0, 60, 60);
+    return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())];
+  });
+  await page.getByTestId('logo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+  await page.getByRole('button', { name: 'Kész' }).click();
+  await page.getByTitle('Szöveg a képen a lejátszófejtől').click();
+  await page.getByRole('textbox', { name: 'Szöveg' }).fill('Név');
+  await page.getByRole('button', { name: 'Zöld' }).click();
+  await page.getByRole('button', { name: /Beteszem ide/ }).click();
+  await addButton(page).click();
+  await card.getByRole('button', { name: 'Mentés a mostaniból' }).click();
+  await expect(card).toContainText('Elmentve: logó, a címek színe');
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles([talk]);
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await page.getByTitle('Szöveg a képen a lejátszófejtől').click();
+  await expect(page.getByRole('button', { name: 'Zöld' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('a logóhoz minden képkockát újra kell kódolni');
 });
 
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {

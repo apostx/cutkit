@@ -19,6 +19,8 @@ interface Props {
   frame: { source: Source; time: number };
   /** A kész videó képaránya. */
   size: { width: number; height: number };
+  /** A legutóbb választott színek; új címnél ezzel indul. */
+  colors: Partial<Record<TitleStyle, string>>;
   onSave: (draft: TitleDraft) => void;
   onRemove: () => void;
   onClose: () => void;
@@ -27,10 +29,11 @@ interface Props {
 const STYLES: [TitleStyle, string][] = [['name', 'Névtábla'], ['big', 'Nagy cím']];
 const EMPTY: TitleDraft = { style: 'name', text: '', sub: '', color: DEFAULT_COLOR.name, length: 5 };
 
-export function TitleDialog({ value, at, frame, size, onSave, onRemove, onClose }: Props) {
+export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [draft, setDraft] = useState<TitleDraft>(value ?? EMPTY);
+  const [draft, setDraft] = useState<TitleDraft>(value ?? { ...EMPTY, color: colors.name ?? EMPTY.color });
+  const usual = (style: TitleStyle) => colors[style] ?? DEFAULT_COLOR[style];
   const [picture, setPicture] = useState<OffscreenCanvas | null>(null);
   useEffect(() => dialog.current?.showModal(), []);
 
@@ -65,7 +68,7 @@ export function TitleDialog({ value, at, frame, size, onSave, onRemove, onClose 
   }, [picture, height, shown.style, shown.text, shown.sub, shown.color]);
 
   const restyle = (style: TitleStyle) => setDraft((old) => ({
-    ...old, style, color: old.color === DEFAULT_COLOR[old.style] ? DEFAULT_COLOR[style] : old.color,
+    ...old, style, color: old.color === usual(old.style) ? usual(style) : old.color,
   }));
 
   return (

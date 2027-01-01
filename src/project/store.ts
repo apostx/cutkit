@@ -1,4 +1,5 @@
 import type { Clip, Music, Source } from '../model/types';
+import type { Logo } from '../model/logo';
 import { EMPTY_PROJECT, type Project } from '../model/project';
 import { reopen } from './files';
 
@@ -34,6 +35,15 @@ export interface LibraryItem {
   out: number;
   /** Új videó kezdésekor magától bekerül. */
   auto: boolean;
+}
+
+/** Saját stílus: a logó, a zene és a címek színe, amit minden új videó megkaphat. */
+export interface StyleItem {
+  kind: 'style';
+  auto: boolean;
+  titleColors: Project['titleColors'];
+  logo: ({ file: File } & Omit<Logo, 'mediaId'>) | null;
+  music: Omit<Music, 'id'> | null;
 }
 
 /** Ennyi félkész vágást őrzünk meg. */
@@ -92,22 +102,25 @@ const finished = (transaction: IDBTransaction) => new Promise<void>((resolve, re
   transaction.onabort = () => reject(transaction.error);
 });
 
-export async function saveProject(id: string, { music: song, ...edits }: Project, sources: Map<string, Source>, time: number) {
+/** A projekt a fájlok nélkül, csak a nevükkel és a méretükkel. */
+export const toSaved = (id: string, { music: song, ...edits }: Project, sources: ReadonlyMap<string, Source>, time: number): SavedProject => ({
+  id,
+  savedAt: Date.now(),
+  time,
+  ...edits,
+  music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
+  sources: [...sources.values()].map(({ id: sourceId, name, file, duration, handle }) => ({
+    id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }),
+  })),
+});
+
+export async function saveProject(id: string, project: Project, sources: Map<string, Source>, time: number) {
   const db = await open();
+  const { music: song } = project;
   // A visszavonással még visszahozható forrásokat is megtartjuk, ezért nem csak a használtakat mentjük.
   const all = [...sources.values()];
-  const project: SavedProject = {
-    id,
-    savedAt: Date.now(),
-    time,
-    ...edits,
-    music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
-    sources: all.map(({ id: sourceId, name, file, duration, handle }) => ({
-      id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }),
-    })),
-  };
   const write = db.transaction('projects', 'readwrite');
-  write.objectStore('projects').put(project);
+  write.objectStore('projects').put(toSaved(id, project, sources, time));
   await finished(write);
 
   const stored = new Set(await result(db.transaction('files').objectStore('files').getAllKeys()));
@@ -174,8 +187,22 @@ export function matchSource(missing: SavedSource[], file: { name: string; size: 
     ?? missing.find((s) => duration > 0 && Math.abs(s.duration - duration) < 0.05);
 }
 
-export async function loadLibrary(): Promise<LibraryItem[]> {
-  return result((await open()).transaction('library').objectStore('library').getAll() as IDBRequest<LibraryItem[]>);
+/** Egy importált projekt fájlja (például a zenéje), hogy a megnyitás ugyanúgy megtalálja, mint egy itt készültét. */
+export async function storeFile(id: string, file: File) {
+  const transaction = (await open()).transaction('files', 'readwrite');
+  transaction.objectStore('files').put(file, id);
+  await finished(transaction);
+}
+
+const allItems = async () => result((await open()).transaction('library').objectStore('library').getAll() as IDBRequest<(LibraryItem | StyleItem)[]>);
+
+export const loadLibrary = async (): Promise<LibraryItem[]> => (await allItems()).filter((item) => item.kind !== 'style');
+export const loadStyle = async (): Promise<StyleItem | null> => (await allItems()).find((item) => item.kind === 'style') ?? null;
+
+export async function saveStyle(style: StyleItem) {
+  const transaction = (await open()).transaction('library', 'readwrite');
+  transaction.objectStore('library').put(style);
+  await finished(transaction);
 }
 
 export async function saveLibraryItem(item: LibraryItem) {
@@ -185,7 +212,7 @@ export async function saveLibraryItem(item: LibraryItem) {
   await finished(transaction);
 }
 
-export async function removeLibraryItem(kind: LibraryItem['kind']) {
+export async function removeLibraryItem(kind: LibraryItem['kind'] | 'style') {
   const transaction = (await open()).transaction('library', 'readwrite');
   transaction.objectStore('library').delete(kind);
   await finished(transaction);
