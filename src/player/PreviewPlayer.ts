@@ -43,6 +43,8 @@ export class PreviewPlayer {
   private amp: { context: AudioContext; gains: GainNode[] } | null = null;
   /** Hang nélküli lejátszás, például narráció felvételekor. */
   silent = false;
+  /** A nézés sebessége, a darabok saját sebességén felül. */
+  private pace = 1;
   private zoom: Zoom = NO_ZOOM;
   /** Színstílus; az intrót és az outrót nem érinti. */
   private look: string | null = null;
@@ -125,6 +127,12 @@ export class PreviewPlayer {
       }
     }
     void this.amp?.context.resume();
+  }
+
+  set rate(value: number) {
+    this.pace = value;
+    this.slots.forEach((slot, i) => { if (slot.sourceId) this.dress(slot, i === this.active ? this.index : Math.min(this.index + 1, this.clips.length - 1)); });
+    if (this.still) this.still = { clock: performance.now(), time: this.time };
   }
 
   /** Az épp látszó videó; a fölé kerülő rétegek ehhez igazodnak. */
@@ -224,7 +232,7 @@ export class PreviewPlayer {
       return;
     }
     if (this.still) {
-      const time = this.still.time + (performance.now() - this.still.clock) / 1000;
+      const time = this.still.time + ((performance.now() - this.still.clock) / 1000) * this.pace;
       if (time < clipStart(this.clips, this.index + 1) - 0.008) {
         this.time = time;
         this.onTime(time);
@@ -314,7 +322,7 @@ export class PreviewPlayer {
     // A külön mikrofon hangját más szólaltatja meg, olyankor a videóé hallgat.
     slot.el.muted = this.silent || isMuted(clip) || this.sources.get(clip.sourceId)?.dub !== undefined;
     // Új videó betöltésekor a böngésző az alapértékre áll vissza, ezért azt is állítjuk.
-    const rate = clip.freeze ? 1 : speedOf(clip);
+    const rate = (clip.freeze ? 1 : speedOf(clip)) * this.pace;
     slot.el.defaultPlaybackRate = rate;
     slot.el.playbackRate = rate;
     slot.gain = gainOf(clip);

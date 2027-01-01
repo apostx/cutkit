@@ -4,12 +4,14 @@ import { findBloopers } from '../audio/bloopers';
 import { ClapListener, findHits, findSignals } from '../audio/claps';
 import { prepareEnhancer, through } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
-import { measureSong, measureSpeech } from '../audio/music';
+import { measureBeats, measureSong, measureSpeech } from '../audio/music';
 import { placedLength, renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
+import { followBoth } from '../picture/followVideo';
+import { findScenes } from '../picture/scenes';
 import { findSilences, isNoisy, seemsSpeech, silenceMeter } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, Destination, ExportJob, MeasureJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, Destination, ExportJob, MeasureJob, FollowJob, SceneCut, SceneJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -23,11 +25,13 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
   else if (data.type === 'align') void pair(data);
+  else if (data.type === 'scenes') void scenes(data);
+  else if (data.type === 'follow') void follow(data);
   else if ('file' in data) void measure(data);
   else void listen(data);
 };
@@ -141,7 +145,35 @@ async function listen({ type, sound, files }: SilenceJob) {
 async function measure({ type, file, dub }: MeasureJob) {
   try {
     if (type === 'song') return send({ type, song: await measureSong((await openSong(file)).audio) });
+    if (type === 'beats') return send({ type, beats: await measureBeats((await openSong(file)).audio) });
     send({ type, speech: await measureSpeech(await openSource({ file, dub }), (ratio) => rarely({ type: 'analysis', ratio })) });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+async function follow({ file, from, to, time, region }: FollowJob) {
+  try {
+    const { video } = await openSource({ file });
+    const points = await followBoth(video, { from, to, time, region }, (ratio) => rarely({ type: 'analysis', ratio }), abort.signal);
+    send({ type: 'follow', points });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+async function scenes({ segments, files }: SceneJob) {
+  try {
+    const media = await openAll(files);
+    const total = segments.reduce((sum, s) => sum + s.out - s.in, 0);
+    let before = 0;
+    const cuts: SceneCut[] = [];
+    for (const { sourceId, in: from, out: to } of segments) {
+      const found = await findScenes(media.get(sourceId)!.video, from, to, (time) => rarely({ type: 'analysis', ratio: (before + time - from) / total }), abort.signal);
+      cuts.push(...found.map((time) => ({ sourceId, time })));
+      before += to - from;
+    }
+    send({ type: 'scenes', cuts });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
   }

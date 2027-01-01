@@ -1,5 +1,6 @@
 import type { OpenMedia } from '../media/open';
 import { speedOf } from '../model/timeline';
+import { BeatTracker } from './beats';
 import { Limiter } from './limiter';
 import { LoudnessMeter, RATE, TARGET_LUFS, integratedLoudness } from './loudness';
 import { placedLength, renderPcm, silence, type Pcm, type PlacedSegment } from './pcm';
@@ -57,6 +58,14 @@ export async function measureSong(audio: NonNullable<OpenMedia['audio']>): Promi
   const loudness = integratedLoudness(meter.energies);
   if (!Number.isFinite(loudness)) throw new Error('Ebben a fájlban csak csend van.');
   return { duration, loudness };
+}
+
+/** A zene ütemei; üres, ha nincs egyenletes ritmusa. */
+export async function measureBeats(audio: NonNullable<OpenMedia['audio']>): Promise<number[]> {
+  const tracker = new BeatTracker();
+  const { blocks } = await audioOf(audio, 'zene');
+  for await (const block of blocks(RATE)) tracker.add(block);
+  return tracker.finish().beats;
 }
 
 export function speechFrom(energies: readonly number[]): Speech {

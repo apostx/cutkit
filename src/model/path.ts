@@ -7,6 +7,8 @@ export interface PathPoint {
   time: number;
   x: number;
   y: number;
+  /** Kitakarásnál: a folt mérete a beállítotthoz mérve, ha a követés szerint az is változik. */
+  scale?: number;
 }
 
 /** Egy vágatlan jeleneten belüli mozgás, a kész videó idejében. */
@@ -24,15 +26,15 @@ export interface PathSpot {
   size?: number;
 }
 
-/** Az út a mostani vágás szerint. Ahol egy jelenetben nincs pont, ott az előző (vagy a legelső) helyén áll. */
-export function compilePath(points: readonly PathPoint[], clips: readonly Clip[]): PathRun[] {
+/** Az út a mostani vágás szerint; `size` megadásakor a folt mérete is vele van. Ahol egy jelenetben nincs pont, ott az előző (vagy a legelső) helyén áll. */
+export function compilePath(points: readonly PathPoint[], clips: readonly Clip[], size?: number): PathRun[] {
   const runs: PathRun[] = [];
   let start = 0;
   let previous: Clip | null = null;
   for (const clip of clips) {
     const end = start + clipLength(clip);
     const inside = points.filter((p) => p.sourceId === clip.sourceId && p.time >= clip.in - 1e-3 && p.time < clip.out - 1e-3)
-      .map((p) => ({ at: start + Math.max(0, p.time - clip.in) / speedOf(clip), x: p.x, y: p.y }))
+      .map((p) => ({ at: start + Math.max(0, p.time - clip.in) / speedOf(clip), x: p.x, y: p.y, ...(size !== undefined && { size: size * (p.scale ?? 1) }) }))
       .sort((a, b) => a.at - b.at);
     const run = runs[runs.length - 1];
     if (run && previous && previous.sourceId === clip.sourceId && Math.abs(previous.out - clip.in) < 1e-3) {
@@ -89,6 +91,13 @@ export function pathAt(runs: readonly PathRun[], time: number, ease = false): { 
 /** Az út a kész videó egy részletéhez, a részlet elejétől számolva. */
 export const shiftPath = (runs: readonly PathRun[], by: number): PathRun[] =>
   runs.map((run) => ({ from: run.from - by, to: run.to - by, points: run.points.map((p) => ({ ...p, at: p.at - by })) }));
+
+/** A követett pontok a régiek közé; amit a követés átfog, azt felváltja. */
+export function mergePoints(points: readonly PathPoint[], followed: readonly PathPoint[]): PathPoint[] {
+  if (followed.length === 0) return [...points];
+  const [first, last] = [followed[0], followed[followed.length - 1]];
+  return [...points.filter((p) => p.sourceId !== first.sourceId || p.time < first.time - 0.15 || p.time > last.time + 0.15), ...followed];
+}
 
 /** Új pont; ugyanannál a pillanatnál a régi helyére lép. */
 export const setPoint = (points: readonly PathPoint[], point: PathPoint): PathPoint[] =>

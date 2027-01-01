@@ -1,4 +1,4 @@
-import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type TitleLook, type TitleStyle } from '../model/titles';
+import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type Sign, type TitleLook, type TitleStyle } from '../model/titles';
 import { fitText } from './thumbnail';
 
 const DISPLAY = "'Bricolage Grotesque Variable', 'Figtree Variable', sans-serif";
@@ -97,7 +97,7 @@ function paintSpokenWord(style: TitleStyle, text: string, index: number, color: 
 /** Ami egy címhez tartozik: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
 export function paintPlaced(placed: PlacedTitle, width: number, height: number): { from: number; to: number; still: boolean; image: TitleImage }[] {
   const { from, to, title, spokenColor } = placed;
-  const still = isSpeech(title.style);
+  const still = isSpeech(title.style) || title.style === 'sign';
   const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
     const image = paintSpokenWord(title.style, title.text, word.index, spokenColor, width, height);
     return image ? [{ from: word.from, to: word.to, still, image }] : [];
@@ -105,8 +105,40 @@ export function paintPlaced(placed: PlacedTitle, width: number, height: number):
   return [{ from, to, still, image: paintTitle(title, width, height) }, ...words];
 }
 
+/** Nyíl, karika vagy keret, sötét körvonallal, hogy világos képen is látsszon. */
+function paintSign({ shape, x1, y1, x2, y2 }: Sign, color: string, width: number, height: number): TitleImage {
+  const line = Math.max(3, Math.min(width, height) * 0.014);
+  const [ax, ay, bx, by] = [x1 * width, y1 * height, x2 * width, y2 * height];
+  const head = line * 4.5;
+  const edge = head + line * 2;
+  const { image, context } = sheet(Math.min(ax, bx) - edge, Math.min(ay, by) - edge, Math.max(ax, bx) + edge, Math.max(ay, by) + edge, width, height);
+  const path = new Path2D();
+  if (shape === 'circle') {
+    path.ellipse((ax + bx) / 2, (ay + by) / 2, Math.max(line, Math.abs(bx - ax) / 2), Math.max(line, Math.abs(by - ay) / 2), 0, 0, Math.PI * 2);
+  } else if (shape === 'box') {
+    path.roundRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay), line * 1.5);
+  } else {
+    const angle = Math.atan2(by - ay, bx - ax);
+    path.moveTo(ax, ay);
+    path.lineTo(bx, by);
+    for (const side of [-1, 1]) {
+      path.moveTo(bx, by);
+      path.lineTo(bx - head * Math.cos(angle + side * 0.6), by - head * Math.sin(angle + side * 0.6));
+    }
+  }
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  for (const [style, wide] of [[INK, line * 1.9], [color, line]] as const) {
+    context.strokeStyle = style;
+    context.lineWidth = wide;
+    context.stroke(path);
+  }
+  return image;
+}
+
 /** A szöveg képe egy adott méretű videóhoz. A betűk már legyenek betöltve. */
-export function paintTitle({ style, text, sub, color }: TitleLook, width: number, height: number): TitleImage {
+export function paintTitle({ style, text, sub, color, sign }: TitleLook, width: number, height: number): TitleImage {
+  if (sign) return paintSign(sign, color, width, height);
   const unit = Math.min(width, height);
   const portrait = height > width;
   const pen = ruler();

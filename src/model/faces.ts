@@ -128,6 +128,22 @@ export function followFaces({ tracks }: FaceMap, clips: readonly Clip[], picks: 
   return runs;
 }
 
+/** Egy követett tárgyhoz igazított, nyugodt keret; a pontok és az eredmény is a felvétel idejében, `window` a keret szélessége. */
+export function steady(points: readonly { time: number; x: number }[], window: number): { time: number; x: number }[] {
+  const [first, last] = [points[0], points[points.length - 1]];
+  if (!first || last.time - first.time < STEP) return [...points];
+  const count = Math.max(2, Math.ceil((last.time - first.time) / STEP) + 1);
+  const times = Array.from({ length: count }, (_, i) => first.time + ((last.time - first.time) * i) / (count - 1));
+  let next = 1;
+  const wanted = times.map((time) => {
+    while (next < points.length - 1 && points[next].time < time) next++;
+    const [a, b] = [points[next - 1], points[next]];
+    return a.x + (b.x - a.x) * Math.min(1, Math.max(0, (time - a.time) / (b.time - a.time)));
+  });
+  const path = calm(wanted, SLACK * window);
+  return thin(times.map((at, i) => ({ at, x: path[i], y: 0.5 })), 0.006 * window).map(({ at, x }) => ({ time: at, x }));
+}
+
 type Spot = PathSpot;
 
 /** Kevesebb pont, ugyanaz az út. */

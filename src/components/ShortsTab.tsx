@@ -3,15 +3,15 @@ import { isPhone } from '../device';
 import { formatBytes, formatTime } from '../model/format';
 import { toSearch } from '../faces/search';
 import type { Range } from '../audio/silence';
-import { faceAt, followFaces } from '../model/faces';
-import { compilePath, pathAt, setPoint, shiftPath } from '../model/path';
+import { faceAt, followFaces, steady } from '../model/faces';
+import { compilePath, mergePoints, pathAt, setPoint, shiftPath } from '../model/path';
 import { FORMATS, LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
-import { captionsFrom, placeDrafts, placeTitles, sliceTitles } from '../model/titles';
+import { captionsFrom, cropSign, placeDrafts, placeTitles, sliceTitles, type PlacedTitle } from '../model/titles';
 import { sliceRange } from '../model/inserts';
 import { StageLayer } from '../player/StageLayer';
 import { placeWords } from '../model/transcript';
-import { behindView } from '../model/view';
+import { behindView, throughView } from '../model/view';
 import { toLines } from '../speech/lines';
 import { speechPossible } from '../speech/manager';
 import { toWrite } from '../speech/writer';
@@ -21,6 +21,8 @@ import { useWriting } from './Writing';
 import { countJumps } from '../model/zoom';
 import { FaceSearch, useSearch } from './FaceSearch';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
+import { FollowBar } from './FollowBar';
+import { useFollow } from './useFollow';
 import { Icon } from './icons';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import type { ExportRequest } from './useExport';
@@ -55,20 +57,35 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const position = cropAt(crop, now, window.width);
   const center = pathAt(path, now, true)?.x ?? x;
   /** A keret helye: egyetlen hely, vagy ha mozog, egy pont az adott pillanatban. */
-  const aim = (to: number) => {
+  const aim = (to: number, y = 0.5) => {
     const here = locate(clips, now);
     if (framePath.length === 0 || follow || !here) return setX(to);
-    onFramePath(setPoint(framePath, { sourceId: clips[here.index].sourceId, time: here.sourceTime, x: to, y: 0.5 }), 'keret');
+    onFramePath(setPoint(framePath, { sourceId: clips[here.index].sourceId, time: here.sourceTime, x: to, y }), 'keret');
   };
   /** A kép koppintása: követésnél arra az emberre vált, akire koppintanak. */
   const [missed, setMissed] = useState(false);
   const tap = (tapX: number, tapY: number) => {
     const here = locate(clips, now);
-    if (!follow || !here) return aim(tapX);
+    if (!follow || !here) return aim(tapX, tapY);
     const spot = behindView(clips[here.index].view, tapX, tapY, first.width, first.height);
     const person = faceAt(faces, clips[here.index].sourceId, here.sourceTime, spot.x, spot.y);
     setMissed(!person);
     if (person) onFollow({ picks: [person, ...follow.picks.filter((p) => p !== person)] });
+  };
+  const following = useFollow();
+  const spot = locate(clips, now);
+  const near = !follow && spot ? framePath.find((p) => p.sourceId === clips[spot.index].sourceId && Math.abs(p.time - spot.sourceTime) < 0.15) : undefined;
+  /** A megkoppintott ember vagy tárgy követése a mostani darabon végig. Csúszkával megadott pontnál nem tudni, mit kövessen. */
+  const track = async () => {
+    const clip = spot && clips[spot.index];
+    if (!clip || !near) return;
+    const source = sources.get(clip.sourceId)!;
+    const ratio = source.width / source.height;
+    const target = behindView(clip.view, near.x, near.y, source.width, source.height);
+    const found = await following.follow({ file: source.file, from: clip.in, to: clip.out, time: near.time, region: { ...target, width: 0.12, height: 0.12 * ratio } });
+    if (!found?.length) return;
+    const seen = found.map(({ time, x: px, y }) => ({ time, x: throughView(clip.view, px, y, ratio, 1).x }));
+    onFramePath(mergePoints(framePath, steady(seen, window.width).map((p) => ({ ...p, sourceId: clip.sourceId, y: 0.5 }))));
   };
   const mode = follow ? 'face' : framePath.length > 0 ? 'path' : 'still';
   const setMode = (next: typeof mode) => {
@@ -82,7 +99,17 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
   const segments = toSegments(part);
   const drafts = useMemo(() => placeDrafts(captions, clips).filter((c) => c.from < to - 0.05 && c.to > from + 0.05), [captions, clips, from, to]);
-  const onScreen = useMemo(() => [...titles, ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor }))], [titles, captions, clips, spokenColor]);
+  /** A címek és a felirat. A rajzolt jelek a jelenethez tartoznak, ezért a kivágással együtt kell őket áthelyezni. */
+  const titlesFor = (fixedX: number): PlacedTitle[] => [
+    ...titles.flatMap((item) => {
+      if (!item.title.sign) return [item];
+      const left = cropAt({ x: fixedX, ...(path.length > 0 && { path }) }, (item.from + item.to) / 2, window.width) * (1 - window.width);
+      const sign = cropSign(item.title.sign, left, (1 - window.height) / 2, window.width, window.height);
+      return sign ? [{ ...item, title: { ...item.title, sign } }] : [];
+    }),
+    ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor })),
+  ];
+  const onScreen = useMemo(() => titlesFor(x), [titles, captions, clips, spokenColor, path, x, window.width, window.height]);
   const searching = useSearch().name === 'searching';
   const writing = useWriting().name === 'writing' || searching;
   /** Követéshez a mostani részletet és a listán lévőket kell átnézni. */
@@ -119,7 +146,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       segments: pieces, sources, enhance, music, picture: picture && canPicture, smart: false,
       estimate: ((rate + 192_000) * (range.to - range.from)) / 8,
       fileName: `${main.name}-${shape.suffix}${suffix}.mp4`,
-      titles: sliceTitles(onScreen, range.from, range.to),
+      titles: sliceTitles(titlesFor(range.x), range.from, range.to),
       inserts: sliceRange(inserts, range.from, range.to),
       covers: sliceRange(covers, range.from, range.to).map((c) => ({ ...c, path: shiftPath(c.path, range.from) })),
       sounds: sliceRange(sounds, range.from, range.to),
@@ -160,7 +187,12 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
             </>
           ) : (
             <>
-              {mode === 'path' && <p className="note">Tekerj oda, ahol máshol vagy a képen, és koppints magadra. Eddig {framePath.length} pont, köztük magától mozog.</p>}
+              {mode === 'path' && (
+                <>
+                  <p className="note">Tekerj oda, ahol máshol vagy a képen, és koppints magadra. Eddig {framePath.length} pont, köztük magától mozog.</p>
+                  <FollowBar state={following} ready={near !== undefined && near.y !== 0.5 && typeof VideoDecoder !== 'undefined'} onStart={track} />
+                </>
+              )}
               <label className="slide">
                 <span>Keret helye</span>
                 <input type="range" min={0} max={1} step={0.01} value={center} onChange={(e) => aim(Number(e.target.value))} />

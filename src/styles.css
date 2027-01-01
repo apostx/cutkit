@@ -275,11 +275,22 @@ button:disabled { cursor: default; }
 .tool-row:not(:disabled):hover { background: rgb(21 33 43 / 0.05); }
 .pin { flex: none; margin-right: 4px; color: var(--muted); }
 .pin[aria-pressed='true'] { background: var(--ink); color: #fff; }
+.sort-bar { position: relative; height: 14px; border-radius: 7px; overflow: hidden; background: #b9dcc9; }
+.sort-bar span { position: absolute; inset-block: 0; background: #d2442a; }
+.sort-bar i { position: absolute; inset-block: 0; width: 3px; margin-left: -1.5px; background: var(--ink); }
+.sort-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sort-keys button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; border: 3px solid transparent; border-radius: 18px; background: var(--sunken); font-size: 1.125rem; font-weight: 700; }
+.sort-keys .keep[aria-pressed='true'] { border-color: #1d7a4b; background: #dff1e7; }
+.sort-keys .drop[aria-pressed='true'] { border-color: #d2442a; background: #fbe9e4; }
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .looks button { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 2px solid transparent; border-radius: 14px; background: var(--sunken); font-weight: 600; }
 .looks canvas { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px; background: var(--stage); }
 .looks button[aria-pressed='true'] { border-color: var(--ink); }
 .view-canvas { display: block; width: 100%; max-height: 46dvh; object-fit: contain; border-radius: 14px; background: var(--stage); touch-action: none; cursor: grab; }
+.follow { display: flex; align-items: center; gap: 12px; }
+.follow progress { flex: 1; }
+.view-canvas.draw { cursor: crosshair; }
+.sizes button svg { vertical-align: -4px; }
 .slide strong { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
 .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
 .people legend { padding: 0 0 8px; font-weight: 600; }

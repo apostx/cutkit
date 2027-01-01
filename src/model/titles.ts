@@ -3,8 +3,18 @@ import type { Line } from '../speech/lines';
 import { anchor, clipLength, locate, newId, speedOf, totalDuration } from './timeline';
 import type { Clip, Segment } from './types';
 
-/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. */
-export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle';
+/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel. */
+export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign';
+
+export type SignShape = 'arrow' | 'circle' | 'box';
+/** Rajzolt jel két pontja a kép méretének arányában: a nyíl az elsőtől a másodikig mutat, a többi a két sarok közé esik. */
+export interface Sign {
+  shape: SignShape;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
 export const isSpeech = (style: TitleStyle) => style === 'caption' || style === 'subtitle';
 
 export interface TitleLook {
@@ -13,6 +23,8 @@ export interface TitleLook {
   /** A névtábla második sora. */
   sub: string;
   color: string;
+  /** Csak a rajzolt jelnél. */
+  sign?: Sign;
 }
 
 /** Szöveg a képen. A felvétel idejéhez kötjük, így későbbi vágások után is a jelenetnél marad. */
@@ -37,7 +49,7 @@ export interface PlacedTitle {
 }
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
-export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff' };
+export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36' };
 export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */
@@ -59,8 +71,9 @@ export function placeTitles(titles: readonly Title[], clips: readonly Clip[]): P
     if (!found || found.missed >= title.length || !title.text.trim()) return [];
     return [{ from: found.at, to: Math.min(total, found.at + title.length), title }];
   }).sort((a, b) => a.from - b.from);
-  // Egy helyen egyszerre egy szöveg lehet: az újabb leváltja az előzőt.
+  // Egy helyen egyszerre egy szöveg lehet: az újabb leváltja az előzőt. Jel egyszerre több is lehet.
   placed.forEach((item, i) => {
+    if (item.title.style === 'sign') return;
     const next = placed.slice(i + 1).find((other) => other.title.style === item.title.style);
     if (next) item.to = Math.min(item.to, next.from);
   });
@@ -77,6 +90,14 @@ export const placeDrafts = (titles: readonly Title[], clips: readonly Clip[]): P
 export const sliceTitles = (placed: readonly PlacedTitle[], from: number, to: number): PlacedTitle[] => placed
   .filter((item) => Math.min(item.to, to) - Math.max(item.from, from) >= SHORTEST)
   .map((item) => ({ ...item, from: item.from - from, to: item.to - from }));
+
+/** A jel helye a kivágott képen; null, ha oda már nem esik. `left` és `top` a kivágás sarka, minden 0–1 közti arányban. */
+export function cropSign(sign: Sign, left: number, top: number, width: number, height: number): Sign | null {
+  const [x1, x2] = [sign.x1, sign.x2].map((x) => (x - left) / width);
+  const [y1, y2] = [sign.y1, sign.y2].map((y) => (y - top) / height);
+  const hidden = Math.max(x1, x2) < 0 || Math.min(x1, x2) > 1 || Math.max(y1, y2) < 0 || Math.min(y1, y2) > 1;
+  return hidden ? null : { ...sign, x1, y1, x2, y2 };
+}
 
 const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));

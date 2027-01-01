@@ -5,6 +5,7 @@ import type { Song, Speech } from '../audio/music';
 import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
+import type { Region } from '../picture/follow';
 import type { Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import type { TitleRaster } from '../picture/titles';
@@ -58,9 +59,39 @@ export interface SilenceJob {
 
 /** Háttérzenéhez: egy zene hangereje és hossza, vagy a beszéd helye egy felvételben. */
 export interface MeasureJob {
-  type: 'song' | 'speech';
+  type: 'song' | 'speech' | 'beats';
   file: File;
   dub?: SourceFile['dub'];
+}
+
+/** Egy kijelölt részlet követése a képen, a megadott pillanattól mindkét irányba, [from, to) között. */
+export interface FollowJob {
+  type: 'follow';
+  file: File;
+  from: number;
+  to: number;
+  time: number;
+  /** A részlet közepe és mérete a kép arányában. */
+  region: Region;
+}
+
+export interface FollowedPoint {
+  time: number;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** Jelenetváltások keresése a képen. */
+export interface SceneJob {
+  type: 'scenes';
+  segments: Segment[];
+  files: ({ id: string } & SourceFile)[];
+}
+
+export interface SceneCut {
+  sourceId: string;
+  time: number;
 }
 
 /** Külön mikrofon hangjának igazítása a videóhoz. */
@@ -84,6 +115,9 @@ export type WorkerMessage =
   | { type: 'speech'; speech: Speech }
   | { type: 'align'; alignment: Alignment }
   | { type: 'progress'; done: number; total: number }
+  | { type: 'scenes'; cuts: SceneCut[] }
+  | { type: 'beats'; beats: number[] }
+  | { type: 'follow'; points: FollowedPoint[] }
   | { type: 'done' }
   | { type: 'error'; message: string };
 
@@ -151,7 +185,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -191,6 +225,25 @@ export const detectBloopers = (
 ) => ask<Blooper[]>({ type: 'bloopers', sound, files: filesOf(sound, sources) }, signal, (message, resolve) => {
   if (message.type === 'bloopers') resolve(message.bloopers);
   else if (message.type === 'analysis') onProgress(message.ratio);
+});
+
+export const followRegion = (job: Omit<FollowJob, 'type'>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<FollowedPoint[]>({ type: 'follow', ...job }, signal, (message, resolve) => {
+    if (message.type === 'follow') resolve(message.points);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
+
+export const detectScenes = (segments: Segment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void) => {
+  const wanted = segments.filter((s) => !s.fixed && !s.freeze);
+  return ask<SceneCut[]>({ type: 'scenes', segments: wanted, files: filesOf(wanted, sources) }, signal, (message, resolve) => {
+    if (message.type === 'scenes') resolve(message.cuts);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
+};
+
+/** Egy zene ütemei, másodpercben a fájl elejétől; üres, ha nincs egyenletes ritmusa. */
+export const findBeats = (file: File, signal: AbortSignal) => ask<number[]>({ type: 'beats', file }, signal, (message, resolve) => {
+  if (message.type === 'beats') resolve(message.beats);
 });
 
 export const measureSong = (file: File, signal: AbortSignal) => ask<Song>({ type: 'song', file }, signal, (message, resolve) => {

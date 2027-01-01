@@ -2,9 +2,9 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'tidy' | 'silence' | 'bloopers' | 'text' | 'speed' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'subtitles' | 'turn' | 'level' | 'look' | 'insert' | 'cover' | 'logo'
-  | 'music' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
+  | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'title' | 'sign' | 'subtitles' | 'turn' | 'level' | 'look' | 'insert' | 'cover' | 'logo'
+  | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'bookends' | 'style';
 
 export interface ToolInfo {
@@ -23,6 +23,8 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'Gyorsabb vágás',
     tools: [
       { id: 'tidy', icon: 'wand', name: 'Rendbetétel', short: 'Rendbe', about: 'Egy gombbal: szünetek, „ööö”, hangerő és zaj.' },
+      { id: 'sort', icon: 'sort', name: 'Gyors válogatás', short: 'Válogat', about: 'Nézés közben két gombbal jelölöd, mi kell és mi nem.' },
+      { id: 'scenes', icon: 'scenes', name: 'Jelenetekre darabolás', short: 'Jelenetek', about: 'Ott vágja ketté a hosszú anyagot, ahol vált a kép.' },
       { id: 'silence', icon: 'silence', name: 'Csendek', about: 'Megkeresi és kiveszi a beszéd szüneteit.' },
       { id: 'bloopers', icon: 'clap', name: 'Bakik', about: 'Kivágja, amit felvétel közben dupla tapssal elrontottnak jelöltél.' },
       { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz, és amit áthúzol, az a videóból is kikerül.' },
@@ -38,6 +40,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'A képre',
     tools: [
       { id: 'title', icon: 'title', name: 'Cím', about: 'Név vagy rövid szöveg jelenik meg a képen.' },
+      { id: 'sign', icon: 'arrow', name: 'Nyíl és karika', short: 'Nyíl', about: 'Rajzolj a képre, hogy megmutasd, mire figyeljenek.' },
       { id: 'subtitles', icon: 'captions', name: 'Felirat', about: 'Leírja, mit mondasz; fájlba a YouTube-hoz, vagy a képre.' },
       { id: 'turn', icon: 'turn', name: 'Forgatás', about: 'Elfordítja a felvételt, ha oldalt vagy fejjel lefelé áll.' },
       { id: 'level', icon: 'level', name: 'Szintezés és körbevágás', short: 'Szintez', about: 'Kiegyenesíti a ferde képet, vagy közelebb hozza a lényeget.' },
@@ -51,6 +54,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'Hang',
     tools: [
       { id: 'music', icon: 'music', name: 'Háttérzene', short: 'Zene', about: 'Zene a videó alá, ami beszéd közben magától lehalkul.' },
+      { id: 'beat', icon: 'beat', name: 'Vágás a zene ütemére', short: 'Ütemre', about: 'Úgy állítja a darabok hosszát, hogy a kép a ritmusra váltson.' },
       { id: 'volume', icon: 'volume', name: 'Hangerő', about: 'Halkítja vagy erősíti a kijelölt darabot.' },
       { id: 'mute', icon: 'mute', name: 'Némítás', short: 'Némít', about: 'Elnémítja a kijelölt darabot.' },
       { id: 'narration', icon: 'mic', name: 'Narráció', about: 'Rámondod a szöveget, miközben nézed a videót.' },

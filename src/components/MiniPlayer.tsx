@@ -33,12 +33,14 @@ interface Props {
   silent?: boolean;
   /** A felvétel eredeti képe, igazítás és színstílus nélkül: ahol a koppintás helye a felvételhez tartozik. */
   raw?: boolean;
+  /** A nézés sebessége. */
+  rate?: number;
   /** A kép fölé kerülő jelölések. */
   children?: ReactNode;
 }
 
 /** Kis lejátszó a mentőlapon: ezzel lehet képkockát vagy szakaszt választani. */
-export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, raw = false, children }: Props) {
+export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, raw = false, rate = 1, children }: Props) {
   const player = useRef<PreviewPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const callbacks = useRef({ onTime, onPlaying });
@@ -83,6 +85,10 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
   useEffect(() => coverLayer.current?.set(covers ?? [], first.width / first.height), [covers, first]);
   useEffect(() => coverLayer.current?.draw(time, player.current?.visible), [time]);
   useEffect(() => dubbing.current?.set({ clips, sources, sounds: [] }), [clips, sources]);
+  useEffect(() => {
+    if (player.current) player.current.rate = rate;
+    if (dubbing.current) dubbing.current.rate = rate;
+  }, [rate]);
   useImperativeHandle(ref, () => ({
     play: () => player.current?.play(),
     pause: () => player.current?.pause(),

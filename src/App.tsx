@@ -8,6 +8,10 @@ import { VolumeDialog } from './components/VolumeDialog';
 import { LookContext, LookDialog, LookFilters } from './components/Looks';
 import { ViewDialog } from './components/ViewDialog';
 import { PictureRenderer } from './picture/renderer';
+import { BeatDialog } from './components/BeatDialog';
+import { ScenesDialog } from './components/ScenesDialog';
+import { SignDialog } from './components/SignDialog';
+import { SortDialog } from './components/SortDialog';
 import { RenderDialog } from './components/RenderDialog';
 import { derive } from './export/derive';
 import { turnFile, type Turn } from './media/turn';
@@ -57,7 +61,7 @@ import { logoRange } from './model/logo';
 import { insertAt, placeInserts } from './model/inserts';
 import { placeSounds, soundAt, withDubs } from './model/sounds';
 import { placeShorts } from './model/shorts';
-import { placeTitles, titleAt } from './model/titles';
+import { placeTitles, titleAt, type TitleLook } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
 import { SoundPlayer } from './player/SoundPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
@@ -106,7 +110,7 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -710,6 +714,16 @@ export function App() {
     change((project) => turnSource(project, source.id, id, 90));
     setMessage('Elforgattam a felvételt. Ha még nem jó, nyomd meg újra.');
   };
+  /** Új vagy módosított cím, illetve rajzolt jel. */
+  const saveTitle = (draft: TitleLook & { length: number }) => {
+    const titleColors = { ...projectRef.current.titleColors, [draft.style]: draft.color };
+    if (edited) {
+      change(({ titles: old }) => ({ titleColors, titles: old.map((t) => (t.id === edited.title.id ? { ...t, ...draft } : t)) }));
+      return;
+    }
+    const title = titleAt(clips, time, draft, draft.length);
+    if (title) change(({ titles: old }) => ({ titleColors, titles: [...old, title] }));
+  };
   const openTool = (next: NonNullable<typeof dialog>) => {
     pause();
     setDialog(next);
@@ -730,6 +744,8 @@ export function App() {
   const silent = currentClip && (!sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false }));
   const tools: Partial<Record<ToolId, ToolState>> = {
     tidy: { run: () => openTool('tidy'), blocked: quiet },
+    sort: { run: () => openTool('sort'), blocked: noClip },
+    scenes: { run: () => openTool('scenes'), blocked: noClip ?? (typeof VideoDecoder === 'undefined' ? 'Ez a böngésző nem tudja kockánként végignézni a videót.' : undefined) },
     silence: { run: () => openTool('silence'), blocked: quiet },
     bloopers: { run: () => openTool('bloopers'), blocked: quiet },
     ...((speechPossible() || transcript.words.length > 0) && {
@@ -747,11 +763,13 @@ export function App() {
     level: { run: () => openTool('level'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró képe nem igazítható.' : undefined), used: clips.some((c) => c.view) },
     look: { run: () => openTool('look'), blocked: noClip ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.'), used: look !== null },
     dissolve: { run: () => { setEditedCut(nearestCut(clips, time)); openTool('dissolve'); }, blocked: pair, used: clips.some((c) => c.dissolve) },
-    title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.length > 0 },
+    title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style !== 'sign') },
+    sign: { run: () => { setEditedTitle(null); openTool('sign'); }, blocked: noClip, used: titles.some((t) => t.style === 'sign') },
     insert: { run: () => { pause(); pickInsert(); }, used: inserts.length > 0 },
     cover: { run: () => { setEditedCover(null); openTool('faces'); }, used: covers.length > 0 || hideFaces !== null },
     logo: { run: () => openTool('logo'), used: logo !== null },
     music: { run: () => openTool('music'), used: music !== null },
+    beat: { run: () => openTool('beat'), blocked: !music ? 'Előbb tegyél háttérzenét a videó alá.' : pair },
     volume: { run: () => openTool('volume'), blocked: noClip ?? (silent || currentClip?.muted ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => gainOf(c) !== 1) },
     mute: {
       run: now(actions.mute), blocked: noClip ?? (silent ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => c.muted),
@@ -849,6 +867,7 @@ export function App() {
         onScrub={seek} onScrubStart={pause} onAdd={() => { pause(); pick(); }}
         lanes={[
           // Ami egyszerre is látszhat, külön sávot kap, különben eltakarnák egymást.
+          { icon: 'arrow' as const, name: 'Jel', marks: placedTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
           ...(['name', 'big'] as const).map((style) => ({
             icon: 'title' as const, name: 'Cím',
             marks: placedTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.text })),
@@ -870,7 +889,7 @@ export function App() {
           pause();
           if (titles.some((t) => t.id === id)) {
             setEditedTitle(id);
-            setDialog('title');
+            setDialog(titles.find((t) => t.id === id)!.style === 'sign' ? 'sign' : 'title');
           } else if (sounds.some((s) => s.id === id)) {
             setEditedSound(id);
             setDialog('sound');
@@ -893,6 +912,20 @@ export function App() {
         }} />
 
       {notice}
+      {dialog === 'sort' && (
+        <SortDialog clips={clips} sources={sources} time={time} onClose={() => setDialog(null)}
+          onCut={(ranges) => {
+            commit(removeRanges(clips, ranges), 0);
+            setMessage(`${ranges.length} részt kivágtam. A visszavonás gomb egy lépésben visszahozza.`);
+          }} />
+      )}
+      {dialog === 'scenes' && (
+        <ScenesDialog clips={clips} sources={sources} onClose={() => setDialog(null)}
+          onSplit={(times) => commit(times.reduce<Clip[]>((list, at) => (canSplit(list, at) ? split(list, at) : list), clips), time)} />
+      )}
+      {dialog === 'beat' && music && (
+        <BeatDialog clips={clips} sources={sources} music={music} onCut={(next) => commit(next, 0)} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'level' && currentClip && (
         <ViewDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)}
           several={clips.filter((c) => c.sourceId === currentClip.sourceId && !c.fixed).length > 1} onClose={() => setDialog(null)}
@@ -954,16 +987,13 @@ export function App() {
       {dialog === 'title' && currentClip && mainSource && (
         <TitleDialog colors={titleColors} value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
           frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
-          onSave={(draft) => {
-            const titleColors = { ...projectRef.current.titleColors, [draft.style]: draft.color };
-            if (edited) {
-              change(({ titles: old }) => ({ titleColors, titles: old.map((t) => (t.id === edited.title.id ? { ...t, ...draft } : t)) }));
-              return;
-            }
-            const title = titleAt(clips, time, draft, draft.length);
-            if (title) change(({ titles: old }) => ({ titleColors, titles: [...old, title] }));
-          }}
+          onSave={saveTitle}
           onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'sign' && currentClip && (
+        <SignDialog value={edited ? { ...edited.title } : null} at={edited?.from ?? time} color={titleColors.sign}
+          frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onSave={saveTitle} onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
       )}
       {dialog === 'insert' && insertMedia && currentClip && mainSource && (
         <InsertDialog value={openedInsert?.insert ?? null} media={insertMedia} at={openedInsert?.from ?? time} total={total} size={mainSource}

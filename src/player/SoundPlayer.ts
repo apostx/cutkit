@@ -23,6 +23,8 @@ export class SoundPlayer {
   private readonly mic = new Audio();
   private micUrl: string | null = null;
   private playing = false;
+  /** A nézés sebessége. */
+  rate = 1;
 
   set(content: Content) {
     this.content = content;
@@ -112,7 +114,7 @@ export class SoundPlayer {
       this.mic.src = dub.url;
     }
     const wanted = position.sourceTime + dub.offset;
-    this.mic.playbackRate = speedOf(clip!);
+    this.mic.playbackRate = speedOf(clip!) * this.rate;
     this.mic.volume = Math.min(1, this.videoVolume(time) * gainOf(clip!));
     if (wanted < 0) return this.mic.pause();
     if (this.mic.readyState > 0 && !this.mic.seeking && Math.abs(this.mic.currentTime - wanted) > DRIFT) this.mic.currentTime = wanted;

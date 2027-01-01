@@ -31,7 +31,7 @@ export function placeCovers(covers: readonly Cover[], clips: readonly Clip[]): P
   const total = clips.reduce((sum, c) => sum + clipLength(c), 0);
   return covers.flatMap(({ id, shape, fill, size, points, length, ...start }): PlacedCover[] => {
     const found = anchor(clips, start);
-    const path = compilePath(points, clips);
+    const path = compilePath(points, clips, size);
     if (!found || found.missed >= length || path.length === 0) return [];
     return [{ id, shape, fill, size, from: found.at, to: Math.min(total, found.at + length), path }];
   });
