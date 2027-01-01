@@ -24,7 +24,7 @@ export function saveStanding(text: string) {
 export function savedEnhance(): Enhance {
   try {
     const saved = JSON.parse(localStorage.getItem(SOUND_KEY) ?? '{}') as Partial<Enhance>;
-    return { level: saved.level === true, denoise: saved.denoise === true };
+    return { level: saved.level === true, denoise: saved.denoise === true, ...(saved.strong === true && { strong: true }) };
   } catch {
     return { level: false, denoise: false };
   }

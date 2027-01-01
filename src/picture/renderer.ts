@@ -39,32 +39,38 @@ export interface View {
 }
 export const WHOLE: View = { left: 0, top: 0, size: 1 };
 
-/** Egy teljes képre futó árnyaló előkészítése; a 0. és az 1. textúrahely is kész a képek fogadására. */
+/** Egy teljes képre futó árnyaló előkészítése; a 0. és az 1. textúrahely is kész a képek fogadására. Az `also` további árnyalót készít ugyanide. */
 export function startProgram(width: number, height: number, fragment: string, names: readonly string[]) {
   const canvas = new OffscreenCanvas(width, height);
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
   if (!gl) throw new Error('Az ehhez szükséges grafikus gyorsítás ezen az eszközön nem érhető el.');
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képfeldolgozás nem indult el: ${gl.getProgramInfoLog(program)}`);
-  gl.useProgram(program);
-  const locations = new Map(names.map((name) => [name, gl.getUniformLocation(program, name)]));
+  const also = (source: string, wanted: readonly string[]) => {
+    const program = gl.createProgram();
+    for (const [type, code] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, source]] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, code);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képfeldolgozás nem indult el: ${gl.getProgramInfoLog(program)}`);
+    const locations = new Map(wanted.map((name) => [name, gl.getUniformLocation(program, name)]));
+    return { use: () => gl.useProgram(program), uniform: (name: string) => locations.get(name)! };
+  };
+  const main = also(fragment, names);
+  main.use();
+  let texture!: WebGLTexture;
   for (const unit of [gl.TEXTURE1, gl.TEXTURE0]) {
     gl.activeTexture(unit);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
     for (const [key, value] of [
       [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
     ]) gl.texParameteri(gl.TEXTURE_2D, key, value);
   }
   gl.viewport(0, 0, width, height);
-  return { canvas, gl, uniform: (name: string) => locations.get(name)! };
+  return { canvas, gl, ...main, also, texture };
 }
 
 /** A javítást és a közelítést a grafikus kártya végzi, ezért 4K-ban sem ez a szűk keresztmetszet. */

@@ -94,7 +94,8 @@ export async function encodeAudio(
 
   async function* pump(): AudioPump {
     let written = 0; // ennyi minta ment ki eddig
-    const own = through(renderPcm(segments, media, sampleRate), enhancer?.stages() ?? []);
+    const raw = renderPcm(segments, media, sampleRate);
+    const own = enhancer ? through(enhancer.clean(raw), enhancer.stages()) : raw;
     const voice = sounds.length ? mixSounds(own, sounds, sampleRate) : own;
     const mixed = song && plan ? mixMusic(voice, loopSong(song.audio, sampleRate), plan, sampleRate) : sounds.length || segments.some((s) => (s.gain ?? 1) > 1) ? limited(voice) : voice;
     for await (const [left, right] of mixed) {

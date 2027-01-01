@@ -102,7 +102,7 @@ async function preview({ sound, seconds, files, enhance }: PreviewJob) {
       return out;
     };
     const before = await collect(renderPcm(part, media, RATE));
-    const after = await collect(through(renderPcm(part, media, RATE), enhancer.stages()));
+    const after = await collect(through(enhancer.clean(renderPcm(part, media, RATE)), enhancer.stages()));
     send({ type: 'preview', preview: { before, after } });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
@@ -281,6 +281,7 @@ async function start(job: ExportJob) {
       warp: job.warp,
       steady: job.steady,
       key: job.key,
+      matte: job.matte,
       signal: abort.signal,
       enhance: job.enhance,
       picture: job.picture,

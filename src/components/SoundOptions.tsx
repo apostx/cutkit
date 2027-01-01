@@ -126,8 +126,16 @@ export function SoundOptions({ segments, sources, time, value, onChange }: Props
       </label>
       <label className="check">
         <input type="checkbox" checked={value.denoise} onChange={(e) => change({ ...value, denoise: e.target.checked })} />
-        <span><strong>Háttérzaj csökkentése</strong><span>Ventilátor és zúgás ellen, beszédhez. Zenénél hagyd ki.</span></span>
+        <span><strong>Háttérzaj csökkentése</strong><span>Beszédhez. Zenénél hagyd ki.</span></span>
       </label>
+      {value.denoise && (
+        <fieldset className="sizes">
+          <legend>Milyen a zaj?</legend>
+          <button type="button" aria-pressed={!value.strong} onClick={() => change({ level: value.level, denoise: true })}>Zúgás, ventilátor</button>
+          <button type="button" aria-pressed={!!value.strong} onClick={() => change({ ...value, strong: true })}>Szél, utcazaj</button>
+        </fieldset>
+      )}
+      {value.denoise && value.strong && <p className="note">Neurális háló választja ki a beszédet, a gépeden (első alkalommal kb. 8 MB-ot letölt). A zenét és a környezet hangjait is kiveszi; más emberek beszédét és a visszhangot alig. Hallgasd meg, mielőtt elmented.</p>}
       {isEnhancing(value) && (
         <div className="listen">
           {state === 'before' || state === 'after' ? (

@@ -56,6 +56,7 @@ const paths = {
   bar: <path d="M3 17h18M3 17h9M5 7h14v6H5z" />,
   sticker: <path d="M4 20V11h3v9zM9 20v-9.500L12.500 4c1.500.2 2.300 1.400 2 2.900L14 10h5c1.200 0 2 1 1.800 2.200l-1.300 6C19.300 19.200 18.500 20 17.400 20z" />,
   warp: <path d="M3 18c6 0 6-12 12-12h6M17 3l4 3-4 3" />,
+  matte: <><circle cx="12" cy="9" r="3.500" /><path d="M5 20c.700-4 3.300-6 7-6s6.300 2 7 6" /><path d="M3 4h2M3 8h1.500M19 4h2M19.500 8H21M3 12h2M19 12h2" /></>,
   pin: <><path d="M9 3h6l-1 6 3.500 3.500v1.500h-11v-1.500L10 9z" /><path d="M12 14v7" /></>,
   more: <><circle cx="6" cy="6" r="1.800" fill="currentColor" /><circle cx="12" cy="6" r="1.800" fill="currentColor" /><circle cx="18" cy="6" r="1.800" fill="currentColor" /><circle cx="6" cy="12" r="1.800" fill="currentColor" /><circle cx="12" cy="12" r="1.800" fill="currentColor" /><circle cx="18" cy="12" r="1.800" fill="currentColor" /><circle cx="6" cy="18" r="1.800" fill="currentColor" /><circle cx="12" cy="18" r="1.800" fill="currentColor" /><circle cx="18" cy="18" r="1.800" fill="currentColor" /></>,
   plus: <path d="M12 5v14M5 12h14" />,

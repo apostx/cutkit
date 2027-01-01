@@ -3,7 +3,7 @@ import type { IconName } from './icons';
 
 export type ToolId =
   | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'look' | 'insert' | 'cover' | 'logo'
+  | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
 
@@ -60,6 +60,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'frame', icon: 'frame', name: 'Kép alakja és szélei', short: 'Alak', about: 'Álló videóból fekvő, a fekete sávok helyén elmosott háttérrel.' },
       { id: 'bar', icon: 'bar', name: 'Haladásjelző csík', short: 'Csík', about: 'Vékony csík mutatja, hol tart a videó.' },
       { id: 'steady', icon: 'steady', name: 'Remegés elsimítása', short: 'Remegés', about: 'Kézből vett, rázkódó felvételt nyugtat meg.' },
+      { id: 'matte', icon: 'matte', name: 'Háttér elmosása', short: 'Elmosás', about: 'A beszélő éles marad, mögötte a háttér elmosódik vagy kicserélődik, zöld vászon nélkül.' },
       { id: 'green', icon: 'green', name: 'Zöld háttér cseréje', short: 'Háttér', about: 'A zöld vagy kék vászon helyére színt vagy képet tesz.' },
       { id: 'look', icon: 'look', name: 'Színstílus', short: 'Színek', about: 'Meleg, hideg, fakó film, fekete-fehér és társaik.' },
       { id: 'record', icon: 'screen', name: 'Képernyőfelvétel', short: 'Képernyő', about: 'Felveszi, amit a gépeden mutatsz, a kamerád képével a sarokban.' },

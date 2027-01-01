@@ -64,6 +64,7 @@ const ViewDialog = lazily(() => import('./components/ViewDialog').then((m) => m.
 const BeatDialog = lazily(() => import('./components/BeatDialog').then((m) => m.BeatDialog));
 const ScenesDialog = lazily(() => import('./components/ScenesDialog').then((m) => m.ScenesDialog));
 const SignDialog = lazily(() => import('./components/SignDialog').then((m) => m.SignDialog));
+const MatteDialog = lazily(() => import('./components/MatteDialog').then((m) => m.MatteDialog));
 const FocusDialog = lazily(() => import('./components/FocusDialog').then((m) => m.FocusDialog));
 const FrameDialog = lazily(() => import('./components/FrameDialog').then((m) => m.FrameDialog));
 const BarDialog = lazily(() => import('./components/BarDialog').then((m) => m.BarDialog));
@@ -135,7 +136,7 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -166,7 +167,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, showSubtitles, format, look, notes, endCard, focuses, frame, bar } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, english, showSubtitles, format, look, notes, endCard, focuses, frame, bar } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -836,6 +837,7 @@ export function App() {
     reverse: { run: () => openTool('reverse'), blocked: remake },
     warp: { run: () => openTool('warp'), blocked: remake },
     steady: { run: () => openTool('steady'), blocked: remake },
+    matte: { run: () => openTool('matte'), blocked: remake ?? (PictureRenderer.supported() && typeof CompressionStream !== 'undefined' ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     green: { run: () => openTool('green'), blocked: remake ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     turn: { run: now(() => void turn()), blocked: noClip ?? (currentClip?.fixed ? 'Az intrót és az outrót nem lehet elforgatni.' : undefined), used: clips.some((c) => library.get(c.sourceId)?.turned) },
     level: { run: () => openTool('level'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró képe nem igazítható.' : undefined), used: clips.some((c) => c.view) },
@@ -1179,6 +1181,14 @@ export function App() {
           <p className="note">{steadiness === 'soft' ? 'Kézremegéshez, álló helyben vett képhez.' : 'Séta közben vett, erősen rázkódó képhez; a szélekből több marad le.'}</p>
         </RenderDialog>
       )}
+      {dialog === 'matte' && currentClip && (
+        <MatteDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} onClose={() => setDialog(null)}
+          onRender={async (matte, signal, onProgress) => {
+            const made = await derive(currentClip, sources.get(currentClip.sourceId)!, { matte, suffix: 'új háttérrel' }, signal, onProgress);
+            addMedia(made);
+            change((project) => swapClip(project, currentClip.id, made));
+          }} />
+      )}
       {dialog === 'green' && currentClip && (
         <GreenDialog source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} onClose={() => setDialog(null)}
           onRender={async (key, signal, onProgress) => {
@@ -1209,6 +1219,7 @@ export function App() {
       {dialog === 'subtitles' && (
         <SubtitleDialog clips={clips} sources={sources} time={time} name={mainSource?.name ?? 'felirat'} transcript={transcript} onWrite={write}
           lines={subtitles} onLines={(next, merge) => change(({ subtitles: old }) => ({ subtitles: next(old) }), merge)}
+          english={english} onEnglish={(next, merge) => change(({ english: old }) => ({ english: next(old) }), merge)}
           shown={showSubtitles} onShown={(on) => change({ showSubtitles: on })} onClose={() => setDialog(null)} />
       )}
       {dialog === 'tools' && <ToolsDialog states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} />}

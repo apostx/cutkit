@@ -23,6 +23,8 @@ import { focusView, type PlacedFocus } from '../model/focus';
 import { warpTime, type WarpKind } from '../model/warp';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { drawFitted, hasBars } from '../picture/fill';
+import { MattePainter, type MatteBack } from '../picture/matte';
+import { unpackMatte, type PackedMatte } from '../matte/pack';
 import { KeyPainter, type KeySettings } from '../picture/key';
 import { nudgeAt, nudgeMatrix, type Nudge } from '../picture/steady';
 import { drawMoved, drawView } from '../picture/view';
@@ -66,6 +68,8 @@ export interface RunOptions {
   warp?: WarpKind;
   /** Csak a hang, kép nélkül. */
   soundOnly?: boolean;
+  /** Az ember mögötti háttér elmosása vagy cseréje. */
+  matte?: MatteJob | null;
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
@@ -95,6 +99,14 @@ export interface RunOptions {
 export interface SteadyJob {
   plan: Nudge[];
   zoom: number;
+}
+
+export interface MatteJob {
+  /** Kockánként a maszk, a felvétel idejében. */
+  mattes: PackedMatte[];
+  width: number;
+  height: number;
+  back: MatteBack;
 }
 
 export interface KeyJob extends KeySettings {
@@ -301,7 +313,8 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   if (portrait) portrait.imageSmoothingQuality = 'high';
   const look = lookOf(options.look ?? null);
   const renderer = correction || look || (view && !portrait) ? new PictureRenderer(width, height) : null;
-  const { steady, key } = options;
+  const { steady, key, matte } = options;
+  let matter: MattePainter | null = null;
   const focuses = options.focuses ?? [];
   const ratios = new Map<string, number>();
   if (options.blurEdges && !crop) {
@@ -311,7 +324,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       if (hasBars(ratio, width, height)) ratios.set(sourceId, ratio);
     }
   }
-  const framed = !!steady || !!key || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
+  const framed = !!steady || !!key || !!matte || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
   let keyer: KeyPainter | null = null;
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
@@ -348,6 +361,11 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       const own = placed[part].view;
       if (near) drawMoved(straight, plain.canvas, combine(viewMatrix(near, w, h), viewMatrix(own ?? WHOLE_VIEW, w, h)), w, h);
       else drawView(straight, plain.canvas, own, w, h);
+    }
+    if (matte) {
+      const { start, outStart } = placed[part];
+      matter ??= new MattePainter(w, h, matte.back);
+      return matter.draw(straight.canvas, await unpackMatte(nudgeAt(matte.mattes, start + sample.timestamp - outStart)), matte.width, matte.height);
     }
     if (!key) return straight.canvas;
     if (!keyer) {

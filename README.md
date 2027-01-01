@@ -8,7 +8,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Mentés megadott méretre:** például „férjen bele 100 MB-ba”; a felbontást is ehhez választja, és ha a kódoló túllövi, kisebbel újrapróbálja (legfeljebb négyszer)
 - **Csak a hang mentése** M4A fájlba
-- **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
+- **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és a háttérzaj csökkentése. Az állandó zúgást egy egyszerű szűrő veszi ki, a szelet és az utcazajt egy neurális háló (DeepFilterNet3, kb. 8 MB, első használatkor töltődik le). Saját próbán (magyar felolvasás, 5 dB jel/zaj) a háló szélnél 12,4, utcazajnál 9,4 dB-ig tisztított, az egyszerű szűrő 4,7 és 5,9 dB-ig; más emberek beszéde és a visszhang ellen egyik sem segít érdemben. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
 - **Rendbetétel egy gombbal:** hosszú szünetek, „ööö”-k, hangerő és zaj; előbb megmutatja, mit talált
 - **Vezetett mód és bemutató:** a kezdőlapról indítva lépésenként végigvezet egy YouTube-videón vagy egy Shortson, a mintavideón pedig ki is próbálható a vágás
@@ -35,8 +35,10 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**
 - **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
+- **Angol felirat a magyarból (gépen):** a javított magyar sorokból, külön SRT-fájlba. A fordító (118 MB) egyszer, külön gombbal töltődik le, és a gépen fut. Vázlatot ad: 15 mondatos próbán nagyjából háromnegyede lett jó; a számot, mértéket, nevet tartalmazó sorokat megjelöli, mert ott téved a legtöbbet
 - **Remegés elsimítása:** megméri a kamera mozgását, és kockánként visszaigazítja a képet. A kép méretének ±3%-ánál kisebb rázkódás gyakorlatilag eltűnik, a nagyobbnak csak egy része. A kép széléből 6 vagy 15% marad le; a hullámzó (rolling shutter) torzulást nem javítja
 - **Zöld háttér cseréje:** a zöld vagy kék vászon helyére szín vagy saját kép kerül, a beszélőre vetülő zöldet is kiveszi
+- **Háttér elmosása vagy cseréje zöld vászon nélkül:** a beszélő éles marad, mögé elmosott háttér, kép vagy szín kerül. A gépen fut (kb. 10 MB, első használatkor töltődik le). A kamerának beszélő, közeli embernél jó; távoli vagy több embernél, zsúfolt képen téved. Videókártya nélküli próbagépen 6 mp 1080p 23 mp alatt készült el
 - **Két kamera:** a két, egyszerre készült felvételt a hangjuk alapján összeigazítja; lejátszás közben a képre koppintva váltható. Végig az első felvétel hangja szól, megszakítás nélkül
 - **Képernyőfelvétel (gépen):** képernyő, mikrofon és a gép hangja, mellette külön a kamera képe a sarokban. A kamera a vágásokat is követi, utólag áthelyezhető vagy kivehető
 - **Nyíl, karika, keret:** ujjal vagy egérrel rajzolt jel a képre, magyarázáshoz
@@ -111,11 +113,14 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
 | `src/speech` | Beszédfelismerés: letöltés, dekódolás, hezitálás keresése, a felirat tördelése |
+| `src/module` | Nagy, külön letöltendő modellek: folytatható, ujjlenyomattal ellenőrzött letöltés, állapot, törlés |
+| `src/translate` | Magyar–angol fordítás: darabolás, mondatok, időzítés |
+| `src/matte` | Az ember kivágása a háttérből, több szálon |
 | `src/project` | Automatikus mentés IndexedDB-be, fájlok újbóli megnyitása |
 | `src/faces` | Arckeresés és -követés a böngészőben, emberek szerint csoportosítva |
 | `src/picture` | Képjavítás: elemzés mintakockákon, javítás WebGL-lel |
 | `src/bitstream` | H.264 és HEVC fejlécek átírása, hogy az újrakódolt kockák az eredeti folyamba illeszkedjenek |
-| `src/audio` | Szünet- és bakikeresés (tapsfelismerés, mondatkezdetek összevetése), hangjavítás: zajtanulás és -szűrés, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
+| `src/audio` | Szünet- és bakikeresés (tapsfelismerés, mondatkezdetek összevetése), hangjavítás: zajtanulás és -szűrés, DeepFilterNet3 jelfeldolgozás, BS.1770 hangerőmérés, egyenlítés, csúcsfogó |
 | `src/export` | Mentés Web Workerben: `smart` (okos), `fastPlan` (kulcskockás) vagy teljes újrakódolás; a kimenet közvetlenül lemezre megy |
 
 A fájlformátumokat a [Mediabunny](https://mediabunny.dev) kezeli, a kódolást a böngésző WebCodecs API-ja végzi.
@@ -124,6 +129,16 @@ Az arckeresés modelljei: [YuNet](https://huggingface.co/opencv/face_detection_y
 [SFace](https://huggingface.co/opencv/face_recognition_sface) (Yaoyao Zhong, Apache 2.0); részletek:
 `src/faces/models/LICENC.md`. A két arcos tesztvideó az Intel
 [sample-videos](https://github.com/intel-iot-devkit/sample-videos) gyűjteményéből való (CC BY 4.0), rövidítve és átméretezve.
+
+## Egyéb modellek
+
+| Mire | Modell | Licenc |
+| --- | --- | --- |
+| Erős zajszűrés | [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (Hendrik Schröter), [soniqo ONNX-változata](https://huggingface.co/soniqo/DeepFilterNet3-ONNX) | MIT |
+| Háttér elmosása | [Longpipe](https://huggingface.co/Longpipe/longpipe) „medium” (Sam Bhattacharyya) | MIT, a súlyokra is |
+| Angol felirat | [OPUS-MT hu-en](https://huggingface.co/Helsinki-NLP/opus-mt-hu-en) (Helsinki-NLP), [Xenova ONNX-változata](https://huggingface.co/Xenova/opus-mt-hu-en) | Apache 2.0 |
+
+Az első kettő ennek a tárolónak a része, 16 bites súlyokkal (`src/audio/models`, `src/matte/models`); a fordítót a böngésző a Hugging Face-ről tölti le.
 
 ## Böngészők
 

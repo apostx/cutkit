@@ -9,7 +9,7 @@ import { ExportCanceled, startExport, type ExportSettings } from './client';
  * nem is tud róla, hogy ez nem eredeti videó. A böngésző tárhelyén marad meg, a vágással együtt.
  */
 export async function derive(
-  clip: Clip, source: Source, { suffix, ...how }: { suffix: string } & Pick<ExportSettings, 'reverse' | 'steady' | 'key' | 'warp'>,
+  clip: Clip, source: Source, { suffix, ...how }: { suffix: string } & Pick<ExportSettings, 'reverse' | 'steady' | 'key' | 'matte' | 'warp'>,
   signal: AbortSignal, onProgress: (ratio: number) => void,
 ): Promise<Source> {
   const id = newId();

@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { EncodedPacketSink } from 'mediabunny';
@@ -58,7 +59,7 @@ async function save(page: Page, info: TestInfo, mode: 'Gyors' | 'Újrakódolás'
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
   await page.getByRole('radio', { name: mode }).check();
   await page.getByRole('button', { name: 'Videó elkészítése' }).click();
-  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 45_000 }); // videókártya nélkül, több teszt mellett az újrakódolás lassú
   return collect(page, info, name);
 }
 
@@ -906,6 +907,11 @@ const fakeSpeech = (page: Page, words: { text: string; from: number; to: number;
         answer(600, { type: 'part', words: spoken.filter((w) => w.from < half), from: 0, to: half, total });
         answer(1200, { type: 'part', words: spoken.filter((w) => w.from >= half), from: half, to: total, total });
         answer(1250, { type: 'done' });
+      } else if (type === 'translate') {
+        // A fordító is letöltendő (118 MB), ezért itt minden mondat elé egy jel kerül.
+        const { sentences } = message as { sentences: string[] };
+        sentences.forEach((text, index) => answer(100 * (index + 1), { type: 'sentence', index, text: `EN ${text}` }));
+        answer(100 * (sentences.length + 1), { type: 'done' });
       } else {
         super.postMessage(message, ...rest);
       }
@@ -1390,6 +1396,8 @@ test('javaslatok a szövegből: fejezetek és Shorts-részletek', async ({ page 
   await expect(page.locator('.range')).toContainText(/0:39,9/);
 });
 
+/** Menet közben készült bemenet helye. A fej nélküli böngésző ékezetes mappából nem nyit meg fájlt, és a tesztek mappája a nevüket viseli. */
+const scratch = (name: string) => join(mkdtempSync(join(tmpdir(), 'cutkit-')), name);
 const fixture = (name: string) => join(import.meta.dirname, `../fixtures/${name}`);
 
 test('Shorts: a keret magától követi az arcot, a kész videóban is', async ({ page }, info) => {
@@ -1682,6 +1690,112 @@ test('felirat a teljes videóhoz: SRT-fájlban a vágás szerinti idővel, és a
   const white = (frame: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', film, '-vf', `select=eq(n\\,${frame}),crop=480:40:0:215,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'])].filter((v) => v > 200).length;
   expect(white(1)).toBeLessThan(10);
   expect(white(25)).toBeGreaterThan(150);
+});
+
+test('angol felirat: mondatonként lefordítva, javítható, a vágást követi, és külön fájlba kerül', async ({ page }, info) => {
+  test.skip(info.project.name === 'telefon');
+  await fakeSpeech(page, [['Szép', 0.5], ['napot', 0.9], ['mindenkinek!', 1.3], ['Három', 2.1], ['deci', 2.3], ['víz.', 2.5]].map(([text, from]) => ({ text: String(text), from: Number(from), to: Number(from) + 0.2, sure: 1 })));
+  await open(page, [fixture('sotet.mp4')]);
+  await useTool(page, 'Felirat');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await dialog.getByRole('button', { name: 'Leírom a videót' }).click({ timeout: 10_000 });
+  await expect(dialog.getByRole('button', { name: 'Angol', exact: true })).toHaveCount(0); // magyar nélkül nincs miből
+  await dialog.getByRole('button', { name: 'Felirat készítése' }).click();
+  await dialog.getByRole('button', { name: 'Angol', exact: true }).click();
+  const go = dialog.getByRole('button', { name: 'Lefordítom angolra' });
+  await expect(go).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await go.click({ timeout: 10_000 });
+  await expect(dialog.getByRole('textbox')).toHaveCount(2);
+  await expect(dialog).toContainText('1 sort sárgával megjelöltem'); // „három deci”
+  await expect(dialog.getByRole('listitem').last().locator('small')).toHaveText('Három deci víz.');
+  await dialog.getByRole('textbox').last().fill('Three decilitres of water.');
+  await expect(dialog.locator('.unsure')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Magyar', exact: true }).click();
+  await expect(dialog.getByRole('textbox').last()).toHaveValue('Három deci víz.');
+  await page.keyboard.press('Escape');
+  await step(page, 9);
+  await page.getByTitle('A darab eleje a lejátszófejig lekerül').click();
+  await useTool(page, 'Felirat');
+  await dialog.getByRole('button', { name: 'Angol', exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Angol feliratfájl letöltése (SRT)' }).click()]);
+  expect(download.suggestedFilename()).toBe('sotet-en.srt');
+  const path = info.outputPath('angol.srt');
+  await download.saveAs(path);
+  expect(readFileSync(path, 'utf8')).toMatch(/^1\r\n00:00:00,[12]\d\d --> 00:00:01,\d{3}\r\nEN Szép napot mindenkinek!\r\n\r\n2\r\n00:00:01,[78]\d\d --> [^\r]+\r\nThree decilitres of water\.\r\n$/);
+  await dialog.getByRole('button', { name: 'Angol felirat törlése' }).click();
+  await expect(go).toBeVisible();
+});
+
+test('erős zajszűrés: a feltámadó szél eltűnik a beszéd mellől, a beszéd marad', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(90_000);
+  // Mély, lökésszerű zaj a beszéd alá; a szünetekben csak ez szól.
+  const windy = scratch('szeles.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', talk, '-f', 'lavfi', '-i', 'anoisesrc=c=brown:r=48000:a=0.5:seed=3,tremolo=f=0.5:d=0.9,volume=0.35', '-filter_complex', '[0:a][1:a]amix=inputs=2:duration=first:normalize=0', '-map', '0:v', '-c:v', 'copy', '-c:a', 'aac', windy]);
+  const level = (file: string, from: number, to: number) => {
+    const part = sound(file).subarray(from * 48_000, to * 48_000);
+    return 10 * Math.log10(part.reduce((sum, v) => sum + v * v, 0) / part.length + 1e-12);
+  };
+  await open(page, [windy]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('checkbox', { name: /Háttérzaj/ }).check();
+  await page.getByRole('button', { name: 'Szél, utcazaj' }).click();
+  await page.keyboard.press('Escape');
+  const path = await save(page, info, 'Gyors', 'szeles-vagott.mp4');
+  expect(level(windy, 11, 13.3) - level(path, 11, 13.3)).toBeGreaterThan(15); // beszédszünet
+  expect(Math.abs(level(talk, 8, 9.5) - level(path, 8, 9.5))).toBeLessThan(3);
+  expect(Math.abs(offset(sound(talk), sound(path)))).toBeLessThanOrEqual(240);
+  // A választást megjegyzi.
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Szél, utcazaj' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('háttér elmosása: a rács elmosódik az ember mögött, ő éles marad; színre is cserélhető', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(90_000);
+  // A sima fal bal felére rács kerül, hogy az elmosás mérhető legyen; az ember jobbra van.
+  const wall = scratch('racs.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-t', '1.5', '-i', fixture('arc-mozog.mp4'), '-filter_complex', '[0]split[a][b];[b]crop=200:270:0:0,drawgrid=w=24:h=24:t=4:c=black[g];[a][g]overlay=0:0', '-pix_fmt', 'yuv420p', wall]);
+  await open(page, [wall]);
+  const make = async () => {
+    await useTool(page, 'Háttér elmosása');
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Elkészítem' })).toBeEnabled({ timeout: 30_000 });
+  };
+  const dialog = page.getByRole('dialog');
+  await make();
+  await dialog.getByRole('button', { name: 'Nagyon' }).click();
+  await dialog.getByRole('button', { name: 'Elkészítem' }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+  const blurred = await save(page, info, 'Gyors', 'racs-vagott.mp4');
+  /** Mennyire részletes a kép egy téglalapban: a szomszédos képpontok átlagos eltérése. */
+  const detail = (file: string, frame: number, crop: string) => {
+    const [width] = crop.split(':').map(Number);
+    const grey = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${frame}),crop=${crop},format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-']);
+    let sum = 0;
+    for (let i = 1; i < grey.length; i++) if (i % width) sum += Math.abs(grey[i] - grey[i - 1]);
+    return sum / grey.length;
+  };
+  for (const frame of [1, 9, 16]) {
+    expect(detail(blurred, frame, '160:220:20:20'), `rács ${frame}`).toBeLessThan(0.1 * detail(wall, frame, '160:220:20:20'));
+    expect(detail(blurred, frame, '70:90:390:80'), `arc ${frame}`).toBeGreaterThan(0.8 * detail(wall, frame, '70:90:390:80'));
+  }
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.keyboard.press('Control+z');
+
+  await make();
+  await dialog.getByRole('button', { name: 'Egy szín' }).click();
+  await dialog.getByRole('button', { name: 'Fekete' }).click();
+  await dialog.getByRole('button', { name: 'Elkészítem' }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+  const dark = await save(page, info, 'Gyors', 'racs-vagott.mp4');
+  const far = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  for (const frame of [1, 16]) {
+    for (const crop of ['60:60:20:20', '60:60:20:180', '40:40:250:40']) expect(far(colorAt(dark, frame, crop), [16, 24, 32]), `${frame} ${crop}`).toBeLessThan(14);
+    expect(far(colorAt(dark, frame, '40:40:400:110'), colorAt(wall, frame, '40:40:400:110'))).toBeLessThan(10); // arc
+  }
 });
 
 for (const mode of ['Gyors', 'Újrakódolás'] as const) {

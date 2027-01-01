@@ -1,40 +1,19 @@
-import { useSyncExternalStore } from 'react';
-import { formatBytes, formatRemaining } from '../model/format';
-import { cancelSpeech, deleteSpeech, downloadSpeech, speechBytes, speechStatus, subscribeSpeech } from '../speech/manager';
+import { formatBytes } from '../model/format';
+import { deleteSpeech, speech, speechBytes } from '../speech/manager';
 import { Icon } from './icons';
+import { ModuleGate, useModule } from './ModuleGate';
 
-export const useSpeech = () => useSyncExternalStore(subscribeSpeech, speechStatus);
+export const useSpeech = () => useModule(speech);
 
 /** Munka közben kb. 2,5 GB memória kell. A böngésző legfeljebb 8 GB-ot árul el, és nem mindegyik mondja meg. */
 const smallMemory = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8;
 
-/** Ahol egy funkcióhoz a beszédfelismerő kell: megmutatja, megvan-e, és itt letölthető. Ha megvan, nem foglal helyet. */
+/** Ahol egy funkcióhoz a beszédfelismerő kell: megmutatja, megvan-e, és itt letölthető. */
 export function SpeechGate() {
-  const status = useSpeech();
-  if (status.name === 'ready' || status.name === 'checking') return null;
-  const downloading = status.name === 'downloading';
   return (
-    <section className="module" aria-label="Beszédfelismerő">
-      <Icon name="download" size={26} />
-      <div>
-        <strong>{downloading ? `Letöltöm a beszédfelismerőt: ${Math.floor(status.ratio * 100)}%` : 'Ehhez előbb le kell tölteni a beszédfelismerőt'}</strong>
-        {downloading ? (
-          <>
-            <progress max={1} value={status.ratio} aria-label="Letöltés állapota" />
-            <span>{formatBytes(status.ratio * speechBytes)} / {formatBytes(speechBytes)}{status.left !== null && `, még ${formatRemaining(status.left)}`}. Közben bezárhatod ezt az ablakot, és dolgozhatsz tovább.</span>
-          </>
-        ) : (
-          <span>
-            Ingyenes, egyszer kell letölteni ({formatBytes(speechBytes)}, a Hugging Face oldaláról). A gépeden fut, a hangod nem megy sehová.
-            {smallMemory && ' Ezen a gépen kevés lehet hozzá a memória.'}
-          </span>
-        )}
-        {status.name === 'failed' && <p className="error" role="alert">{status.message}</p>}
-      </div>
-      {downloading
-        ? <button type="button" className="choice" onClick={cancelSpeech}>Mégse</button>
-        : <button type="button" className="btn primary" onClick={downloadSpeech}>Letöltöm</button>}
-    </section>
+    <ModuleGate module={speech} bytes={speechBytes} name="Beszédfelismerő" object="a beszédfelismerőt">
+      A gépeden fut, a hangod nem megy sehová.{smallMemory && ' Ezen a gépen kevés lehet hozzá a memória.'}
+    </ModuleGate>
   );
 }
 

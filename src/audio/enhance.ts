@@ -1,4 +1,6 @@
 import type { OpenMedia } from '../media/open';
+import { boostFor, deepClean } from './deep';
+import { loadDeep } from './deepModel';
 import { Denoiser, NoiseProfiler } from './denoise';
 import { Limiter } from './limiter';
 import { Gain, LoudnessMeter, RATE, integratedLoudness, levelingGains } from './loudness';
@@ -10,11 +12,15 @@ export interface Enhance {
   level: boolean;
   /** Állandó háttérzaj csökkentése. */
   denoise: boolean;
+  /** Erős zajszűrés: szélre és utcazajra is, neurális hálóval. */
+  strong?: boolean;
 }
 
 export const isEnhancing = (e: Enhance | null | undefined): e is Enhance => !!e && (e.level || e.denoise);
 
 export interface Enhancer {
+  /** A hang előkészítése a lánc előtt; az erős zajszűrés itt van, mert nem tud azonnal felelni. */
+  clean(input: AsyncIterable<Pcm>): AsyncIterable<Pcm>;
   /** Új, tiszta állapotú feldolgozó lánc. */
   stages(): Stage[];
   /** A mért hangerő a javítás előtt, LUFS-ban, ha mértük. */
@@ -47,11 +53,13 @@ export async function prepareEnhancer(
   sound: PlacedSegment[], media: Map<string, OpenMedia>, enhance: Enhance, { onProgress, signal }: AnalysisOptions = {},
 ): Promise<Enhancer> {
   const total = soundDuration(sound) * RATE;
+  const strong = enhance.denoise && !!enhance.strong;
   const passes = Number(enhance.denoise) + Number(enhance.level);
+  let clean = (input: AsyncIterable<Pcm>): AsyncIterable<Pcm> => input;
   let pass = 0;
   const listen = async (stages: Stage[], use: (block: Pcm, position: number) => void) => {
     let position = 0;
-    for await (const block of through(renderPcm(sound, media, RATE), stages)) {
+    for await (const block of through(clean(renderPcm(sound, media, RATE)), stages)) {
       signal?.throwIfAborted();
       use(block, position);
       position += block[0].length;
@@ -73,7 +81,23 @@ export async function prepareEnhancer(
     return sound[low];
   };
   const noise = new Map<string, Float32Array | null>();
-  if (enhance.denoise) {
+  if (strong) {
+    // Előbb meg kell tudni, milyen halk a beszéd: a háló csak a szokásos szinten ismeri fel.
+    const meters = new Map<string, LoudnessMeter>();
+    await listen([], (block, position) => {
+      const { sourceId, muted, fixed } = segmentAt(position);
+      if (muted || fixed) return;
+      let meter = meters.get(sourceId);
+      if (!meter) meters.set(sourceId, meter = new LoudnessMeter());
+      meter.add(block);
+    });
+    const boosts = new Map([...meters].map(([id, meter]) => [id, boostFor(integratedLoudness(meter.energies))]));
+    const model = await loadDeep();
+    clean = (input) => deepClean(input, model, (frame) => {
+      const { sourceId, fixed } = segmentAt(frame);
+      return fixed ? 0 : boosts.get(sourceId) ?? 1;
+    });
+  } else if (enhance.denoise) {
     const profilers = new Map<string, NoiseProfiler>();
     await listen([], (block, position) => {
       const { sourceId, muted, fixed } = segmentAt(position);
@@ -85,7 +109,7 @@ export async function prepareEnhancer(
     profilers.forEach((profiler, id) => noise.set(id, profiler.result()));
   }
   const cleaning = (): Stage[] =>
-    enhance.denoise ? [new Denoiser((frame) => noise.get(segmentAt(frame).sourceId) ?? null)] : [];
+    enhance.denoise && !strong ? [new Denoiser((frame) => noise.get(segmentAt(frame).sourceId) ?? null)] : [];
 
   let gains: Float32Array | null = null;
   let loudness: number | null = null;
@@ -97,7 +121,7 @@ export async function prepareEnhancer(
   }
 
   return {
-    loudness,
+    loudness, clean,
     stages: () => gains
       // -1,5 dB: a tömörítés után se legyen túlvezérlés. 5 ms előretekintés, kb. 80 ms visszaengedés.
       ? [...cleaning(), new Gain(gains), new Limiter(10 ** (-1.5 / 20), 240, 1 / 3800)]

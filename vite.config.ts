@@ -10,7 +10,7 @@ function offline(): Plugin {
     name: 'offline',
     apply: 'build',
     generateBundle(_, bundle) {
-      // A felismerők futtatója 14 MB, az arcmodell 10 MB, és nem mindenkinek kell: első használatkor töltődnek le.
+      // A felismerők futtatója 14 MB, a modellek 4–10 MB-osak, és nem mindenkinek kell: első használatkor töltődnek le.
       const files = Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && !/\.(wasm|onnx)$/.test(f)).sort();
       const version = createHash('sha256').update(files.join()).digest('hex').slice(0, 12);
       const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')

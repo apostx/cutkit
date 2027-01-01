@@ -83,7 +83,7 @@ export function steadyPlan(moves: readonly { time: number; dx: number; dy: numbe
 }
 
 /** A hozzá legközelebbi kocka igazítása. */
-export function nudgeAt(plan: readonly Nudge[], time: number): Nudge {
+export function nudgeAt<T extends { time: number }>(plan: readonly T[], time: number): T {
   let [low, high] = [0, plan.length - 1];
   while (low < high) {
     const middle = (low + high) >> 1;

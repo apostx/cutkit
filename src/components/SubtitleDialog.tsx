@@ -7,6 +7,7 @@ import type { Clip, Segment, Source } from '../model/types';
 import { LONG_LINES, toLines } from '../speech/lines';
 import { toWrite } from '../speech/writer';
 import { CaptionLines } from './CaptionLines';
+import { EnglishSubtitles } from './EnglishSubtitles';
 import { Icon } from './icons';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import { SpeechInfo } from './SpeechModule';
@@ -22,6 +23,9 @@ interface Props {
   onWrite: (segments: Segment[]) => void;
   lines: readonly Title[];
   onLines: (change: (old: Title[]) => Title[], merge?: string) => void;
+  /** Az angol változat sorai. */
+  english: readonly Title[];
+  onEnglish: Props['onLines'];
   /** Rákerül a képre is. */
   shown: boolean;
   onShown: (shown: boolean) => void;
@@ -29,14 +33,16 @@ interface Props {
 }
 
 /** Felirat a teljes videóhoz: fájlként a YouTube-hoz, vagy a képre írva. */
-export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, shown, onShown, onClose }: Props) {
+export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, english, onEnglish, shown, onShown, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const player = useRef<MiniPlayerHandle>(null);
   const [now, setNow] = useState(time);
+  const [language, setLanguage] = useState<'hu' | 'en'>('hu');
   useEffect(() => dialog.current?.showModal(), []);
 
   const complete = useMemo(() => toWrite(toSegments(clips), sources, transcript).length === 0, [clips, sources, transcript]);
   const drafts = useMemo(() => placeDrafts(lines, clips), [lines, clips]);
+  const translated = drafts.length > 0 && language === 'en';
   const doubtful = drafts.filter(({ title }) => title.unsure).length;
   const words = useMemo(() => placeWords(transcript, clips).filter(({ word }) => !word.hum), [transcript, clips]);
 
@@ -44,9 +50,9 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
     const found = toLines(words.map(({ at, word }) => ({ ...word, ...at })), totalDuration(clips), LONG_LINES);
     onLines(() => captionsFrom(found, clips, 0, 'subtitle'));
   };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([toSrt(placeTitles(lines, clips))], { type: 'application/x-subrip' }));
-    const link = Object.assign(document.createElement('a'), { href: url, download: `${name}.srt` });
+  const download = (list: readonly Title[], end = '') => {
+    const url = URL.createObjectURL(new Blob([toSrt(placeTitles(list, clips))], { type: 'application/x-subrip' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: `${name}${end}.srt` });
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
@@ -60,6 +66,17 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
       {drafts.length > 0 && (
         <>
           <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} />
+          <fieldset className="sizes">
+            <legend>Nyelv</legend>
+            <button type="button" aria-pressed={language === 'hu'} onClick={() => setLanguage('hu')}>Magyar</button>
+            <button type="button" aria-pressed={language === 'en'} onClick={() => setLanguage('en')}>Angol</button>
+          </fieldset>
+        </>
+      )}
+      {translated ? (
+        <EnglishSubtitles clips={clips} hungarian={drafts} lines={english} onLines={onEnglish} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-en')} />
+      ) : drafts.length > 0 && (
+        <>
           <p className="note">
             {doubtful > 0 ? `Javítsd ki, ami hibás. ${doubtful} sort sárgával megjelöltem, ott a legvalószínűbb a hiba, de a többit is olvasd el.` : 'Javítsd ki, ami hibás. Az üresen hagyott sor nem jelenik meg.'}
           </p>
@@ -67,21 +84,21 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
             onText={(id, text) => onLines((old) => old.map((line) => (line.id === id ? { ...line, text, unsure: false } : line)), `felirat ${id}`)} />
         </>
       )}
-      <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="A felirathoz" />
+      {!translated && <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="A felirathoz" />}
       {drafts.length === 0 && complete && (words.length === 0 ? <p className="note">Nem hallottam beszédet a videóban.</p> : (
         <>
           <p className="note">A szöveg megvan. Sorokra tördelem, utána át kell nézned: nagyjából minden hatodik szó hibás lehet.</p>
           <button type="button" className="btn primary big" onClick={make}><Icon name="captions" size={20} />Felirat készítése</button>
         </>
       ))}
-      <SpeechInfo />
-      {drafts.length > 0 && (
+      {!translated && <SpeechInfo />}
+      {drafts.length > 0 && !translated && (
         <div className="sheet-foot">
           <label className="check">
             <input type="checkbox" checked={shown} onChange={(e) => onShown(e.target.checked)} />
             <span><strong>A képre is kerüljön rá</strong><span>Ettől a mentés tovább tart. YouTube-ra elég a feliratfájl, azt ki is lehet kapcsolni.</span></span>
           </label>
-          <button type="button" className="btn primary big" onClick={download}><Icon name="save" />Feliratfájl letöltése (SRT)</button>
+          <button type="button" className="btn primary big" onClick={() => download(lines)}><Icon name="save" />Feliratfájl letöltése (SRT)</button>
           <p className="note">A YouTube Studióban a videó Feliratok menüjében töltheted fel.</p>
           <div className="caption-tools">
             <button type="button" className="choice" disabled={!complete} onClick={make}>Újrakezdem</button>
