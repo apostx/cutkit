@@ -4,6 +4,9 @@ import type { Cover } from './covers';
 import type { Insert } from './inserts';
 import type { Logo } from './logo';
 import type { Note } from './notes';
+import type { Focus } from './focus';
+import { PLAIN_FRAME, type Frame } from './frame';
+import type { ProgressBar } from '../picture/bar';
 import type { ThumbDesign } from './thumbs';
 import type { PathPoint } from './path';
 import type { Dub, SoundItem } from './sounds';
@@ -60,6 +63,13 @@ export interface Project {
   notes: Note[];
   /** A videó végére tett záróképernyő; a kép maga egy felvétel. */
   endCard: EndCard | null;
+  /** Ráközelítések egy-egy részletre. */
+  focuses: Focus[];
+  /** A kép alakja, és mi legyen a más alakú darabok szélén. */
+  frame: Frame;
+  bar: ProgressBar | null;
+  /** A Shorts nem vág a képből, hanem elmosott háttér elé teszi az egészet. */
+  fitShort: boolean;
   /** A YouTube-leírás eleje: miről szól ez a videó. */
   about: string;
   /** Bélyegkép-tervek, legfeljebb három, hogy össze lehessen hasonlítani őket. */
@@ -74,7 +84,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [] };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 
@@ -84,7 +94,7 @@ function moveSpots(project: Project, to: (spot: Spot) => Spot | null): Project {
   return {
     ...project,
     titles: move(project.titles), captions: move(project.captions), subtitles: move(project.subtitles), inserts: move(project.inserts),
-    sounds: move(project.sounds), shorts: move(project.shorts), notes: move(project.notes), thumbs: move(project.thumbs), chapters: { ...project.chapters, items: move(project.chapters.items) },
+    sounds: move(project.sounds), shorts: move(project.shorts), notes: move(project.notes), thumbs: move(project.thumbs), focuses: move(project.focuses), chapters: { ...project.chapters, items: move(project.chapters.items) },
   };
 }
 

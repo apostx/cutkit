@@ -2,8 +2,9 @@ import type { PlacedCover } from '../model/covers';
 import { ghostAlpha, type Ghost } from '../model/dissolves';
 import type { PlacedInsert } from '../model/inserts';
 import type { Logo } from '../model/logo';
-import type { PlacedTitle } from '../model/titles';
+import type { PlacedTitle, Still } from '../model/titles';
 import type { Source } from '../model/types';
+import { drawBar, type ProgressBar } from '../picture/bar';
 import { coverCanvas, coversAt } from '../picture/covers';
 import { asPicture, insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Picture } from '../picture/inserts';
 import { drawTitles, loadTitleFonts, paintPlaced, type TitleImage } from '../picture/titles';
@@ -81,13 +82,15 @@ export interface StageContent {
   ghosts?: readonly Ghost[];
   covers?: readonly PlacedCover[];
   logo?: { from: number; to: number; logo: Logo } | null;
+  /** Haladásjelző csík a [from, to) részhez. */
+  bar?: (ProgressBar & { from: number; to: number }) | null;
   sources: ReadonlyMap<string, Source>;
 }
 
 /** Minden, ami a lejátszó képe fölé kerül: bevágott képek és címek, ugyanazzal a rajzolással, mint a kész videóban. */
 export class StageLayer {
   private content: StageContent = { titles: [], inserts: [], sources: new Map() };
-  private images: { from: number; to: number; still: boolean; image: TitleImage }[] = [];
+  private images: { from: number; to: number; still: Still; image: TitleImage }[] = [];
   private readonly live = new Map<string, Insertion>();
   private ratio = 16 / 9;
   private time = 0;
@@ -164,11 +167,11 @@ export class StageLayer {
   private paint() {
     const { time, context, canvas: { width, height } } = this;
     const active = (item: { from: number; to: number }) => time >= item.from && time < item.to;
-    const { inserts, ghosts = [], covers = [], logo } = this.content;
+    const { inserts, ghosts = [], covers = [], logo, bar } = this.content;
     const shown = inserts.filter(active);
     const ghost = ghosts.find(active);
     const marked = logo && active(logo) ? logo.logo : null;
-    const visible = shown.length > 0 || ghost || marked || this.images.some(({ from, to }) => time >= from && time < to);
+    const visible = shown.length > 0 || bar || ghost || marked || this.images.some(({ from, to }) => time >= from && time < to);
     if (!visible && this.empty) return;
     context.clearRect(0, 0, width, height);
     if (ghost) {
@@ -198,6 +201,7 @@ export class StageLayer {
       context.globalAlpha = 1;
     }
     drawTitles(context, this.images, time, width, height);
+    if (bar) drawBar(context, bar, (time - bar.from) / Math.max(0.1, bar.to - bar.from), width, height);
     this.empty = !visible;
   }
 

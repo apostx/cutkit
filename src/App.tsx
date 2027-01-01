@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { Guide } from './components/Guide';
 import type { GuideKind } from './components/guides';
 import { LookContext, LookDialog, LookFilters } from './components/Looks';
@@ -36,6 +36,9 @@ import type { Clip, Source, Segment } from './model/types';
 import { placeCovers } from './model/covers';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
 import { logoRange } from './model/logo';
+import { WARPS, warpTime, type WarpKind } from './model/warp';
+import { focusAtTime, placeFocuses } from './model/focus';
+import { canWiden, frameSize, hasOddClip } from './model/frame';
 import { copySettings, copyTargets } from './model/copy';
 import { noteAt, placeNotes } from './model/notes';
 import { insertAt, joinParts, placeInserts } from './model/inserts';
@@ -45,6 +48,7 @@ import { placeTitles, titleAt, type TitleLook } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
 import { SoundPlayer } from './player/SoundPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
+import { BackdropLayer } from './player/BackdropLayer';
 import { CoverLayer } from './player/CoverLayer';
 import { StageLayer } from './player/StageLayer';
 import { isBundle, packProject, unpackProject } from './project/bundle';
@@ -60,6 +64,10 @@ const ViewDialog = lazily(() => import('./components/ViewDialog').then((m) => m.
 const BeatDialog = lazily(() => import('./components/BeatDialog').then((m) => m.BeatDialog));
 const ScenesDialog = lazily(() => import('./components/ScenesDialog').then((m) => m.ScenesDialog));
 const SignDialog = lazily(() => import('./components/SignDialog').then((m) => m.SignDialog));
+const FocusDialog = lazily(() => import('./components/FocusDialog').then((m) => m.FocusDialog));
+const FrameDialog = lazily(() => import('./components/FrameDialog').then((m) => m.FrameDialog));
+const BarDialog = lazily(() => import('./components/BarDialog').then((m) => m.BarDialog));
+const StickerDialog = lazily(() => import('./components/StickerDialog').then((m) => m.StickerDialog));
 const EndScreenDialog = lazily(() => import('./components/EndScreenDialog').then((m) => m.EndScreenDialog));
 const CheckDialog = lazily(() => import('./components/CheckDialog').then((m) => m.CheckDialog));
 const LeftoversDialog = lazily(() => import('./components/LeftoversDialog').then((m) => m.LeftoversDialog));
@@ -127,7 +135,7 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -158,7 +166,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, showSubtitles, format, look, notes, endCard } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, showSubtitles, format, look, notes, endCard, focuses, frame, bar } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -181,6 +189,9 @@ export function App() {
   const [editedSound, setEditedSound] = useState<string | null>(null);
   const stageLayer = useRef<StageLayer | null>(null);
   const coverLayer = useRef<CoverLayer | null>(null);
+  const backdrop = useRef<BackdropLayer | null>(null);
+  const [editedFocus, setEditedFocus] = useState<string | null>(null);
+  const [warp, setWarp] = useState<WarpKind>('slow-middle');
   const [editedNote, setEditedNote] = useState<string | null>(null);
   const [editedCover, setEditedCover] = useState<string | null>(null);
   /** Annak a darabnak a sorszáma, aminek az elején az átúszást állítja. */
@@ -471,6 +482,7 @@ export function App() {
       p.volume = soundPlayer.current?.videoVolume(t) ?? 1;
       stageLayer.current?.draw(t, p.isPlaying);
       coverLayer.current?.draw(t, p.visible);
+      backdrop.current?.draw(p.visible, p.isPlaying);
       timeline.current?.setTime(t);
       // Tizedmásodpercnél sűrűbben nem kell újrarajzolni a felületet.
       if (!p.isPlaying || Math.floor(t * 10) !== Math.floor(timeRef.current * 10)) setTime(t);
@@ -491,7 +503,9 @@ export function App() {
       }
       stageLayer.current?.draw(timeRef.current, value);
     };
-    const layer = new StageLayer(node.querySelector('canvas')!);
+    const behind = new BackdropLayer(node.querySelector<HTMLCanvasElement>('canvas.backdrop')!);
+    backdrop.current = behind;
+    const layer = new StageLayer(node.querySelector<HTMLCanvasElement>('canvas.titles')!);
     stageLayer.current = layer;
     const hiding = new CoverLayer(node.querySelector('.covers')!);
     coverLayer.current = hiding;
@@ -506,6 +520,7 @@ export function App() {
       layer.destroy();
       hiding.destroy();
       coverLayer.current = null;
+      backdrop.current = null;
       stageLayer.current = null;
       player.current = null;
     };
@@ -555,13 +570,23 @@ export function App() {
     return logo && range && sources.has(logo.mediaId) ? { ...logo, range } : null;
   }, [logo, clips, sources]);
   const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
+  /** A kész videó mérete: a fő felvételé, vagy fekvőre állítva. */
+  const size = useMemo(() => (mainSource ? frameSize(mainSource, frame) : { width: 1920, height: 1080 }), [mainSource, frame]);
+  const ratio = size.width / size.height;
+  const placedFocuses = useMemo(() => placeFocuses(focuses, clips), [focuses, clips]);
+  useEffect(() => { if (player.current) player.current.focuses = placedFocuses; }, [placedFocuses]);
+  useEffect(() => {
+    if (!backdrop.current) return;
+    backdrop.current.on = frame.edges === 'blur';
+    if (player.current) backdrop.current.draw(player.current.visible, false);
+  }, [frame, clips, ratio]);
   useEffect(() => {
     stageLayer.current?.set({
       titles: [...placedTitles, ...placedSubtitles], inserts: placedInserts, sources, covers: placedCovers, ghosts: placeDissolves(toSegments(clips)),
-      logo: placedLogo && { ...placedLogo.range, logo: placedLogo },
-    }, mainSource ? mainSource.width / mainSource.height : 16 / 9);
-  }, [placedTitles, placedSubtitles, placedInserts, placedCovers, placedLogo, clips, sources, mainSource]);
-  useEffect(() => coverLayer.current?.set(placedCovers, mainSource ? mainSource.width / mainSource.height : 16 / 9), [placedCovers, mainSource]);
+      logo: placedLogo && { ...placedLogo.range, logo: placedLogo }, bar: bar && { ...bar, from: 0, to: total },
+    }, ratio);
+  }, [placedTitles, placedSubtitles, placedInserts, placedCovers, placedLogo, clips, sources, ratio, bar, total]);
+  useEffect(() => coverLayer.current?.set(placedCovers, ratio), [placedCovers, ratio]);
 
   /** Videó vagy fotó kiválasztása, ami a kép fölé kerül. */
   const openInsert = async ({ file, handle }: PickedFile) => {
@@ -809,13 +834,18 @@ export function App() {
     left: { run: now(() => actions.move(-1)), blocked: pair ?? (current <= 0 ? 'Ez már az első darab.' : undefined) },
     right: { run: now(() => actions.move(1)), blocked: pair ?? (current < 0 || current >= clips.length - 1 ? 'Ez már az utolsó darab.' : undefined) },
     reverse: { run: () => openTool('reverse'), blocked: remake },
+    warp: { run: () => openTool('warp'), blocked: remake },
     steady: { run: () => openTool('steady'), blocked: remake },
     green: { run: () => openTool('green'), blocked: remake ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     turn: { run: now(() => void turn()), blocked: noClip ?? (currentClip?.fixed ? 'Az intrót és az outrót nem lehet elforgatni.' : undefined), used: clips.some((c) => library.get(c.sourceId)?.turned) },
     level: { run: () => openTool('level'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró képe nem igazítható.' : undefined), used: clips.some((c) => c.view) },
     look: { run: () => openTool('look'), blocked: noClip ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.'), used: look !== null },
     dissolve: { run: () => { setEditedCut(nearestCut(clips, time)); openTool('dissolve'); }, blocked: pair, used: clips.some((c) => c.dissolve) },
-    title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style !== 'sign') },
+    title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style !== 'sign' && t.style !== 'sticker') },
+    sticker: { run: () => { setEditedTitle(null); openTool('sticker'); }, blocked: noClip, used: titles.some((t) => t.style === 'sticker') },
+    focus: { run: () => { setEditedFocus(null); openTool('focus'); }, blocked: noClip, used: focuses.length > 0 },
+    frame: { run: () => openTool('frame'), blocked: noClip ?? (mainSource && (canWiden(mainSource) || hasOddClip(clips, sources, frame)) ? undefined : 'Minden darab kitölti a fekvő képet, nincs mellette sáv.'), used: frame.shape !== 'auto' || (frame.edges === 'blur' && hasOddClip(clips, sources, frame)) },
+    bar: { run: () => openTool('bar'), blocked: noClip, used: bar !== null },
     sign: { run: () => { setEditedTitle(null); openTool('sign'); }, blocked: noClip, used: titles.some((t) => t.style === 'sign') },
     insert: { run: () => { pause(); pickInsert(); }, used: inserts.length > 0 },
     cover: { run: () => { setEditedCover(null); openTool('faces'); }, used: covers.length > 0 || hideFaces !== null },
@@ -876,11 +906,14 @@ export function App() {
           available={({ tool }) => !tool || !!tools[tool]} onAction={({ tool, save: tab }) => (tool ? tools[tool]?.run() : openSave(tab ?? 'video'))} />
       )}
 
-      <div className="stage" ref={stage}>
-        <video muted />
-        <video muted />
-        <div className="covers" />
-        <canvas className="titles" />
+      <div className="stage">
+        <div className="stage-frame" ref={stage} style={{ '--ratio': ratio } as CSSProperties}>
+          <canvas className="backdrop" hidden />
+          <video muted />
+          <video muted />
+          <div className="covers" />
+          <canvas className="titles" />
+        </div>
         {clips.length === 0 && (
           <div className="stage-note"><p>Minden darabot töröltél.</p><button type="button" className="btn" onClick={pick}><Icon name="plus" />Videó hozzáadása</button></div>
         )}
@@ -924,9 +957,10 @@ export function App() {
           { icon: 'note' as const, name: 'Jegyzet', marks: placedNotes.map(({ at, note }) => ({ id: note.id, from: at, to: at + 3, label: note.text })) },
           // Ami egyszerre is látszhat, külön sávot kap, különben eltakarnák egymást.
           { icon: 'arrow' as const, name: 'Jel', marks: placedTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
-          ...(['name', 'big'] as const).map((style) => ({
-            icon: 'title' as const, name: 'Cím',
-            marks: placedTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.text })),
+          { icon: 'focus' as const, name: 'Ráközelítés', marks: placedFocuses.map(({ from, to, focus }) => ({ id: focus.id, from, to, label: `${focus.zoom.toLocaleString('hu', { maximumFractionDigits: 1 })}×` })) },
+          ...(['name', 'big', 'list', 'count', 'sticker'] as const).map((style) => ({
+            icon: style === 'sticker' ? 'sticker' as const : 'title' as const, name: style === 'sticker' ? 'Gomb' : 'Cím',
+            marks: placedTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
           })),
           ...[true, false].map((full) => ({
             icon: 'insert' as const, name: 'Bevágás',
@@ -948,7 +982,11 @@ export function App() {
             setDialog('note');
           } else if (titles.some((t) => t.id === id)) {
             setEditedTitle(id);
-            setDialog(titles.find((t) => t.id === id)!.style === 'sign' ? 'sign' : 'title');
+            const { style } = titles.find((t) => t.id === id)!;
+            setDialog(style === 'sign' || style === 'sticker' ? style : 'title');
+          } else if (focuses.some((f) => f.id === id)) {
+            setEditedFocus(id);
+            setDialog('focus');
           } else if (sounds.some((s) => s.id === id)) {
             setEditedSound(id);
             setDialog('sound');
@@ -971,13 +1009,57 @@ export function App() {
         }} />
 
       {notice}
+      {dialog === 'focus' && currentClip && (() => {
+        const value = placedFocuses.find(({ focus }) => focus.id === editedFocus) ?? null;
+        const spot = value ? locate(clips, value.from)! : position!;
+        const clip = clips[spot.index];
+        return (
+          <FocusDialog value={value?.focus ?? null} at={value?.from ?? time} frame={{ source: sources.get(clip.sourceId)!, time: Math.min(spot.sourceTime, clip.out - 0.01), view: clip.view }} onClose={() => setDialog(null)}
+            onSave={(draft) => {
+              const focus = value ? { ...value.focus, ...draft } : focusAtTime(clips, time, draft);
+              if (focus) change(({ focuses: old }) => ({ focuses: value ? old.map((f) => (f.id === focus.id ? focus : f)) : [...old, focus] }));
+            }}
+            onRemove={() => change(({ focuses: old }) => ({ focuses: old.filter((f) => f.id !== editedFocus) }))} />
+        );
+      })()}
+      {dialog === 'frame' && mainSource && currentClip && (() => {
+        const odd = clips.find((c) => hasOddClip([...clips.filter((x) => x.sourceId === mainSource.id).slice(0, 1), { ...c, out: c.in + 1e-3 }], sources, { ...frame, shape: canWiden(mainSource) ? 'wide' : 'auto' })) ?? currentClip;
+        return (
+          <FrameDialog value={frame} main={mainSource} frame={{ source: sources.get(odd.sourceId)!, time: odd.id === currentClip.id ? Math.min(position!.sourceTime, currentClip.out - 0.01) : (odd.in + odd.out) / 2 }}
+            onSave={(next) => change({ frame: next })} onClose={() => setDialog(null)} />
+        );
+      })()}
+      {dialog === 'bar' && currentClip && (
+        <BarDialog value={bar} size={size} frame={{ source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }} onSave={(next) => change({ bar: next })} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'sticker' && currentClip && (
+        <StickerDialog value={edited?.title ?? null} at={edited?.from ?? time} size={size}
+          frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onSave={saveTitle} onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'warp' && currentClip && (
+        <RenderDialog title="Fokozatos tempó" action="Elkészítem" onClose={() => setDialog(null)}
+          note={`A kijelölt ${formatTime(clipLength({ ...currentClip, speed: 1 }))} hosszú darabról új másolat készül, hang nélkül. Ha csak egy részét szeretnéd, előbb vágd ketté.`}
+          run={async (signal, onProgress) => {
+            const source = sources.get(currentClip.sourceId)!;
+            const made = await derive(currentClip, source, { warp, suffix: 'tempóval' }, signal, onProgress);
+            addMedia(made);
+            const { gain: _, speed: _s, ...rest } = currentClip;
+            commit(clips.map((c) => (c.id === currentClip.id ? { ...rest, sourceId: made.id, in: 0, out: made.duration, muted: true } : c)), position!.start);
+          }}>
+          <div className="warps" role="group" aria-label="Hogyan változzon">
+            {WARPS.map(({ id, name, about }) => <button type="button" key={id} aria-pressed={warp === id} onClick={() => setWarp(id)}><strong>{name}</strong><span>{about}</span></button>)}
+          </div>
+          <div className="outcome" aria-live="polite"><p><strong>{formatTime(currentClip.out - currentClip.in)}</strong><Icon name="right" size={26} /><strong>{formatTime(warpTime(warp, currentClip.out - currentClip.in).total)}</strong></p></div>
+        </RenderDialog>
+      )}
       {dialog === 'end' && mainSource && (() => {
         const own = clips.filter((c) => c.sourceId !== endCard?.sourceId);
         const last = own[own.length - 1];
         const shown = clips.find((c) => c.sourceId === endCard?.sourceId);
         return (
           <EndScreenDialog value={endCard && shown ? { ...endCard, length: Math.round(clipLength(shown)) } : null} total={totalDuration(own)} onClose={() => setDialog(null)}
-            size={sources.get(mainSourceId(own))!} frame={{ source: sources.get(last.sourceId)!, time: Math.max(last.in, last.out - 0.1) }}
+            size={size} frame={{ source: sources.get(last.sourceId)!, time: Math.max(last.in, last.out - 0.1) }}
             onSave={(media, card, length) => {
               addMedia(media);
               change({ clips: [...own, stillClip(media.id, length)], endCard: { ...card, sourceId: media.id } });
@@ -987,7 +1069,7 @@ export function App() {
         );
       })()}
       {dialog === 'check' && (
-        <CheckDialog clips={clips} sources={sources} notes={placedNotes} onGo={seek} onSave={() => openSave('video')} onClose={() => setDialog((open) => (open === 'check' ? null : open))}
+        <CheckDialog clips={clips} sources={sources} notes={placedNotes} frame={frame} onGo={seek} onSave={() => openSave('video')} onClose={() => setDialog((open) => (open === 'check' ? null : open))}
           onCut={(ranges) => {
             commit(removeRanges(clips, ranges), ranges[0].from);
             setMessage(`${ranges.length} részt kivágtam. A visszavonás gomb egy lépésben visszahozza.`);
@@ -1140,7 +1222,7 @@ export function App() {
           }} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
-        <TitleDialog colors={titleColors} value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
+        <TitleDialog colors={titleColors} value={edited?.title ?? null} at={edited?.from ?? time} size={size}
           frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
           onSave={saveTitle}
           onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
@@ -1151,7 +1233,7 @@ export function App() {
           onSave={saveTitle} onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
       )}
       {dialog === 'insert' && insertMedia && currentClip && mainSource && (
-        <InsertDialog linked={!!openedInsert?.insert.linked} value={openedInsert ? inserts.find((i) => i.id === openedInsert.insert.id)! : null} media={insertMedia} at={openedInsert?.from ?? time} total={total} size={mainSource}
+        <InsertDialog linked={!!openedInsert?.insert.linked} value={openedInsert ? inserts.find((i) => i.id === openedInsert.insert.id)! : null} media={insertMedia} at={openedInsert?.from ?? time} total={total} size={size}
           frame={openedInsert ? { source: sources.get(openedInsert.insert.sourceId)!, time: openedInsert.insert.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
           onSave={(draft) => {
             if (openedInsert) {
@@ -1199,7 +1281,7 @@ export function App() {
           onSave={(dissolve, everywhere) => commit(setDissolve(clips, everywhere ? 'all' : editedCut, dissolve), Math.max(0, clipStart(clips, editedCut) - 1.5))} />
       )}
       {dialog === 'logo' && currentClip && mainSource && (
-        <LogoDialog value={logo} media={logo ? sources.get(logo.mediaId) ?? null : null} size={mainSource} onRead={probe}
+        <LogoDialog value={logo} media={logo ? sources.get(logo.mediaId) ?? null : null} size={size} onRead={probe}
           frame={{ source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
           onSave={(next, media) => {
             setSources((old) => new Map([...old, [media.id, media]]));
@@ -1228,6 +1310,7 @@ export function App() {
           music={track} titles={placedTitles} subtitles={placedSubtitles} firstTab={saveTab} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           about={project.about} onAbout={(about) => change({ about }, 'leiras')} thumbs={project.thumbs} onThumbs={(thumbs, merge) => change({ thumbs }, merge)}
+          focuses={placedFocuses} size={size} reframed={frame.shape === 'wide' && !!mainSource && canWiden(mainSource) || (frame.edges === 'blur' && hasOddClip(clips, sources, frame))} blurEdges={frame.edges === 'blur'} bar={bar} fitShort={project.fitShort} onFitShort={(fitShort) => change({ fitShort })}
           onCheck={() => openTool('check')}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
           faces={faces} onSearch={search} look={look} format={format} onFormat={(value) => change({ format: value })} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}

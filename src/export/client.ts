@@ -5,6 +5,9 @@ import type { Song, Speech } from '../audio/music';
 import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
+import type { PlacedFocus } from '../model/focus';
+import type { WarpKind } from '../model/warp';
+import type { ProgressBar } from '../picture/bar';
 import type { Checkup } from '../model/check';
 import type { Region } from '../picture/follow';
 import type { Nudge, Strength } from '../picture/steady';
@@ -32,6 +35,10 @@ export interface ExportJob {
   smart: boolean;
   reverse?: boolean;
   soundOnly?: boolean;
+  focuses?: PlacedFocus[];
+  blurEdges?: boolean;
+  bar?: ProgressBar | null;
+  warp?: WarpKind;
   steady?: SteadyJob | null;
   key?: KeyJob | null;
   enhance: Enhance | null;
@@ -165,6 +172,10 @@ export interface ExportSettings {
   smart: boolean;
   reverse?: boolean;
   soundOnly?: boolean;
+  focuses?: PlacedFocus[];
+  blurEdges?: boolean;
+  bar?: ProgressBar | null;
+  warp?: WarpKind;
   steady?: SteadyJob | null;
   key?: KeyJob | null;
   enhance: Enhance | null;
@@ -181,7 +192,7 @@ export interface ExportSettings {
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, warp, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -206,7 +217,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, warp, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
   return { result, cancel };
 }
 

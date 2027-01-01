@@ -5,6 +5,7 @@ import { anchor, locate } from '../model/timeline';
 import { isWhole } from '../model/view';
 import { NEUTRAL } from '../picture/correction';
 import { coverCanvas, coversAt } from '../picture/covers';
+import { containBox, drawFitted, hasBars } from '../picture/fill';
 import { PictureRenderer, WHOLE } from '../picture/renderer';
 import { composeThumbnail, encodeThumbnail, thumbnailFrame, type TextBox } from '../picture/thumbnail';
 import { drawView } from '../picture/view';
@@ -22,7 +23,7 @@ interface Props extends SaveProps {
 
 const NAMES = ['A', 'B', 'C'];
 
-export function ThumbnailTab({ clips, sources, time, covers, look, canPicture, designs, onDesigns, onReady }: Props) {
+export function ThumbnailTab({ clips, sources, time, covers, look, size, blurEdges, canPicture, designs, onDesigns, onReady }: Props) {
   const player = useRef<MiniPlayerHandle>(null);
   const here = (t: number) => {
     const { index, sourceTime } = locate(clips, t)!;
@@ -69,6 +70,16 @@ export function ThumbnailTab({ clips, sources, time, covers, look, canPicture, d
         done.getContext('2d')!.drawImage(renderer.draw(done, NEUTRAL, WHOLE, style), 0, 0);
         renderer.close();
       }
+    }
+    const ratio = size.width / size.height;
+    if (hasBars(done.width / done.height, size.width, size.height)) {
+      // A bélyegkép is olyan alakú legyen, mint a videó.
+      const whole = new OffscreenCanvas(width ?? size.width, Math.round((width ?? size.width) / ratio));
+      const context = whole.getContext('2d', { alpha: false })!;
+      const box = containBox(done.width / done.height, whole.width, whole.height);
+      if (blurEdges) drawFitted(context, done, done.width, done.height, whole.width, whole.height);
+      else context.drawImage(done, box.x, box.y, box.width, box.height);
+      done = whole;
     }
     if (width) {
       cache.current.set(key, done);

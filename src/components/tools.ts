@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'look' | 'insert' | 'cover' | 'logo'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
 
@@ -39,6 +39,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'bloopers', icon: 'clap', name: 'Bakik', about: 'Kivágja, amit felvétel közben dupla tapssal elrontottnak jelöltél.' },
       { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz, és amit áthúzol, az a videóból is kikerül.' },
       { id: 'speed', icon: 'speed', name: 'Sebesség', about: 'Gyorsítja vagy lassítja a kijelölt darabot.' },
+      { id: 'warp', icon: 'warp', name: 'Fokozatos tempó', short: 'Tempó', about: 'A darab lágyan gyorsul vagy lassul, nem hirtelen.' },
       { id: 'freeze', icon: 'freeze', name: 'Kimerevítés', short: 'Állókép', about: 'Megállítja a képet pár másodpercre, aztán megy tovább.' },
       { id: 'reverse', icon: 'reverse', name: 'Visszafelé', about: 'A kijelölt darab hátulról előre megy, hang nélkül.' },
       { id: 'left', icon: 'left', name: 'Előrébb', about: 'A kijelölt darabot eggyel előrébb teszi.' },
@@ -49,11 +50,15 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
   {
     name: 'A képre',
     tools: [
-      { id: 'title', icon: 'title', name: 'Cím', about: 'Név vagy rövid szöveg jelenik meg a képen.' },
+      { id: 'title', icon: 'title', name: 'Cím', about: 'Névtábla, nagy cím, soronként megjelenő lista vagy visszaszámláló.' },
+      { id: 'sticker', icon: 'sticker', name: 'Tetszik és Feliratkozás', short: 'Tetszik', about: 'Mozgó gomb a képen, amit egy kurzor meg is nyom.' },
+      { id: 'focus', icon: 'focus', name: 'Ráközelítés egy részletre', short: 'Ráközelít', about: 'A kép lágyan odaúszik, ahová koppintasz, aztán vissza.' },
       { id: 'sign', icon: 'arrow', name: 'Nyíl és karika', short: 'Nyíl', about: 'Rajzolj a képre, hogy megmutasd, mire figyeljenek.' },
       { id: 'subtitles', icon: 'captions', name: 'Felirat', about: 'Leírja, mit mondasz; fájlba a YouTube-hoz, vagy a képre.' },
       { id: 'turn', icon: 'turn', name: 'Forgatás', about: 'Elfordítja a felvételt, ha oldalt vagy fejjel lefelé áll.' },
       { id: 'level', icon: 'level', name: 'Szintezés és körbevágás', short: 'Szintez', about: 'Kiegyenesíti a ferde képet, vagy közelebb hozza a lényeget.' },
+      { id: 'frame', icon: 'frame', name: 'Kép alakja és szélei', short: 'Alak', about: 'Álló videóból fekvő, a fekete sávok helyén elmosott háttérrel.' },
+      { id: 'bar', icon: 'bar', name: 'Haladásjelző csík', short: 'Csík', about: 'Vékony csík mutatja, hol tart a videó.' },
       { id: 'steady', icon: 'steady', name: 'Remegés elsimítása', short: 'Remegés', about: 'Kézből vett, rázkódó felvételt nyugtat meg.' },
       { id: 'green', icon: 'green', name: 'Zöld háttér cseréje', short: 'Háttér', about: 'A zöld vagy kék vászon helyére színt vagy képet tesz.' },
       { id: 'look', icon: 'look', name: 'Színstílus', short: 'Színek', about: 'Meleg, hideg, fakó film, fekete-fehér és társaik.' },

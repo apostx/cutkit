@@ -16,6 +16,8 @@ export const FORMATS: { id: ShortFormat; name: string; about: string; ratio: num
 
 /** Álló kivágás: ezt a pontot követi a közepe, a kép szélességének arányában. */
 export interface Crop {
+  /** Nem vág le a képből: a teljes kép látszik, fölötte-alatta a saját elmosott mása. */
+  fit?: boolean;
   x: number;
   /** Ha a keret mozog, ez az útja. */
   path?: PathRun[];

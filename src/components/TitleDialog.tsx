@@ -3,8 +3,10 @@ import { formatTime } from '../model/format';
 import { DEFAULT_COLOR, TITLE_COLORS, TITLE_LENGTHS, type TitleLook, type TitleStyle } from '../model/titles';
 import type { Source } from '../model/types';
 import { thumbnailFrame } from '../picture/thumbnail';
+import { MOST_ROWS, rowsOf } from '../picture/stickers';
 import { loadTitleFonts, paintTitle } from '../picture/titles';
 import { Icon } from './icons';
+import { useTitlePreview } from './useStage';
 
 export interface TitleDraft extends TitleLook {
   length: number;
@@ -26,7 +28,9 @@ interface Props {
   onClose: () => void;
 }
 
-const STYLES: [TitleStyle, string][] = [['name', 'Névtábla'], ['big', 'Nagy cím']];
+const STYLES: [TitleStyle, string][] = [['name', 'Névtábla'], ['big', 'Nagy cím'], ['list', 'Lista'], ['count', 'Számláló']];
+const COUNTS = [3, 5, 10];
+const SAMPLE: Partial<Record<TitleStyle, string>> = { name: 'Kovács Anna', big: 'Első fejezet', list: 'Első dolog\nMásodik dolog\nHarmadik dolog' };
 const EMPTY: TitleDraft = { style: 'name', text: '', sub: '', color: DEFAULT_COLOR.name, length: 5 };
 
 export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, onClose }: Props) {
@@ -44,14 +48,15 @@ export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, 
     return () => { stale = true; };
   }, [frame.source, frame.time]);
 
-  const width = 960;
-  const height = Math.round((960 * size.height) / size.width / 2) * 2;
-  const shown = draft.text.trim() ? draft : { ...draft, text: draft.style === 'name' ? 'Kovács Anna' : 'Első fejezet', sub: draft.style === 'name' ? 'túravezető' : '' };
+  const moving = draft.style === 'list' || draft.style === 'count';
+  const shown = draft.text.trim() ? draft : { ...draft, text: SAMPLE[draft.style] ?? '3', sub: draft.style === 'name' ? 'túravezető' : draft.sub };
+  const live = useRef<HTMLCanvasElement>(null);
+  const { width, height } = useTitlePreview(live, shown, draft.length, frame, size);
   useEffect(() => {
     let stale = false;
     void loadTitleFonts([shown]).then(() => {
       const context = canvas.current?.getContext('2d');
-      if (stale || !context) return;
+      if (stale || !context || moving) return;
       context.fillStyle = '#0d151b';
       context.fillRect(0, 0, width, height);
       if (picture) {
@@ -65,10 +70,13 @@ export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, 
       context.globalAlpha = 1;
     });
     return () => { stale = true; };
-  }, [picture, height, shown.style, shown.text, shown.sub, shown.color]);
+  }, [picture, height, moving, shown.style, shown.text, shown.sub, shown.color]);
 
   const restyle = (style: TitleStyle) => setDraft((old) => ({
     ...old, style, color: old.color === usual(old.style) ? usual(style) : old.color,
+    // A számláló szövege egy szám, máshol annak nincs értelme; a lista soronként kap időt.
+    ...(style === 'count' ? { text: '3', length: 3 } : old.style === 'count' ? { text: '', length: 5 } : {}),
+    ...(style === 'list' && old.length < 8 && { length: 8 }),
   }));
 
   return (
@@ -77,8 +85,9 @@ export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, 
         <h2 id="title-title">{value ? 'Cím módosítása' : 'Új cím'}</h2>
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
-      <canvas ref={canvas} className="title-preview" width={width} height={height} role="img" aria-label="A cím előnézete"
-        style={{ aspectRatio: `${width} / ${height}`, width: `min(100%, ${(24 * width) / height}dvh)` }} />
+      {moving && <canvas ref={live} className="title-preview" width={width} height={height} role="img" aria-label="A cím előnézete" style={{ aspectRatio: `${width} / ${height}`, width: `min(100%, ${(24 * width) / height}dvh)` }} />}
+      {!moving && <canvas ref={canvas} className="title-preview" width={width} height={height} role="img" aria-label="A cím előnézete"
+        style={{ aspectRatio: `${width} / ${height}`, width: `min(100%, ${(24 * width) / height}dvh)` }} />}
       <form className="title-form" onSubmit={(e) => {
         e.preventDefault();
         if (!draft.text.trim()) return;
@@ -91,11 +100,30 @@ export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, 
             <button type="button" key={id} aria-pressed={draft.style === id} onClick={() => restyle(id)}>{label}</button>
           ))}
         </fieldset>
-        <label className="field">
+        {draft.style === 'count' && (
+          <fieldset className="sizes">
+            <legend>Honnan számoljon vissza</legend>
+            {COUNTS.map((n) => <button type="button" key={n} aria-pressed={draft.text === String(n)} onClick={() => setDraft({ ...draft, text: String(n), length: n })}>{n}</button>)}
+          </fieldset>
+        )}
+        {draft.style === 'list' && (
+          <>
+            <label className="field">
+              <span>A lista címe</span>
+              <input type="text" value={draft.sub} maxLength={40} placeholder="Nem kötelező" onChange={(e) => setDraft({ ...draft, sub: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Soronként egy pont</span>
+              <textarea rows={4} value={draft.text} maxLength={300} placeholder={'Első dolog\nMásodik dolog'} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+            </label>
+            {rowsOf(draft.text) > MOST_ROWS && <p className="error" role="alert">Legfeljebb {MOST_ROWS} sor fér ki egyszerre.</p>}
+          </>
+        )}
+        {(draft.style === 'name' || draft.style === 'big') && <label className="field">
           <span>Szöveg</span>
           <input type="text" value={draft.text} maxLength={60} placeholder={draft.style === 'name' ? 'Például a neved' : 'Pár szó'}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
-        </label>
+        </label>}
         {draft.style === 'name' && (
           <label className="field">
             <span>Második sor</span>
@@ -103,12 +131,12 @@ export function TitleDialog({ value, at, frame, size, colors, onSave, onRemove, 
           </label>
         )}
         <div className="title-row">
-          <fieldset className="sizes">
+          {draft.style !== 'count' && <fieldset className="sizes">
             <legend>Meddig látszik</legend>
-            {TITLE_LENGTHS.map((length) => (
+            {(draft.style === 'list' ? [5, 8, 15] : TITLE_LENGTHS).map((length) => (
               <button type="button" key={length} aria-pressed={draft.length === length} onClick={() => setDraft({ ...draft, length })}>{length} mp</button>
             ))}
-          </fieldset>
+          </fieldset>}
           <fieldset className="swatches">
             <legend>Szín</legend>
             {TITLE_COLORS.map(([color, name]) => (

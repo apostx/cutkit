@@ -88,6 +88,10 @@ button:disabled { cursor: default; }
 .bar .btn { margin-left: 8px; }
 
 .stage { position: relative; flex: 1; min-height: 120px; background: var(--stage); border-radius: 18px; overflow: hidden; }
+.stage { container-type: size; }
+/* A kész videó kerete, mindig a saját alakjában: ami ezen kívül van, az csak a lejátszó háttere. */
+.stage-frame { position: absolute; inset: 0; margin: auto; width: min(100cqw, 100cqh * var(--ratio)); height: min(100cqh, 100cqw / var(--ratio)); overflow: hidden; }
+.stage .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; }
 .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
 .covers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .covers div { position: absolute; }
@@ -130,9 +134,9 @@ button:disabled { cursor: default; }
   position: absolute; top: calc(34px + var(--lane) * 32px); height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 7px; border: 0; border-radius: 7px;
   background: var(--ink); color: #fff; font-weight: 600; font-size: 0.8125rem; overflow: hidden; white-space: nowrap;
 }
-.tl-lane.insert button { background: var(--primary); }
-.tl-lane.cover button { background: #55636e; }
-.tl-lane.mic button, .tl-lane.effect button { background: #7a4b12; }
+.tl-lane.lane-insert button { background: var(--primary); }
+.tl-lane.lane-cover button { background: #55636e; }
+.tl-lane.lane-mic button, .tl-lane.lane-effect button { background: #7a4b12; }
 .tl-lane button::after { content: ''; position: absolute; inset: -3px 0; }
 .tl-lane span { overflow: hidden; text-overflow: ellipsis; }
 .tl-lane .icon { flex: none; }
@@ -306,6 +310,7 @@ button:disabled { cursor: default; }
 .findings input { width: 22px; height: 22px; accent-color: var(--primary); }
 .findings em { margin-left: 8px; font-style: normal; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .findings .choice { background: var(--surface); }
+.title-row .field { flex: 1 1 180px; min-width: 0; }
 .title-actions.stack { flex-wrap: wrap; }
 .title-actions.stack .btn { flex: 1 1 200px; }
 /* A Google ajánlása 1080×1920-ra: fent 288, lent 672, balra 48, jobbra 192 képpont maradjon szabadon. */
@@ -329,6 +334,12 @@ button:disabled { cursor: default; }
 .variants > .choice { flex: 1 1 120px; min-height: 64px; }
 .sizes input[type='number'] { width: 100%; min-width: 0; min-height: 48px; padding: 0 10px; border: 2px solid transparent; border-radius: var(--radius); background: var(--sunken); font-weight: 600; text-align: center; }
 .sizes input[type='number'][aria-pressed='true'] { border-color: var(--ink); }
+.warps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.warps button { display: grid; align-content: start; gap: 4px; padding: 12px 14px; border: 2px solid transparent; border-radius: 16px; background: var(--sunken); color: var(--ink); text-align: left; }
+.warps button[aria-pressed='true'] { border-color: var(--primary); background: #e4f0f0; }
+.warps span { color: var(--muted); font-size: 0.9375rem; }
+.crop .fit { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tl-lane.lane-focus button { background: #4b3f8f; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .cards button { position: relative; display: grid; gap: 6px; width: 100%; padding: 6px 6px 8px; border: 3px solid transparent; border-radius: 16px; background: var(--sunken); color: var(--ink); text-align: left; font-variant-numeric: tabular-nums; }
 .cards button > span { padding: 0 4px; }
@@ -337,7 +348,7 @@ button:disabled { cursor: default; }
 .cards .dragged button { border-color: #d2442a; background: #fbe9e4; }
 .cards .grip { position: absolute; right: 4px; bottom: 2px; display: grid; place-items: center; width: 36px; height: 32px; color: var(--muted); touch-action: none; cursor: grab; }
 .card-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
-.tl-lane.note button { background: #ffe08a; color: #3a2f00; }
+.tl-lane.lane-note button { background: #ffe08a; color: #3a2f00; }
 .cameras { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .camera { display: grid; gap: 8px; padding: 6px 6px 10px; border: 3px solid transparent; border-radius: 18px; background: var(--sunken); font-weight: 700; }
 .camera[aria-pressed='true'] { border-color: #d2442a; background: #fbe9e4; }

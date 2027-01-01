@@ -14,7 +14,7 @@ import { ZoomOptions } from './ZoomOptions';
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 /** Kimeneti méretek: az eredeti, és az annál kisebb szokásosak. A rövidebb oldal számít, így álló videónál is jó. */
-function sizeOptions(source: Source) {
+function sizeOptions(source: { width: number; height: number }) {
   const short = Math.min(source.width, source.height);
   const targets = [short, ...[2160, 1080, 720].filter((s) => s < short)].slice(0, 3);
   return targets.map((target) => {
@@ -34,7 +34,7 @@ export function bitrateFor(width: number, height: number, frameRate: number, sou
 }
 
 export function VideoTab({
-  clips, sources, time, zoom, onZoom, music, titles, inserts, covers, logo, sounds, look, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
+  clips, sources, time, zoom, onZoom, music, titles, inserts, covers, logo, sounds, look, focuses, size: frame, reframed, blurEdges, bar, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
 }: SaveProps & SaveSettings) {
   const [fast, setFast] = useState<FastCheck | null>(null);
   const [choice, setChoice] = useState<'fast' | 'precise' | 'sound' | null>(null);
@@ -46,7 +46,7 @@ export function VideoTab({
   const segments = useMemo(() => toSegments(clips), [clips]);
   const used = useMemo(() => [...new Set(clips.map((c) => c.sourceId))].map((id) => sources.get(id)!), [clips, sources]);
   const main = sources.get(mainSourceId(segments))!;
-  const sizes = useMemo(() => sizeOptions(main), [main]);
+  const sizes = useMemo(() => sizeOptions(frame), [frame]);
   const duration = totalDuration(clips);
 
   useEffect(() => {
@@ -60,7 +60,7 @@ export function VideoTab({
   const zooming = zoom.on && jumps > 0 && canPicture && canEncode;
   /** Ezekhez minden képkockát át kell rajzolni. */
   const framed = clips.some((c) => !isWhole(c.view));
-  const redraw = picture || zooming || framed || look !== null || logo !== null;
+  const redraw = picture || zooming || framed || look !== null || logo !== null || focuses.length > 0 || reframed || bar !== null;
   const fastOk = !redraw && fast?.ok === true && ((fast.audio !== 'encode' && !music && sounds.length === 0 && !inserts.some(({ insert }) => insert.sound)) || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
@@ -71,7 +71,7 @@ export function VideoTab({
 
   const frameRate = Math.max(...used.map((s) => s.frameRate));
   const megabytes = mode === 'precise' ? limit : null;
-  const fit = megabytes ? fitInto(megabytes, duration, main, frameRate, bitrateFor(even(main.width), even(main.height), frameRate, used), canListen) : null;
+  const fit = megabytes ? fitInto(megabytes, duration, frame, frameRate, bitrateFor(even(frame.width), even(frame.height), frameRate, used), canListen) : null;
   const size = fit ?? sizes[sizeIndex];
   const bitrate = fit?.bitrate ?? bitrateFor(size.width, size.height, frameRate, used);
   const estimate = mode === 'sound' ? (192_000 * duration) / 8 : mode === 'fast'
@@ -84,7 +84,7 @@ export function VideoTab({
   const save = () => start({
     segments, sources, estimate, enhance, picture, music, titles, inserts, covers, logo, sounds,
     fileName: mode === 'sound' ? `${main.name}-hang.m4a` : `${main.name}-vagott.mp4`,
-    zoom: zooming ? zoom : null, look,
+    zoom: zooming ? zoom : null, look, focuses, blurEdges, bar,
     precise: mode === 'precise' ? { width: size.width, height: size.height, bitrate, ...(fit && { audioBitrate: fit.audio }) } : null,
     ...(mode === 'sound' && { soundOnly: true }), ...(megabytes && { limit: megabytes * 1e6 }),
     smart: mode === 'fast' && fast?.ok === true && fast.smart,
@@ -97,7 +97,7 @@ export function VideoTab({
           <input type="radio" name="mode" checked={mode === 'fast'} disabled={!fastOk} onChange={() => setChoice('fast')} />
           <span>
             <strong>Gyors</strong>
-            <span>{redraw ? `Most nem választható: ${logo ? 'a logóhoz' : zooming ? 'a vágások elrejtéséhez' : picture ? 'a képjavításhoz' : look ? 'a színstílushoz' : 'a kép igazításához'} minden képkockát újra kell kódolni.` : fastText(fast, fastOk, enhance !== null || music !== null || sounds.length > 0)}</span>
+            <span>{redraw ? `Most nem választható: ${logo ? 'a logóhoz' : zooming ? 'a vágások elrejtéséhez' : picture ? 'a képjavításhoz' : look ? 'a színstílushoz' : focuses.length ? 'a ráközelítéshez' : bar ? 'a haladásjelzőhöz' : reframed ? 'a kép új alakjához' : 'a kép igazításához'} minden képkockát újra kell kódolni.` : fastText(fast, fastOk, enhance !== null || music !== null || sounds.length > 0)}</span>
           </span>
         </label>
         <label className={`option${mode === 'precise' ? ' on' : ''}${canEncode ? '' : ' off'}`}>

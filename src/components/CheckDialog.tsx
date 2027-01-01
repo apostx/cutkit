@@ -4,6 +4,7 @@ import type { Range } from '../audio/silence';
 import { checkVideo } from '../export/client';
 import { findings, type Checkup, type Finding } from '../model/check';
 import { formatTime } from '../model/format';
+import type { Frame } from '../model/frame';
 import type { PlacedNote } from '../model/notes';
 import { toSegments } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
@@ -14,6 +15,7 @@ interface Props {
   clips: readonly Clip[];
   sources: Map<string, Source>;
   notes: readonly PlacedNote[];
+  frame: Frame;
   onCut: (ranges: Range[]) => void;
   onGo: (time: number) => void;
   onSave: () => void;
@@ -23,7 +25,7 @@ interface Props {
 const ICONS: Record<Finding['kind'], IconName> = { black: 'dark', silence: 'silence', distorted: 'volume', quiet: 'volume', mute: 'mute', crumb: 'split', note: 'note', bars: 'level' };
 
 /** Mentés előtt végignézi a videót, és szól arról, ami könnyen benne marad. */
-export function CheckDialog({ clips, sources, notes, onCut, onGo, onSave, onClose }: Props) {
+export function CheckDialog({ clips, sources, notes, frame, onCut, onGo, onSave, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [checkup, setCheckup] = useState<Checkup | null>(null);
   const [progress, setProgress] = useState(0);
@@ -36,7 +38,7 @@ export function CheckDialog({ clips, sources, notes, onCut, onGo, onSave, onClos
       .catch((problem) => { if (!abort.signal.aborted) setError((problem as Error).message); });
     return () => abort.abort();
   }, [clips, sources]);
-  const found = useMemo(() => (checkup ? findings(checkup, clips, sources, notes, isEnhancing(savedEnhance())) : []), [checkup, clips, sources, notes]);
+  const found = useMemo(() => (checkup ? findings(checkup, clips, sources, notes, isEnhancing(savedEnhance()), frame) : []), [checkup, clips, sources, notes, frame]);
   const cuttable = found.some(({ cut }) => cut);
   const ranges = found.filter(({ id, cut }) => cut && chosen.includes(id)).map(({ range }) => range!);
 

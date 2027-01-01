@@ -14,6 +14,8 @@ import type { PlacedInsert } from '../model/inserts';
 import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
+import type { PlacedFocus } from '../model/focus';
+import type { ProgressBar } from '../picture/bar';
 import { tighten } from '../model/limit';
 import { renderTitles } from '../picture/titles';
 
@@ -46,6 +48,9 @@ export interface ExportRequest {
   picture: boolean;
   zoom: Zoom | null;
   look: string | null;
+  focuses: PlacedFocus[];
+  blurEdges: boolean;
+  bar: ProgressBar | null;
   music: MusicTrack | null;
   titles: PlacedTitle[];
   inserts: PlacedInsert[];

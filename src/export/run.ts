@@ -18,7 +18,11 @@ import { coverCanvas, coversAt } from '../picture/covers';
 import { splitPainted } from '../model/titles';
 import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
 import { lookOf } from '../model/looks';
-import { isWhole } from '../model/view';
+import { WHOLE_VIEW, combine, isWhole, viewMatrix } from '../model/view';
+import { focusView, type PlacedFocus } from '../model/focus';
+import { warpTime, type WarpKind } from '../model/warp';
+import { drawBar, type ProgressBar } from '../picture/bar';
+import { drawFitted, hasBars } from '../picture/fill';
 import { KeyPainter, type KeySettings } from '../picture/key';
 import { nudgeAt, nudgeMatrix, type Nudge } from '../picture/steady';
 import { drawMoved, drawView } from '../picture/view';
@@ -52,6 +56,14 @@ export interface RunOptions {
   steady?: SteadyJob | null;
   /** Zöld háttér cseréje. */
   key?: KeyJob | null;
+  /** Ráközelítések egy-egy részletre. */
+  focuses?: PlacedFocus[];
+  /** A más alakú darabok szélén a kép elmosott mása legyen fekete sáv helyett. */
+  blurEdges?: boolean;
+  /** Haladásjelző csík. */
+  bar?: ProgressBar | null;
+  /** Fokozatos tempóváltás, hang nélkül; az új időzítéssel kódolja újra. */
+  warp?: WarpKind;
   /** Csak a hang, kép nélkül. */
   soundOnly?: boolean;
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
@@ -290,16 +302,27 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const look = lookOf(options.look ?? null);
   const renderer = correction || look || (view && !portrait) ? new PictureRenderer(width, height) : null;
   const { steady, key } = options;
-  const framed = !!steady || !!key || segments.some((s) => s.view && !isWhole(s.view));
+  const focuses = options.focuses ?? [];
+  const ratios = new Map<string, number>();
+  if (options.blurEdges && !crop) {
+    for (const { sourceId } of segments) {
+      const { video } = media.get(sourceId)!;
+      const ratio = (await video.getDisplayWidth()) / (await video.getDisplayHeight());
+      if (hasBars(ratio, width, height)) ratios.set(sourceId, ratio);
+    }
+  }
+  const framed = !!steady || !!key || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
   let keyer: KeyPainter | null = null;
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
-  const paper = titles.length || reel ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
+  const bar = options.bar ?? null;
+  const paper = titles.length || reel || bar ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
   const covers = options.covers ?? [];
   const ghosts = options.ghosts?.length ? new GhostReel(options.ghosts, covers) : null;
   let plain: OffscreenCanvasRenderingContext2D | null = null;
   let straight: OffscreenCanvasRenderingContext2D | null = null;
+  let blurred: OffscreenCanvasRenderingContext2D | null = null;
   /** A kitakarás és az átúszás a felvételhez tartozik, ezért még a kivágás és a közelítés előtt kerül rá. Ha van ilyen, minden kocka ezen az úton megy. */
   const cover = async (sample: VideoSample): Promise<OffscreenCanvas | null> => {
     while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
@@ -307,6 +330,12 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     const { displayWidth: w, displayHeight: h } = sample;
     if (plain?.canvas.width !== w || plain.canvas.height !== h) plain = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
     sample.draw(plain, 0, 0, w, h);
+    const ratio = ratios.get(placed[part].sourceId);
+    if (ratio) {
+      if (blurred?.canvas.width !== w || blurred.canvas.height !== h) blurred = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
+      drawFitted(blurred, plain.canvas, w, h, w, h, ratio);
+      plain.drawImage(blurred.canvas, 0, 0);
+    }
     coverCanvas(plain, coversAt(covers, sample.timestamp, w, h));
     await ghosts?.draw(plain, sample.timestamp, w, h);
     if (!framed) return plain.canvas;
@@ -315,7 +344,10 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       const { start, outStart } = placed[part];
       drawMoved(straight, plain.canvas, nudgeMatrix(nudgeAt(steady.plan, start + sample.timestamp - outStart), steady.zoom, w, h), w, h);
     } else {
-      drawView(straight, plain.canvas, placed[part].view, w, h);
+      const near = focusView(focuses, sample.timestamp);
+      const own = placed[part].view;
+      if (near) drawMoved(straight, plain.canvas, combine(viewMatrix(near, w, h), viewMatrix(own ?? WHOLE_VIEW, w, h)), w, h);
+      else drawView(straight, plain.canvas, own, w, h);
     }
     if (!key) return straight.canvas;
     if (!keyer) {
@@ -326,6 +358,12 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   };
   const picturize = (sample: VideoSample, covered: OffscreenCanvas | null): OffscreenCanvas => {
     const style = placed[part].fixed ? null : look;
+    if (portrait && crop!.fit) {
+      const { displayWidth: w, displayHeight: h } = sample;
+      drawFitted(portrait, covered!, w, h, width, height);
+      const canvas = portrait.canvas as OffscreenCanvas;
+      return renderer ? renderer.draw(canvas, correction?.(sample.timestamp) ?? NEUTRAL, WHOLE, style) : canvas;
+    }
     if (portrait) {
       const { displayWidth: w, displayHeight: h } = sample;
       const window = cropWindow(w, h, crop!.ratio);
@@ -354,6 +392,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     else sample.draw(paper, 0, 0, width, height);
     await reel?.draw(paper, sample.timestamp, width, height);
     drawTitles(paper, titles, sample.timestamp, width, height);
+    if (bar) drawBar(paper, bar, sample.timestamp / duration, width, height);
     return paper.canvas as OffscreenCanvas;
   };
   const redraw = !!(renderer || portrait || paper || covers.length || ghosts || framed);
@@ -376,12 +415,22 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   for (const segment of placed) {
     const track = media.get(segment.sourceId)!.video;
     const sink = new VideoSampleSink(track);
+    const warp = options.warp ? warpTime(options.warp, segment.end - segment.start) : null;
+    const rate = warp ? await frameRateOf(track) : 0;
+    let drawn = 0;
     const place = frameTiming(segment, segment.speed ? await frameRateOf(track) : 0);
     for await (const sample of options.reverse ? backwards(track, segment.start, segment.end) : sink.samples(segment.start, segment.end)) {
       try {
         signal?.throwIfAborted();
-        const own = place(sample.timestamp, sample.duration);
+        let own = place(sample.timestamp, sample.duration);
         if (!own) continue;
+        if (warp) {
+          const to = warp.at(own.offset + own.duration);
+          // Gyorsítva csak annyi kocka kell, amennyi a felvételben is volt másodpercenként; a kihagyottak idejét a következő veszi át.
+          if (to - drawn < 0.9 / rate) continue;
+          own = { ...own, offset: drawn, duration: to - drawn };
+          drawn = to;
+        }
         const timing = options.reverse ? { ...own, offset: Math.max(0, segment.end - segment.start - own.offset - own.duration) } : own;
         for (const { offset, duration: length } of segment.freeze ? repeats(timing) : [timing]) {
           signal?.throwIfAborted();

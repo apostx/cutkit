@@ -1,4 +1,5 @@
 import type { Range } from '../audio/silence';
+import { PLAIN_FRAME, frameSize, type Frame } from './frame';
 import type { PlacedNote } from './notes';
 import { clipLength, clipStart, mainSourceId } from './timeline';
 import type { Clip, Source } from './types';
@@ -30,7 +31,7 @@ const CRUMB = 0.4;
 /** A YouTube −14 LUFS-re halkít, de fel nem hangosít: ennél halkabb videó ott is halk marad. */
 const QUIET = -22;
 
-export function findings({ black, silence, distorted, loudness }: Checkup, clips: readonly Clip[], sources: ReadonlyMap<string, Source>, notes: readonly PlacedNote[], enhancing: boolean): Finding[] {
+export function findings({ black, silence, distorted, loudness }: Checkup, clips: readonly Clip[], sources: ReadonlyMap<string, Source>, notes: readonly PlacedNote[], enhancing: boolean, frame: Frame = PLAIN_FRAME): Finding[] {
   const out: Finding[] = [];
   const add = (kind: Finding['kind'], title: string, about: string, range: Range | null, cut = false) => out.push({ id: `${kind}${out.length}`, kind, title, about, range, cut });
   for (const range of black) add('black', 'Fekete kép', 'Itt semmi sem látszik.', range, true);
@@ -44,14 +45,15 @@ export function findings({ black, silence, distorted, loudness }: Checkup, clips
   for (const { at, note } of notes) add('note', 'Jegyzet', note.text, { from: at, to: at });
   if (loudness === null) add('mute', 'Nincs hangja', 'A videó végig néma.', null);
   else if (loudness < QUIET && !enhancing) add('quiet', 'Halk a videó', 'A Mentés ablakban kapcsold be az „Egyenletes hangerő” beállítást.', null);
-  const main = clips.length ? sources.get(mainSourceId(clips)) : undefined;
-  const odd = main && clips.findIndex((c) => {
+  const main = clips.length && frame.edges === 'black' ? sources.get(mainSourceId(clips)) : undefined;
+  const size = main && frameSize(main, frame);
+  const odd = size && clips.findIndex((c) => {
     const s = sources.get(c.sourceId);
-    return s && Math.abs(s.width / s.height / (main.width / main.height) - 1) > 0.03;
+    return s && Math.abs(s.width / s.height / (size.width / size.height) - 1) > 0.03;
   });
   if (odd !== undefined && odd >= 0) {
     const from = clipStart(clips, odd);
-    add('bars', 'Fekete sávok', 'Ez a darab más alakú, mint a videó többi része, ezért sávok lesznek mellette.', { from, to: from + clipLength(clips[odd]) });
+    add('bars', 'Fekete sávok', 'Ez a darab más alakú, mint a kész videó. A „Kép alakja és szélei” alatt elmosott háttér tehető a sávok helyére.', { from, to: from + clipLength(clips[odd]) });
   }
   return out.sort((a, b) => (a.range?.from ?? -1) - (b.range?.from ?? -1));
 }

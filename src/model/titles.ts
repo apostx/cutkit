@@ -3,8 +3,12 @@ import type { Line } from '../speech/lines';
 import { anchor, clipLength, locate, newId, speedOf, totalDuration } from './timeline';
 import type { Clip, Segment } from './types';
 
-/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel. */
-export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign';
+/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel, a `list` soronként megjelenő lista, a `count` visszaszámláló, a `sticker` a Tetszik és a Feliratkozás gomb. */
+export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign' | 'list' | 'count' | 'sticker';
+
+export type StickerKind = 'subscribe' | 'like' | 'both';
+/** Hogyan jelenik meg: egyszerre (true), csak beúszva, csak kiúszva, vagy mindkettő (false). */
+export type Still = boolean | 'in' | 'out';
 
 export type SignShape = 'arrow' | 'circle' | 'box';
 /** Rajzolt jel két pontja a kép méretének arányában: a nyíl az elsőtől a másodikig mutat, a többi a két sarok közé esik. */
@@ -25,6 +29,8 @@ export interface TitleLook {
   color: string;
   /** Csak a rajzolt jelnél. */
   sign?: Sign;
+  /** Csak a gomboknál. */
+  sticker?: StickerKind;
 }
 
 /** Szöveg a képen. A felvétel idejéhez kötjük, így későbbi vágások után is a jelenetnél marad. */
@@ -49,7 +55,7 @@ export interface PlacedTitle {
 }
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
-export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36' };
+export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36', list: '#ff5a36', count: '#ffffff', sticker: '#ff5a36' };
 export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */
@@ -105,11 +111,11 @@ const smooth = (x: number) => {
 };
 
 /** Megjelenés és eltűnés: átlátszóság 0–1, és hogy a kép rövidebb oldalához mérve mennyivel van lejjebb a helyénél. */
-export function titleMotion({ from, to, still }: Range & { still?: boolean }, time: number): { alpha: number; drop: number } | null {
+export function titleMotion({ from, to, still }: Range & { still?: Still }, time: number): { alpha: number; drop: number } | null {
   if (time < from || time >= to) return null;
-  if (still) return { alpha: 1, drop: 0 }; // a felirat együtt vált a beszéddel, nem úszik
-  const shown = smooth((time - from) / FADE_IN);
-  const alpha = Math.min(shown, smooth((to - time) / FADE_OUT));
+  if (still === true) return { alpha: 1, drop: 0 }; // a felirat együtt vált a beszéddel, nem úszik
+  const shown = still === 'out' ? 1 : smooth((time - from) / FADE_IN);
+  const alpha = Math.min(shown, still === 'in' ? 1 : smooth((to - time) / FADE_OUT));
   return alpha > 0.002 ? { alpha, drop: (1 - shown) * 0.03 } : null;
 }
 

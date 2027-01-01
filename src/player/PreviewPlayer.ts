@@ -2,6 +2,7 @@ import { isPhone } from '../device';
 import { clipStart, gainOf, isMuted, locate, speedOf, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { WHOLE_VIEW, combine, isWhole, viewMatrix, type View } from '../model/view';
+import { focusView, type PlacedFocus } from '../model/focus';
 import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 
 interface Slot {
@@ -49,6 +50,7 @@ export class PreviewPlayer {
   /** Színstílus; az intrót és az outrót nem érinti. */
   private look: string | null = null;
   private plan: boolean[] = [];
+  private near: readonly PlacedFocus[] = [];
   private readonly resize = new ResizeObserver(() => this.slots.forEach((slot) => this.frame(slot)));
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
@@ -135,6 +137,18 @@ export class PreviewPlayer {
     if (this.still) this.still = { clock: performance.now(), time: this.time };
   }
 
+  /** Ráközelítések egy-egy részletre; lejátszás közben kockánként mozdul. */
+  set focuses(placed: readonly PlacedFocus[]) {
+    this.near = placed;
+    this.frame(this.slots[this.active]);
+  }
+
+  /** Szól, hol tart; előtte a mozgó ráközelítést is a helyére teszi. */
+  private report() {
+    if (this.near.length > 0) this.frame(this.slots[this.active]);
+    this.onTime(this.time);
+  }
+
   /** Az épp látszó videó; a fölé kerülő rétegek ehhez igazodnak. */
   get visible(): HTMLVideoElement {
     return this.slots[this.active].el;
@@ -168,7 +182,7 @@ export class PreviewPlayer {
     this.dress(this.slots[this.active], pos.index);
     this.prepareNext();
     if (this.playing) this.start(this.slots[this.active]);
-    this.onTime(this.time);
+    this.report();
   }
 
   /** Egy tetszőleges képkocka mutatása a forrásból, amíg a vágás szélét húzzák. */
@@ -235,7 +249,7 @@ export class PreviewPlayer {
       const time = this.still.time + ((performance.now() - this.still.clock) / 1000) * this.pace;
       if (time < clipStart(this.clips, this.index + 1) - 0.008) {
         this.time = time;
-        this.onTime(time);
+        this.report();
         return;
       }
     }
@@ -245,7 +259,7 @@ export class PreviewPlayer {
     const speed = speedOf(clip);
     if (local < clip.out - 0.008 * speed && !slot.el.ended) {
       this.time = clipStart(this.clips, this.index) + Math.max(0, local - clip.in) / speed;
-      this.onTime(this.time);
+      this.report();
       return;
     }
 
@@ -253,7 +267,7 @@ export class PreviewPlayer {
     if (!next) {
       this.time = totalDuration(this.clips);
       this.pause();
-      this.onTime(this.time);
+      this.report();
     } else if (next.sourceId === clip.sourceId && Math.abs(next.in - clip.out) < 0.001 && !slot.el.ended) {
       this.enter(this.index + 1); // összeérő darabok: a videó megy tovább
     } else {
@@ -270,7 +284,7 @@ export class PreviewPlayer {
     if (slot.el.paused || this.clips[index].freeze) this.start(slot);
     else this.still = null;
     this.prepareNext();
-    this.onTime(this.time);
+    this.report();
   }
 
   private prepareNext() {
@@ -336,7 +350,8 @@ export class PreviewPlayer {
   /** Igazítás és ráközelítés ugyanúgy, mint a mentésben: a kép kerete marad, csak a tartalma más. */
   private frame({ el, zoomed, view }: Slot) {
     const { clientWidth, clientHeight, videoWidth, videoHeight, style } = el;
-    if ((!zoomed && isWhole(view)) || !videoWidth || !clientWidth) {
+    const near = focusView(this.near, this.time);
+    if ((!zoomed && !near && isWhole(view)) || !videoWidth || !clientWidth) {
       style.transform = '';
       style.clipPath = '';
       return;
@@ -346,8 +361,9 @@ export class PreviewPlayer {
     const [width, height] = [videoWidth * fit, videoHeight * fit];
     const [left, top] = [(clientWidth - width) / 2, (clientHeight - height) / 2];
     const own = viewMatrix(view ?? WHOLE_VIEW, width, height);
-    const near = zoomed ? ZOOM : 1;
-    const { a, b, c, d, e, f } = combine({ a: near, b: 0, c: 0, d: near, e: this.zoom.x * width * (1 - near), f: this.zoom.y * height * (1 - near) }, own);
+    const seen = near ? combine(viewMatrix(near, width, height), own) : own;
+    const jump = zoomed ? ZOOM : 1;
+    const { a, b, c, d, e, f } = combine({ a: jump, b: 0, c: 0, d: jump, e: this.zoom.x * width * (1 - jump), f: this.zoom.y * height * (1 - jump) }, seen);
     style.transformOrigin = '0 0';
     style.transform = `matrix(${a}, ${b}, ${c}, ${d}, ${left + e - a * left - c * top}, ${top + f - b * left - d * top})`;
     // A vágást a böngésző az átalakítás előtt végzi: a keret sarkait vissza kell számolni a képre.

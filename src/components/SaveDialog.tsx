@@ -9,6 +9,8 @@ import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedLogo } from '../model/logo';
 import type { FaceMap } from '../model/faces';
+import type { PlacedFocus } from '../model/focus';
+import type { ProgressBar } from '../picture/bar';
 import type { PathPoint } from '../model/path';
 import type { Project } from '../model/project';
 import type { PlacedShort, ShortFormat, ShortMark } from '../model/shorts';
@@ -53,6 +55,16 @@ export interface SaveProps {
   onFollow: (follow: Project['follow']) => void;
   /** Színstílus. */
   look: string | null;
+  focuses: PlacedFocus[];
+  /** A kész videó mérete, és hogy a más alakú darabok széle elmosott legyen-e. */
+  size: { width: number; height: number };
+  /** Ha nem a fő felvétel alakja, vagy elmosott szél kell, mindent újra kell kódolni. */
+  reframed: boolean;
+  blurEdges: boolean;
+  bar: ProgressBar | null;
+  /** A Shorts a teljes képet mutatja, elmosott háttérrel. */
+  fitShort: boolean;
+  onFitShort: (on: boolean) => void;
   format: ShortFormat;
   onFormat: (format: ShortFormat) => void;
   /** Az arcok kitakarását kérte, de van át nem nézett rész. */

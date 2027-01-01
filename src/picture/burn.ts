@@ -1,5 +1,5 @@
 import type { PlacedCover } from '../model/covers';
-import { titleMotion } from '../model/titles';
+import { titleMotion, type Still } from '../model/titles';
 import { coverPlanes, coversAt } from './covers';
 import { dropPixels, type TitleRaster } from './titles';
 import { toI420 } from './yuv';
@@ -9,7 +9,7 @@ export const canBurn = (format: string | null) => format === 'I420' || format ==
 interface Layer {
   from: number;
   to: number;
-  still: boolean;
+  still: Still;
   opacity: number;
   x: number;
   y: number;

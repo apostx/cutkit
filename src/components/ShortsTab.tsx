@@ -22,6 +22,7 @@ import { countJumps } from '../model/zoom';
 import { FaceSearch, useSearch } from './FaceSearch';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import { FollowBar } from './FollowBar';
+import { FitPreview } from './FitPreview';
 import { useFollow } from './useFollow';
 import { Icon } from './icons';
 import type { SaveProps, SaveSettings } from './SaveDialog';
@@ -40,7 +41,7 @@ function outside(ranges: readonly Range[], total: number): Range[] {
   return out;
 }
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -54,7 +55,8 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const window = cropWindow(first.width, first.height, shape.ratio);
   const path = useMemo(() => (follow ? followFaces(faces, clips, follow.picks, window.width, first.width / first.height) : compilePath(framePath, clips)), [follow, faces, framePath, clips, window.width]);
   const crop = { x, ...(path.length > 0 && { path }) };
-  const position = cropAt(crop, now, window.width);
+  const position = fitShort ? 0.5 : cropAt(crop, now, window.width);
+  const clipNow = clips[locate(clips, now)?.index ?? 0];
   const center = pathAt(path, now, true)?.x ?? x;
   /** A keret helye: egyetlen hely, vagy ha mozog, egy pont az adott pillanatban. */
   const aim = (to: number, y = 0.5) => {
@@ -87,10 +89,11 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
     const seen = found.map(({ time, x: px, y }) => ({ time, x: throughView(clip.view, px, y, ratio, 1).x }));
     onFramePath(mergePoints(framePath, steady(seen, window.width).map((p) => ({ ...p, sourceId: clip.sourceId, y: 0.5 }))));
   };
-  const mode = follow ? 'face' : framePath.length > 0 ? 'path' : 'still';
+  const mode = fitShort ? 'fit' : follow ? 'face' : framePath.length > 0 ? 'path' : 'still';
   const setMode = (next: typeof mode) => {
     const here = locate(clips, now);
     setMissed(false);
+    onFitShort(next === 'fit');
     onFollow(next === 'face' ? { picks: follow?.picks ?? [] } : null);
     onFramePath(next === 'path' && here ? [{ sourceId: clips[here.index].sourceId, time: here.sourceTime, x, y: 0.5 }] : []);
   };
@@ -103,13 +106,19 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const titlesFor = (fixedX: number): PlacedTitle[] => [
     ...titles.flatMap((item) => {
       if (!item.title.sign) return [item];
+      if (fitShort && window.width < 1) {
+        // A teljes kép középen áll, a jel vele együtt kicsinyedik.
+        const tall = shape.ratio / (first.width / first.height);
+        const place = (y: number) => 0.5 + (y - 0.5) * tall;
+        return [{ ...item, title: { ...item.title, sign: { ...item.title.sign, y1: place(item.title.sign.y1), y2: place(item.title.sign.y2) } } }];
+      }
       const left = cropAt({ x: fixedX, ...(path.length > 0 && { path }) }, (item.from + item.to) / 2, window.width) * (1 - window.width);
       const sign = cropSign(item.title.sign, left, (1 - window.height) / 2, window.width, window.height);
       return sign ? [{ ...item, title: { ...item.title, sign } }] : [];
     }),
     ...placeTitles(captions, clips).map((c) => ({ ...c, spokenColor })),
   ];
-  const onScreen = useMemo(() => titlesFor(x), [titles, captions, clips, spokenColor, path, x, window.width, window.height]);
+  const onScreen = useMemo(() => titlesFor(x), [titles, captions, clips, spokenColor, path, x, fitShort, window.width, window.height]);
   const searching = useSearch().name === 'searching';
   const writing = useWriting().name === 'writing' || searching;
   /** Követéshez a mostani részletet és a listán lévőket kell átnézni. */
@@ -127,7 +136,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       layer.current = null;
     };
   }, []);
-  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources, logo: logo && { ...logo.range, logo } }, shape.ratio), [onScreen, inserts, sources, logo, shape.ratio]);
+  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources, logo: logo && { ...logo.range, logo }, bar: bar && { ...bar, from, to } }, shape.ratio), [onScreen, inserts, sources, logo, shape.ratio, bar, from, to]);
   useEffect(() => layer.current?.draw(now, playing), [now, playing]);
   const zooming = zoom.on && countJumps(segments) > 0;
   const estimate = ((bitrate + 192_000) * length) / 8;
@@ -140,6 +149,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
     const chosen = removeRanges(clips, [{ from: 0, to: range.from }, { from: range.to, to: total }]);
     const pieces = toSegments(chosen);
     const main = sources.get(mainSourceId(chosen))!;
+    const fit = fitShort && cropWindow(main.width, main.height, shape.ratio).width < 1;
     const output = shortSize(main, shape.ratio);
     const files = [...new Set(chosen.map((c) => sources.get(c.sourceId)!))];
     const rate = bitrateFor(output.width, output.height, Math.max(...files.map((s) => s.frameRate)), files);
@@ -153,14 +163,15 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       sounds: sliceRange(sounds, range.from, range.to),
       logo: logo && { ...logo, range: { from: logo.range.from - range.from, to: logo.range.to - range.from } },
       zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null, look,
-      precise: { ...output, bitrate: rate, crop: { x: range.x, ratio: shape.ratio, ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
+      focuses: sliceRange(focuses, range.from, range.to), blurEdges: false, bar,
+      precise: { ...output, bitrate: rate, crop: { x: range.x, ratio: shape.ratio, ...(fit && { fit }), ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
     };
   };
 
   return (
     <>
-      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 ? tap : undefined}>
-        <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} />{guides && format === 'shorts' && <span className="safe" aria-hidden="true"><i>Ide ne tegyél fontosat</i></span>}</span>
+      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 && !fitShort ? tap : undefined}>
+        <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}>{fitShort && window.width < 1 && <FitPreview time={now} view={clipNow?.view} />}<canvas ref={overlay} />{guides && format === 'shorts' && <span className="safe" aria-hidden="true"><i>Ide ne tegyél fontosat</i></span>}</span>
       </MiniPlayer>
       <fieldset className="sizes">
         <legend>Formátum</legend>
@@ -177,11 +188,11 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
         <>
           <fieldset className="sizes">
             <legend>Keret</legend>
-            {([['still', 'Egy helyben'], ['face', 'Követi az arcot'], ['path', 'Pontokon át']] as const).map(([id, label]) => (
+            {([['still', 'Egy helyben'], ['face', 'Követi az arcot'], ['path', 'Pontokon át'], ['fit', 'Teljes kép']] as const).map(([id, label]) => (
               <button type="button" key={id} aria-pressed={mode === id} onClick={() => mode !== id && setMode(id)}>{label}</button>
             ))}
           </fieldset>
-          {mode === 'face' ? (
+          {mode === 'fit' ? <p className="note">Az egész kép látszik, fölötte és alatta elmosva ismétlődik.</p> : mode === 'face' ? (
             <>
               <FaceSearch missing={unseen} onSearch={onSearch} some={faces.seen.length > 0} />
               {unseen.length === 0 && !searching && (

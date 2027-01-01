@@ -1,16 +1,16 @@
-import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type Sign, type TitleLook, type TitleStyle } from '../model/titles';
+import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type Sign, type Still, type TitleLook, type TitleStyle } from '../model/titles';
 import { fitText } from './fit';
+import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
+import { paintCount, paintList, paintSticker, type Painted } from './stickers';
 
-const DISPLAY = "'Bricolage Grotesque Variable', 'Figtree Variable', sans-serif";
-const TEXT = "'Figtree Variable', sans-serif";
-const INK = '#0d151b';
+export type { TitleImage };
 
 /** Kész szövegkép; a helye és a mérete páros, mert a videó színei kétképpontos rácson vannak. */
 export interface TitleRaster {
   from: number;
   to: number;
   /** Nem úszik be, hanem egyszerre jelenik meg. */
-  still: boolean;
+  still: Still;
   /** Az egész réteg átlátszósága, 0–1. */
   opacity?: number;
   x: number;
@@ -20,27 +20,9 @@ export interface TitleRaster {
   data: Uint8ClampedArray<ArrayBuffer>;
 }
 
-export interface TitleImage {
-  canvas: OffscreenCanvas;
-  x: number;
-  y: number;
-}
-
-const down = (n: number) => Math.floor(n / 2) * 2;
-const up = (n: number) => Math.ceil(n / 2) * 2;
-
 export const loadTitleFonts = (looks: readonly TitleLook[]) => Promise.all(looks.flatMap(({ text, sub }) => [
   document.fonts.load(`800 40px ${DISPLAY}`, text), document.fonts.load(`600 40px ${TEXT}`, sub || ' '),
 ]));
-
-/** Akkora vászon, amin a megadott téglalap elfér; a rajzolás a kép koordinátáiban megy. */
-function sheet(left: number, top: number, right: number, bottom: number, width: number, height: number) {
-  const [x, y] = [Math.max(0, down(left)), Math.max(0, down(top))];
-  const canvas = new OffscreenCanvas(Math.max(2, Math.min(down(width), up(right)) - x), Math.max(2, Math.min(down(height), up(bottom)) - y));
-  const context = canvas.getContext('2d')!;
-  context.translate(-x, -y);
-  return { image: { canvas, x, y }, context };
-}
 
 const ruler = () => new OffscreenCanvas(1, 1).getContext('2d')!;
 
@@ -95,8 +77,11 @@ function paintSpokenWord(style: TitleStyle, text: string, index: number, color: 
 }
 
 /** Ami egy címhez tartozik: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
-export function paintPlaced(placed: PlacedTitle, width: number, height: number): { from: number; to: number; still: boolean; image: TitleImage }[] {
+export function paintPlaced(placed: PlacedTitle, width: number, height: number): Painted[] {
   const { from, to, title, spokenColor } = placed;
+  if (title.style === 'list') return paintList(title, from, to, width, height);
+  if (title.style === 'count') return paintCount(title, from, to, width, height);
+  if (title.style === 'sticker') return paintSticker(title, from, to, width, height);
   const still = isSpeech(title.style) || title.style === 'sign';
   const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
     const image = paintSpokenWord(title.style, title.text, word.index, spokenColor, width, height);
@@ -223,7 +208,7 @@ export const dropPixels = (drop: number, width: number, height: number) => 2 * M
 /** Az adott pillanatban látszó címek egy vászonra. */
 export function drawTitles(
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  items: readonly { from: number; to: number; still?: boolean; image: TitleImage }[], time: number, width: number, height: number,
+  items: readonly { from: number; to: number; still?: Still; image: TitleImage }[], time: number, width: number, height: number,
 ) {
   for (const item of items) {
     const motion = titleMotion(item, time);

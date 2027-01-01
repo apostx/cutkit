@@ -25,11 +25,15 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Visszafelé:** a darab megfordított másolata készül el, hang nélkül, ezért a lejátszóban is folyamatos
 - **Forgatás:** az oldalt vagy fejjel lefelé álló felvétel negyedfordulatonként, azonnal és veszteség nélkül (csak a fájl fejlécében lévő irány változik; MP4 és MOV)
 - **Szintezés és körbevágás:** ferde kép kiegyenesítése, közelítés, húzással igazítva; újrakódolással
+- **Ráközelítés egy részletre:** a kép lágyan odaúszik, ahová koppintasz, majd vissza; újrakódolással
+- **Kép alakja és szélei:** álló videóból fekvő 16:9-es, a fekete sávok helyén a kép elmosott mása; Shortsnál a teljes kép is megtartható ugyanígy
 - **Színstílusok:** hat kész stílus; a lejátszó és a mentés ugyanazt a számítást használja
 - **Sebesség:** egy darab 0,25×-től 8×-ig. Gyorsítva 2×-ig a beszéd hangmagassága megmarad, fölötte és lassítva a darab néma. Gyors mentésnél csak az érintett rész kódolódik újra
+- **Fokozatos tempó:** a darab lágyan gyorsul vagy lassul (négyféle ív), hang nélkül, új másolatként
 - **Átúszás:** két jelenet egymásba vagy feketén át vált, a videó hossza nem változik
 - **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
+- **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**
 - **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
 - **Remegés elsimítása:** megméri a kamera mozgását, és kockánként visszaigazítja a képet. A kép méretének ±3%-ánál kisebb rázkódás gyakorlatilag eltűnik, a nagyobbnak csak egy része. A kép széléből 6 vagy 15% marad le; a hullámzó (rolling shutter) torzulást nem javítja
 - **Zöld háttér cseréje:** a zöld vagy kék vászon helyére szín vagy saját kép kerül, a beszélőre vetülő zöldet is kiveszi
