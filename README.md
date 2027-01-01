@@ -40,9 +40,10 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Szintezés és körbevágás:** ferde kép kiegyenesítése, közelítés, húzással igazítva; újrakódolással
 - **Ráközelítés egy részletre:** a kép lágyan odaúszik, ahová koppintasz, majd vissza; újrakódolással
 - **Kép alakja és szélei:** álló videóból fekvő 16:9-es, a fekete sávok helyén a kép elmosott mása; Shortsnál a teljes kép is megtartható ugyanígy
-- **Színstílusok:** hat kész stílus; a lejátszó és a mentés ugyanazt a számítást használja
+- **Színstílusok:** hat kész stílus; a lejátszó és a mentés ugyanazt a számítást használja. Saját színfájl (LUT, `.cube`) is betölthető: a mentés a pontos kockával számol, a lejátszó egy görbével és egy mátrixszal közelíti (egy jellemző filmes stílusnál átlagosan 3%-on belül)
 - **Finom gyorsítás:** 5–20%, változatlan hangmagassággal, akár az egész videóra. Gyors mentésnél a kép kockái érintetlenek, csak sűrűbben követik egymást
 - **Sebesség:** egy darab 0,25×-től 8×-ig. Gyorsítva 2×-ig a beszéd hangmagassága megmarad, fölötte és lassítva a darab néma. Gyors mentésnél csak az érintett rész kódolódik újra
+- **Sima lassítás:** 2–8×, új képkockákkal a meglévők között. A két szomszédos kocka közti mozgást kis foltokból becsüli (DIS), a köztes képet a videókártya rajzolja; letölteni nem kell hozzá semmit. Hat próbán (öt felvétel kihagyott kockáin) ötször közelebb járt a valódihoz, mint a RIFE 4.9 neurális háló, egy szálon nagyjából tizedannyi idő alatt. Gyors, kusza mozgásnál a kép torzulhat
 - **Fokozatos tempó:** a darab lágyan gyorsul vagy lassul (négyféle ív), hang nélkül, új másolatként
 - **Átmenetek:** két jelenet egymásba úszik, feketén át vált, oldalra csúszik, közelítve lép át vagy gyorsan elrántja a képet; a videó hossza nem változik, és gyors mentéssel is megy
 - **Felvételek összeszínezése:** egy kiválasztott felvételhez igazítja a többi fehéregyensúlyát, élénkségét, kontrasztját és világosságát. Próbán, szándékosan elrontott valódi felvételeken a színeltérés (CIE ΔE) a legrosszabb esetben (túl meleg kép) átlagosan 17,5-ről 3,7-re csökkent
@@ -50,6 +51,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Osztott képernyő:** két–négy videó vagy fotó egymás mellett, vagy előtte-utána csúszkával
 - **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
+- **Szabad elhelyezés:** a cím és a bevágott kép az előnézeten bárhová húzható és átméretezhető
+- **Animált diagram:** soronként beírt adatokból kinövő oszlopok vagy sávok, vagy végigfutó vonal
 - **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**
 - **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
 - **Angol felirat a magyarból (gépen):** a javított magyar sorokból, külön SRT-fájlba. A fordító (118 MB) egyszer, külön gombbal töltődik le, és a gépen fut. Vázlatot ad: 15 mondatos próbán nagyjából háromnegyede lett jó; a számot, mértéket, nevet tartalmazó sorokat megjelöli, mert ott téved a legtöbbet
@@ -57,6 +60,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Remegés elsimítása:** megméri a kamera mozgását, és kockánként visszaigazítja a képet. A kép méretének ±3%-ánál kisebb rázkódás gyakorlatilag eltűnik, a nagyobbnak csak egy része. A kép széléből 6 vagy 15% marad le; a hullámzó (rolling shutter) torzulást nem javítja
 - **Zöld háttér cseréje:** a zöld vagy kék vászon helyére szín vagy saját kép kerül, a beszélőre vetülő zöldet is kiveszi
 - **Háttér elmosása vagy cseréje zöld vászon nélkül:** a beszélő éles marad, mögé elmosott háttér, kép vagy szín kerül. A gépen fut (kb. 10 MB, első használatkor töltődik le). A kamerának beszélő, közeli embernél jó; távoli vagy több embernél, zsúfolt képen téved. Videókártya nélküli próbagépen 6 mp 1080p 23 mp alatt készült el
+- **Fény a beszélőre:** az ember kicsit világosabb, a háttér tőle távolodva sötétebb; három erősséggel, ugyanazzal a kivágó modellel
 - **Szöveg az ember mögött:** nagy felirat, amit a beszélő feje és válla eltakar; ugyanaz a kivágó modell készíti, mint a háttér elmosását
 - **Felvétel súgógéppel:** kamerafelvétel a programban, közben a szöveg a kép tetején gördül. A „Rontottam” gombra a szöveg visszaáll a mondat elejére, és a rossz rész magától kimarad; telefonon is megy, ha a böngésző tud a saját tárhelyére írni
 - **Két kamera:** a két, egyszerre készült felvételt a hangjuk alapján összeigazítja; lejátszás közben a képre koppintva váltható. Végig az első felvétel hangja szól, megszakítás nélkül

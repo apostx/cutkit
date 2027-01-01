@@ -4,6 +4,7 @@ import type { Cover } from './covers';
 import type { Insert } from './inserts';
 import type { Matrix34 } from './grade';
 import type { Logo } from './logo';
+import type { Lut } from './lut';
 import type { Note } from './notes';
 import type { Focus } from './focus';
 import { PLAIN_FRAME, type Frame } from './frame';
@@ -61,6 +62,8 @@ export interface Project {
   faces: FaceMap;
   /** Színstílus a teljes videón, az intró és az outró kivételével; a LOOKS egyike. */
   look: string | null;
+  /** A betöltött színfájl, ha van; a `look` ilyenkor erre mutathat. */
+  lut: Lut | null;
   /** Felvételenként az összeszínezés mátrixa. */
   grades: Record<string, Matrix34>;
   /** Milyen arányú a kivágott részlet. */
@@ -94,7 +97,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 
@@ -118,16 +121,17 @@ function copyWords({ words, heard }: Transcript, from: string, start: number, en
 
 /**
  * Egy darabot lecserél az átalakított másolatára, ami csak ezt a darabot tartalmazza, 0-tól. Amit erre a részre tettek
- * (címek, hangok, kitakarás), vele megy; `place` megadja, hová került a kép egy pontja a felvétel adott pillanatában.
+ * (címek, hangok, kitakarás), vele megy; `place` megadja, hová került a kép egy pontja a felvétel adott pillanatában, `pace` pedig,
+ * hogy a másolat melyik pillanatába, ha annak más a tempója.
  */
-export function swapClip(project: Project, clipId: string, made: { id: string; duration: number }, place?: (time: number, x: number, y: number) => { x: number; y: number }): Project {
+export function swapClip(project: Project, clipId: string, made: { id: string; duration: number }, place?: (time: number, x: number, y: number) => { x: number; y: number }, pace?: (since: number) => number): Project {
   const clip = project.clips.find((c) => c.id === clipId);
   if (!clip) return project;
   const { sourceId: from, in: start, out: end } = clip;
   // Az ízelítőhöz nem kötődik semmi: a címek az eredeti helyükön maradnak.
-  if (clip.teaser) return { ...project, clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: Math.min(made.duration, end - start) } : c)) };
+  if (clip.teaser) return { ...project, clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: pace ? made.duration : Math.min(made.duration, end - start) } : c)) };
   const own = ({ sourceId, time }: Spot) => sourceId === from && time >= start - 1e-3 && time <= end + 1e-3;
-  const to = (spot: Spot) => (own(spot) ? { sourceId: made.id, time: Math.max(0, spot.time - start) } : null);
+  const to = (spot: Spot) => (own(spot) ? { sourceId: made.id, time: Math.max(0, pace ? pace(spot.time - start) : spot.time - start) } : null);
   const points = (path: PathPoint[]): PathPoint[] => {
     const kept = path.filter(own).sort((a, b) => a.time - b.time);
     // Két pont között a kamera remegése miatt is mozdul a kép, ezért a köztes helyeket is áttesszük.
@@ -149,7 +153,7 @@ export function swapClip(project: Project, clipId: string, made: { id: string; d
   });
   return {
     ...moved, inserts: [...moved.inserts, ...linked],
-    clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: Math.min(made.duration, end - start) } : c)),
+    clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: pace ? made.duration : Math.min(made.duration, end - start) } : c)),
     framePath: points(project.framePath),
     covers: project.covers.map((cover) => ({ ...cover, ...to(cover), points: points(cover.points) })),
     transcript: copyWords(project.transcript, from, start, end, made.id, -start),

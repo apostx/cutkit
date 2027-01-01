@@ -3806,3 +3806,139 @@ test('súgógép: a „Rontottam” visszaállítja a szöveget, és az elrontot
   expect(Number(seconds)).toBeLessThan(length);
   expect(Number(seconds)).toBeGreaterThan(1);
 });
+
+/** Hány képpont felel meg a feltételnek egy téglalapban, arányosan. */
+const share = (file: string, frame: number, crop: string, fits: (r: number, g: number, b: number) => boolean) => {
+  const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${frame}),crop=${crop}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
+  let count = 0;
+  for (let i = 0; i < rgb.length; i += 3) if (fits(rgb[i], rgb[i + 1], rgb[i + 2])) count++;
+  return count / (rgb.length / 3);
+};
+
+test('szabad elhelyezés: a cím és a bevágott kép oda kerül, ahová húzták, gyors mentéssel is', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await useTool(page, 'Cím');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Nagy cím' }).click();
+  await dialog.getByLabel('Szöveg').fill('IDE');
+  await dialog.getByRole('button', { name: 'Kék' }).click();
+  const drag = async (name: string, from: [number, number], to: [number, number]) => {
+    const box = (await dialog.getByLabel(name).boundingBox())!;
+    await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * to[0], box.y + box.height * to[1], { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag('A cím előnézete', [0.5, 0.5], [0.2, 0.2]);
+  await slide(page, 'Mérete', 0.5);
+  await dialog.getByRole('button', { name: /^Beteszem/ }).click();
+  const photo = scratch('zold.png');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x20c040:s=400x400', '-frames:v', '1', photo]);
+  await page.getByTestId('insert-input').setInputFiles(photo);
+  await dialog.getByRole('button', { name: 'Bárhol' }).click();
+  await drag('Előnézet', [0.5, 0.5], [0.1, 0.9]);
+  await slide(page, 'Mérete', 0.2);
+  await dialog.getByRole('button', { name: /^Beteszem/ }).click();
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  const blue = (r: number, g: number, b: number) => Math.abs(r - 74) < 30 && Math.abs(g - 168) < 30 && b > 220;
+  const green = (r: number, g: number, b: number) => r < 90 && g > 150 && b < 110;
+  expect(share(path, 45, '384:216:64:36', blue)).toBeGreaterThan(0.008); // bal fent
+  expect(share(path, 45, '640:360:500:200', blue)).toBeLessThan(0.002);
+  expect(share(path, 45, '640:720:0:0', green)).toBeGreaterThan(0.08);
+  // A mentett cím újranyitva is ott van, és visszatehető a szokásos helyére.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Cím módosítása: IDE' }).click();
+  await dialog.getByRole('button', { name: 'Vissza a helyére' }).click();
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  const middle = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  expect(share(middle, 45, '384:216:64:36', blue)).toBeLessThan(0.002);
+});
+
+test('saját színfájl: a mentés pontosan a fájl színeit adja', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page);
+  const cube = ['TITLE "Negatív"', 'LUT_3D_SIZE 2', ...Array.from({ length: 8 }, (_, i) => [1 - (i & 1), 1 - ((i >> 1) & 1), 1 - (i >> 2)].join(' '))].join('\n');
+  await useTool(page, 'Színstílus');
+  const dialog = page.getByRole('dialog');
+  await page.getByTestId('lut-input').setInputFiles({ name: 'rossz.cube', mimeType: 'text/plain', buffer: Buffer.from('ez nem az') });
+  await expect(dialog.getByRole('alert')).toContainText('nem olvasható színfájl');
+  await page.getByTestId('lut-input').setInputFiles({ name: 'negativ.cube', mimeType: 'text/plain', buffer: Buffer.from(cube) });
+  await dialog.getByRole('button', { name: 'Negatív' }).click();
+  const filter = await page.locator('.stage video').first().evaluate((el) => el.style.filter);
+  expect(filter).toContain('look-lut-');
+  const path = await save(page, info, 'Újrakódolás');
+  const source = colorAt(video, 90, 'iw:ih:0:0');
+  colorAt(path, 90, 'iw:ih:0:0').forEach((v, i) => expect(Math.abs(v - (255 - source[i]))).toBeLessThan(8));
+});
+
+test('animált diagram: az oszlopok kinőnek, a végén az arányuk pontos', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await useTool(page, 'Animált diagram');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: /^Beteszem/ })).toBeDisabled();
+  await dialog.getByLabel('A diagram címe').fill('Nézők');
+  await dialog.getByLabel(/Soronként egy adat/).fill('Január 100\nFebruár 200\nkörte');
+  await expect(dialog.getByRole('alert')).toContainText('„körte”');
+  await dialog.getByLabel(/Soronként egy adat/).fill('Január 100\nFebruár 200');
+  await dialog.getByRole('button', { name: /^Beteszem/ }).click();
+  await expect(page.getByRole('button', { name: 'Diagram módosítása: Nézők' })).toBeVisible();
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  const blue = (r: number, g: number, b: number) => Math.abs(r - 74) < 30 && Math.abs(g - 168) < 30 && b > 220;
+  const halves = (frame: number) => ['422:446:217:137', '422:446:640:137'].map((crop) => share(path, frame, crop, blue));
+  const [small, large] = halves(75);
+  expect(large / small).toBeGreaterThan(1.9);
+  expect(large / small).toBeLessThan(2.1);
+  const [early] = halves(8);
+  expect(early).toBeGreaterThan(0.002);
+  expect(early).toBeLessThan(small * 0.95);
+});
+
+test('fény a beszélőre: az arc világosabb, a háttér sötétebb lesz', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(90_000);
+  await open(page, [fixture('arc-mozog.mp4')]);
+  await useTool(page, 'Fény a beszélőre');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Nagyon' }).click();
+  await dialog.getByRole('button', { name: 'Elkészítem' }).click({ timeout: 30_000 });
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+  const path = await save(page, info, 'Gyors', 'arc-mozog-vagott.mp4');
+  const light = (file: string, crop: string) => colorAt(file, 42, crop).reduce((a, b) => a + b, 0) / 3;
+  const face = '50:60:156:80'; // ekkor itt van az arc
+  expect(light(path, face) / light(fixture('arc-mozog.mp4'), face)).toBeGreaterThan(1.1);
+  expect(light(path, '60:60:410:20') / light(fixture('arc-mozog.mp4'), '60:60:410:20')).toBeLessThan(0.75);
+});
+
+test('sima lassítás: minden kocka új, és a mozgás egyenletes', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(90_000);
+  await open(page, [fixture('tabla-mozog.mp4')]);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('s');
+  await page.keyboard.press('Delete');
+  await useTool(page, 'Jegyzet');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('fél másodpercnél');
+  await dialog.getByRole('button', { name: /^Felírom ide/ }).click();
+  await useTool(page, 'Sima lassítás');
+  await dialog.getByRole('button', { name: '4×' }).click();
+  await dialog.getByRole('button', { name: 'Lelassítom' }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator('.time span')).toHaveText(/0:04,0/);
+  const path = await save(page, info, 'Gyors', 'tabla-mozog-vagott.mp4');
+  const size = 160 * 90;
+  const grey = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', 'format=gray,scale=160:90:flags=area', '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 26 });
+  const count = grey.length / size;
+  expect(count).toBeGreaterThanOrEqual(96);
+  const steps = range(1, count).map((n) => {
+    let sum = 0;
+    for (let i = 0; i < size; i++) sum += Math.abs(grey[n * size + i] - grey[(n - 1) * size + i]);
+    return sum / size;
+  }).sort((a, b) => a - b);
+  const middle = steps[steps.length >> 1];
+  // Ismételt kockáknál a lépések háromnegyede nulla volna.
+  expect(middle).toBeGreaterThan(0.1);
+  expect(steps[Math.floor(steps.length * 0.1)]).toBeGreaterThan(middle * 0.25);
+});

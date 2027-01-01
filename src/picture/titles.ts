@@ -1,5 +1,7 @@
-import { isSpeech, popScale, spokenWords, titleMotion, type PlacedTitle, type Sign, type Still, type TitleLook, type TitleStyle } from '../model/titles';
+import { growth, isSpeech, popScale, spokenWords, titleMotion, type Grow, type PlacedTitle, type Sign, type Spot, type Still, type TitleLook, type TitleStyle } from '../model/titles';
+import { paintChart } from './chart';
 import { fitText } from './fit';
+import { within } from './inserts';
 import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
 import { paintCount, paintList, paintSticker, type Painted } from './stickers';
 
@@ -13,6 +15,8 @@ export interface TitleRaster {
   still: Still;
   /** Megjelenéskor felpattan. */
   pop?: boolean;
+  /** Megjelenéskor kinő vagy végigfut. */
+  grow?: Grow;
   /** Az egész réteg átlátszósága, 0–1. */
   opacity?: number;
   x: number;
@@ -140,12 +144,51 @@ function paintCaption(placed: PlacedTitle, width: number, height: number): Paint
   });
 }
 
-/** Ami egy címhez tartozik: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
+/** Az összetartozó képek közös kerete, képpontban. */
+function boundsOf(items: readonly Painted[]) {
+  const edges = items.map(({ image: { canvas, x, y } }) => [x, y, x + canvas.width, y + canvas.height]);
+  return { left: Math.min(...edges.map((e) => e[0])), top: Math.min(...edges.map((e) => e[1])), right: Math.max(...edges.map((e) => e[2])), bottom: Math.max(...edges.map((e) => e[3])) };
+}
+
+/** Hol van a cím, ha senki sem húzta el: innen indul a mozgatás. */
+export function usualSpot(placed: PlacedTitle, width: number, height: number): Spot {
+  const { left, top, right, bottom } = boundsOf(paintUsual({ ...placed, title: { ...placed.title, spot: undefined } }, width, height));
+  return { x: (left + right) / 2 / width, y: (top + bottom) / 2 / height, scale: 1 };
+}
+
+/** A kép szélén túllógó részt levágja, mert a videó saját színformátumába csak a képen belülre lehet írni. */
+function inside({ canvas, x, y }: TitleImage, width: number, height: number): TitleImage | null {
+  const [left, top] = [Math.max(0, x), Math.max(0, y)];
+  const [right, bottom] = [Math.min(Math.floor(width / 2) * 2, x + canvas.width), Math.min(Math.floor(height / 2) * 2, y + canvas.height)];
+  if (right - left < 2 || bottom - top < 2) return null;
+  if (left === x && top === y && right === x + canvas.width && bottom === y + canvas.height) return { canvas, x, y };
+  const cut = new OffscreenCanvas(right - left, bottom - top);
+  cut.getContext('2d')!.drawImage(canvas, x - left, y - top);
+  return { canvas: cut, x: left, y: top };
+}
+
+/** Ami egy címhez tartozik, a helyén. Saját méretnél nagyobb vagy kisebb betűvel rajzol, ezért éles marad. */
 export function paintPlaced(placed: PlacedTitle, width: number, height: number): Painted[] {
+  const { spot } = placed.title;
+  if (!spot) return paintUsual(placed, width, height);
+  const items = paintUsual(placed, width * spot.scale, height * spot.scale);
+  if (items.length === 0) return [];
+  const { left, top, right, bottom } = boundsOf(items);
+  const [wide, tall] = [right - left, bottom - top];
+  const [dx, dy] = [2 * Math.round((within(spot.x * width - wide / 2, wide, width) - left) / 2), 2 * Math.round((within(spot.y * height - tall / 2, tall, height) - top) / 2)];
+  return items.flatMap((item) => {
+    const image = inside({ canvas: item.image.canvas, x: item.image.x + dx, y: item.image.y + dy }, width, height);
+    return image ? [{ ...item, image }] : [];
+  });
+}
+
+/** A stílus szokásos helyén: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
+function paintUsual(placed: PlacedTitle, width: number, height: number): Painted[] {
   const { from, to, title, spokenColor } = placed;
   if (title.style === 'list') return paintList(title, from, to, width, height);
   if (title.style === 'count') return paintCount(title, from, to, width, height);
   if (title.style === 'sticker') return paintSticker(title, from, to, width, height);
+  if (title.style === 'chart') return paintChart(title, from, to, width, height);
   if (title.style === 'caption' && placed.captionStyle && placed.captionStyle !== 'plain') return paintCaption(placed, width, height);
   const still = isSpeech(title.style) || title.style === 'sign';
   const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
@@ -261,9 +304,9 @@ export function paintTitle({ style, text, sub, color, sign }: TitleLook, width: 
 /** Az összes cím képe a mentéshez, amit a munkaszál már betűk nélkül rá tud tenni a videóra. */
 export async function renderTitles(placed: readonly PlacedTitle[], width: number, height: number): Promise<TitleRaster[]> {
   await loadTitleFonts(placed.map(({ title }) => title));
-  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, pop, image: { canvas, x, y } }) => {
+  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, pop, grow, image: { canvas, x, y } }) => {
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    return { from, to, still, ...(pop && { pop }), x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
+    return { from, to, still, ...(pop && { pop }), ...(grow && { grow }), x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
   });
 }
 
@@ -273,7 +316,7 @@ export const dropPixels = (drop: number, width: number, height: number) => 2 * M
 /** Az adott pillanatban látszó címek egy vászonra. */
 export function drawTitles(
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  items: readonly { from: number; to: number; still?: Still; pop?: boolean; image: TitleImage }[], time: number, width: number, height: number,
+  items: readonly { from: number; to: number; still?: Still; pop?: boolean; grow?: Grow; image: TitleImage }[], time: number, width: number, height: number,
 ) {
   for (const item of items) {
     const motion = titleMotion(item, time);
@@ -281,7 +324,13 @@ export function drawTitles(
     context.globalAlpha = motion.alpha;
     const { canvas, x, y } = item.image;
     const scale = item.pop ? popScale(time - item.from) : 1;
-    if (scale !== 1) context.drawImage(canvas, x + (canvas.width * (1 - scale)) / 2, y + (canvas.height * (1 - scale)) / 2, canvas.width * scale, canvas.height * scale);
+    const grown = growth(item.grow, time - item.from);
+    if (grown) {
+      const { width: w, height: h } = canvas;
+      const [dx, dy] = [Math.round(grown.x * w), Math.round(grown.y * h)];
+      const [sw, sh] = [Math.round(w * grown.visible) - Math.abs(dx), h - dy];
+      if (sw > 0 && sh > 0) context.drawImage(canvas, -dx, 0, sw, sh, x, y + dy, sw, sh);
+    } else if (scale !== 1) context.drawImage(canvas, x + (canvas.width * (1 - scale)) / 2, y + (canvas.height * (1 - scale)) / 2, canvas.width * scale, canvas.height * scale);
     else context.drawImage(canvas, x, y + dropPixels(motion.drop, width, height));
   }
   context.globalAlpha = 1;

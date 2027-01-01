@@ -2,7 +2,14 @@ import { anchor, clipLength, speedOf, locate, newId, totalDuration } from './tim
 import type { Clip } from './types';
 
 /** Teljes képen (bevágókép), vagy kicsiben valamelyik sarokban (kép a képben). */
-export type InsertPlace = 'full' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type InsertPlace = 'full' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'free';
+
+/** Saját hely: a közepe a kép méretének arányában, és a szélessége a kép szélességéhez mérve. */
+export interface InsertSpot {
+  x: number;
+  y: number;
+  size: number;
+}
 
 /** Videó vagy fotó a kép fölött, miközben az eredeti hang megy tovább. A jelenethez kötjük, mint a címeket. */
 export interface Insert {
@@ -16,13 +23,15 @@ export interface Insert {
   /** A bevágott videó innen indul. */
   start: number;
   place: InsertPlace;
+  /** Csak a `free` helynél. */
+  spot?: InsertSpot;
   /** A bevágott videó hangja is szóljon. */
   sound: boolean;
   /** A felvétellel egyszerre készült (kamera a képernyőfelvételhez): vágás és gyorsítás után is együtt megy vele. */
   linked?: true;
 }
 
-export type InsertDraft = Pick<Insert, 'length' | 'start' | 'place' | 'sound'>;
+export type InsertDraft = Pick<Insert, 'length' | 'start' | 'place' | 'spot' | 'sound'>;
 
 export interface PlacedInsert {
   from: number;
@@ -59,8 +68,9 @@ export function placeInserts(inserts: readonly Insert[], clips: readonly Clip[])
     const found = anchor(clips, insert);
     return found && found.missed < insert.length ? [{ from: found.at, to: Math.min(total, found.at + insert.length), insert }] : [];
   }).sort((a, b) => a.from - b.from);
-  // Egy helyen egyszerre egy kép lehet: az újabb leváltja az előzőt.
+  // Egy helyen egyszerre egy kép lehet: az újabb leváltja az előzőt. Saját helyre több is tehető egyszerre.
   placed.forEach((item, i) => {
+    if (item.insert.place === 'free') return;
     const next = placed.slice(i + 1).find((other) => other.insert.place === item.insert.place);
     if (next) item.to = Math.min(item.to, next.from);
   });

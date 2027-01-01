@@ -20,7 +20,7 @@ const quote = (text: string) => {
 
 /** Listák: mi került bele, mi tűnt el, mi változott. */
 const LISTS: [keyof Project, string, (item: never) => string][] = [
-  ['titles', 'Cím', (t: { text: string; style: string }) => (t.style === 'sign' || t.style === 'sticker' ? '' : quote(t.text))],
+  ['titles', 'Cím', (t: { text: string; sub?: string; style: string }) => (t.style === 'sign' || t.style === 'sticker' ? '' : quote(t.style === 'chart' ? t.sub || 'diagram' : t.text))],
   ['inserts', 'Bevágott kép', () => ''],
   ['covers', 'Kitakarás', () => ''],
   ['sounds', 'Hang', (s: { name: string }) => quote(s.name)],
@@ -34,7 +34,7 @@ const LISTS: [keyof Project, string, (item: never) => string][] = [
   ['thumbs', 'Bélyegkép', () => ''],
 ];
 const SETTINGS: [(keyof Project)[], string][] = [
-  [['music'], 'Háttérzene'], [['logo'], 'Logó'], [['zoom'], 'Vágások elrejtése'], [['look'], 'Színstílus'], [['grades'], 'Összeszínezés'], [['frame'], 'Kép alakja'], [['bar'], 'Haladásjelző csík'],
+  [['music'], 'Háttérzene'], [['logo'], 'Logó'], [['zoom'], 'Vágások elrejtése'], [['look', 'lut'], 'Színstílus'], [['grades'], 'Összeszínezés'], [['frame'], 'Kép alakja'], [['bar'], 'Haladásjelző csík'],
   [['chapters'], 'Fejezetek'], [['about'], 'Leírás'], [['hideFaces'], 'Arcok kitakarása'], [['endCard'], 'Záróképernyő'], [['dubs'], 'Külön mikrofon vagy kamera'],
   [['format', 'follow', 'framePath', 'fitShort'], 'Shorts kerete'], [['showSubtitles', 'spokenColor', 'captionStyle', 'titleColors'], 'Felirat kinézete'],
 ];

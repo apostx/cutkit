@@ -11,10 +11,12 @@ import { thumbnailFrame } from '../picture/thumbnail';
 import { RenderDialog } from './RenderDialog';
 
 interface Props {
+  /** Háttércsere, vagy fény a beszélőre: ugyanaz a maszk kell mindkettőhöz. */
+  mode: 'back' | 'light';
   clip: Clip;
   source: Source;
   time: number;
-  /** Elkészíti a darabot az új háttérrel. */
+  /** Elkészíti a darabot az új háttérrel vagy fénnyel. */
   onRender: (matte: MatteJob, signal: AbortSignal, onProgress: (ratio: number) => void) => Promise<void>;
   onClose: () => void;
 }
@@ -27,12 +29,12 @@ const SHARE = 0.5;
 const LONG = 60;
 
 /** A beszélő mögötti háttér elmosása vagy cseréje, zöld vászon nélkül. */
-export function MatteDialog({ clip, source, time, onRender, onClose }: Props) {
+export function MatteDialog({ mode, clip, source, time, onRender, onClose }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [picture, setPicture] = useState<OffscreenCanvas | null>(null);
   const [mask, setMask] = useState<Awaited<ReturnType<typeof matteFrame>> | null>(null);
-  const [kind, setKind] = useState<'blur' | 'color' | 'image'>('blur');
+  const [kind, setKind] = useState<'blur' | 'color' | 'image' | 'light'>(mode === 'light' ? 'light' : 'blur');
   const [strength, setStrength] = useState<1 | 2 | 3>(2);
   const [color, setColor] = useState<string>('#2fc7a1');
   const [image, setImage] = useState<ImageBitmap | null>(null);
@@ -50,7 +52,7 @@ export function MatteDialog({ clip, source, time, onRender, onClose }: Props) {
     return () => { stale = true; };
   }, [source, time]);
 
-  const backFor = (width: number, height: number): MatteBack => (kind === 'blur' ? { kind: 'blur', strength }
+  const backFor = (width: number, height: number): MatteBack => (kind === 'blur' || kind === 'light' ? { kind, strength }
     : { kind: 'image', image: paintBack(kind === 'image' && image ? image : color, width, height).transferToImageBitmap() });
   useEffect(() => {
     const el = canvas.current;
@@ -85,7 +87,7 @@ export function MatteDialog({ clip, source, time, onRender, onClose }: Props) {
   const person = mask ? mask.alpha.reduce((sum, a) => sum + Number(a > 128), 0) / mask.alpha.length : null;
 
   return (
-    <RenderDialog title="Háttér elmosása" action="Elkészítem" disabled={!mask} onClose={onClose}
+    <RenderDialog title={mode === 'light' ? 'Fény a beszélőre' : 'Háttér elmosása'} action="Elkészítem" disabled={!mask} onClose={onClose}
       note={mask ? `A kijelölt ${formatTime(clip.out - clip.in)} hosszú darabról új másolat készül. A gépeden fut, a videód nem megy sehová.` : 'Megkeresem az embert a képen. Első alkalommal kb. 10 MB-ot letölt…'}
       run={async (signal, onProgress) => {
         const mattes = await matteRange(source.file, clip.in, clip.out, signal, (ratio) => onProgress(ratio * SHARE));
@@ -96,14 +98,14 @@ export function MatteDialog({ clip, source, time, onRender, onClose }: Props) {
       {clip.out - clip.in > LONG && <p className="note">Ez hosszú darab: az elkészítése akár négyszer ennyi ideig is eltarthat. Ha csak egy része kell, előbb vágd ketté.</p>}
       {problem && <p className="error" role="alert">{problem}</p>}
       {person !== null && person < 0.04 && <p className="error" role="alert">Ezen a képkockán alig látok embert. Állj olyan pillanatra, ahol jól látszik, és nézd meg, jó-e.</p>}
-      <fieldset className="sizes">
+      {mode === 'back' && <fieldset className="sizes">
         <legend>Mi legyen mögötted</legend>
         <button type="button" aria-pressed={kind === 'blur'} onClick={() => setKind('blur')}>Elmosva</button>
         <button type="button" aria-pressed={kind === 'image'} onClick={() => picker.current?.click()}>Egy kép</button>
         <button type="button" aria-pressed={kind === 'color'} onClick={() => setKind('color')}>Egy szín</button>
-      </fieldset>
+      </fieldset>}
       <input ref={picker} type="file" accept="image/*" hidden data-testid="matte-input" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ''; }} />
-      {kind === 'blur' && (
+      {(kind === 'blur' || kind === 'light') && (
         <fieldset className="sizes">
           <legend>Mennyire</legend>
           {STRENGTHS.map(([id, label]) => <button type="button" key={id} aria-pressed={strength === id} onClick={() => setStrength(id)}>{label}</button>)}
@@ -115,7 +117,7 @@ export function MatteDialog({ clip, source, time, onRender, onClose }: Props) {
           {COLORS.map(([hex, name]) => <button type="button" key={hex} aria-label={name} aria-pressed={color === hex} style={{ background: hex }} onClick={() => setColor(hex)} />)}
         </fieldset>
       )}
-      <p className="note">A kamerának beszélő, közeli embernél működik jól. Távoli vagy több embernél, zsúfolt képen téved; ott az „Elmosva” a legkevésbé feltűnő.</p>
+      <p className="note">A kamerának beszélő, közeli embernél működik jól. Távoli vagy több embernél, zsúfolt képen téved{mode === 'back' ? '; ott az „Elmosva” a legkevésbé feltűnő' : ''}.</p>
     </RenderDialog>
   );
 }

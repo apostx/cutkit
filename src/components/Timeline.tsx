@@ -37,6 +37,17 @@ interface Props {
   onDissolve: (index: number) => void;
 }
 
+/** Ami egyszerre látszik vagy szól, külön sorba kerül, különben eltakarnák egymást. */
+function stacked(marks: readonly Mark[]): Mark[][] {
+  const rows: Mark[][] = [];
+  for (const mark of [...marks].sort((a, b) => a.from - b.from)) {
+    const row = rows.find((r) => r[r.length - 1].to <= mark.from + 0.05);
+    if (row) row.push(mark);
+    else rows.push([mark]);
+  }
+  return rows;
+}
+
 export interface Mark {
   id: string;
   from: number;
@@ -57,7 +68,7 @@ interface TrimDrag {
 
 export function Timeline(props: Props) {
   const { ref, clips, sources, current, thumbs, waves, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd, onMark, onDissolve } = props;
-  const lanes = props.lanes.filter(({ marks }) => marks.length > 0);
+  const lanes = props.lanes.flatMap((lane) => stacked(lane.marks).map((marks) => ({ ...lane, marks })));
   const scroller = useRef<HTMLDivElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
   const time = useRef(0);

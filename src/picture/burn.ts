@@ -1,5 +1,5 @@
 import type { PlacedCover } from '../model/covers';
-import { titleMotion, type Still } from '../model/titles';
+import { growth, titleMotion, type Grow, type Still } from '../model/titles';
 import { coverPlanes, coversAt } from './covers';
 import { dropPixels, type TitleRaster } from './titles';
 import { toI420 } from './yuv';
@@ -10,6 +10,7 @@ interface Layer {
   from: number;
   to: number;
   still: Still;
+  grow?: Grow | undefined;
   opacity: number;
   x: number;
   y: number;
@@ -64,7 +65,7 @@ export class TitleBurner {
         softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
       }
     }
-    return { from, to, still: raster.still, opacity: raster.opacity ?? 1, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
+    return { from, to, still: raster.still, grow: raster.grow, opacity: raster.opacity ?? 1, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
   }
 
   /** Rárajzolja az épp látszó címeket, alájuk pedig az `under` képeit. Az eredeti kockát lezárja, ha újat ad helyette. */
@@ -81,7 +82,7 @@ export class TitleBurner {
       const layout = await frame.copyTo(data);
       coverPlanes(data, layout, frame.format!, hidden, { width: this.width, height: this.height, turn: this.turn, fullRange: this.colors.fullRange === true });
       const drop = (amount: number) => dropPixels(amount, this.width, this.height);
-      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha * layer.opacity, drop(motion.drop));
+      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha * layer.opacity, drop(motion.drop), growth(layer.grow, time - layer.from));
       const { width, height } = frame.visibleRect!;
       return new VideoFrame(data, {
         format: frame.format!, codedWidth: width, codedHeight: height, layout, colorSpace: this.colors,
@@ -92,16 +93,29 @@ export class TitleBurner {
     }
   }
 
-  blend(data: Uint8Array, layout: PlaneLayout[], format: string, layer: Layer, opacity: number, drop: number) {
-    const [dx, dy] = this.turn === 90 ? [drop, 0] : this.turn === 180 ? [0, -drop] : this.turn === 270 ? [-drop, 0] : [0, drop];
+  /** `grown`: amíg kinő, a réteg a saját helyén belül tolódik, vagy csak a bal széle látszik. */
+  blend(data: Uint8Array, layout: PlaneLayout[], format: string, layer: Layer, opacity: number, drop: number, grown: ReturnType<typeof growth> = null) {
     const { x, y, width: w, height: h, yuv, alpha, softAlpha } = layer;
+    /** A lejátszott kép szerinti eltolás a tárolt, esetleg elforgatott képen. */
+    const turned = (sx: number, sy: number) => (this.turn === 90 ? [sy, -sx] : this.turn === 180 ? [-sx, -sy] : this.turn === 270 ? [-sy, sx] : [sx, sy]);
+    const [wide, high] = this.turn % 180 === 0 ? [w, h] : [h, w];
+    const even = (n: number) => 2 * Math.round(n / 2);
+    const [dx, dy] = grown ? turned(even(grown.x * wide), even(grown.y * high)) : turned(0, drop);
+    /** Kinövés közben csak a réteg saját területe látszik: [bal, fent, jobb, lent]. */
+    const window = [-Infinity, -Infinity, Infinity, Infinity];
+    if (grown) {
+      const hidden = even(wide * (1 - grown.visible));
+      const sides = { 0: [0, 0, hidden, 0], 90: [0, hidden, 0, 0], 180: [hidden, 0, 0, 0], 270: [0, 0, 0, hidden] }[this.turn] ?? [0, 0, hidden, 0];
+      window.splice(0, 4, x + sides[0], y + sides[1], x + w - sides[2], y + h - sides[3]);
+    }
     const strength = Math.round(opacity * 256);
     /** Egy színsík: `scale` = 1 a fényerőnél, 2 a kétképpontos színeknél. */
     const plane = ({ offset, stride }: PlaneLayout, shift: number, pixel: number, scale: number, ink: Uint8Array, mask: Uint8Array) => {
       const [left, top, across, tall] = [(x + dx) / scale, (y + dy) / scale, w / scale, h / scale];
       const [right, bottom] = [this.width / scale, this.height / scale];
-      for (let v = Math.max(0, -top); v < Math.min(tall, bottom - top); v++) {
-        for (let u = Math.max(0, -left); u < Math.min(across, right - left); u++) {
+      const [u0, v0, u1, v1] = window.map((n, i) => n / scale - (i % 2 ? top : left));
+      for (let v = Math.max(0, -top, v0); v < Math.min(tall, bottom - top, v1); v++) {
+        for (let u = Math.max(0, -left, u0); u < Math.min(across, right - left, u1); u++) {
           const a = mask[v * across + u] * strength;
           if (a === 0) continue;
           const at = offset + (top + v) * stride + (left + u) * pixel + shift;

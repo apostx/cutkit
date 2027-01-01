@@ -19,7 +19,7 @@ import { coverCanvas, coversAt } from '../picture/covers';
 import { splitPainted } from '../model/titles';
 import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
 import { IDENTITY, combineGrades, inverseGrade, type Matrix34 } from '../model/grade';
-import { lookOf, type Look } from '../model/looks';
+import { gradedLook, lookOf, type Look } from '../model/looks';
 import { GrainCleaner, type GrainStrength } from '../picture/grain';
 import { SplitReel, type SplitJob } from './split';
 import { WHOLE_VIEW, combine, isWhole, viewMatrix } from '../model/view';
@@ -36,6 +36,7 @@ import { drawMoved, drawView } from '../picture/view';
 import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { frameRateOf, frameTiming, repeats } from './retime';
+import { exportSmooth, type SmoothJob } from './smooth';
 import { BrowserCoder } from './coder';
 import { GhostReel, InsertReel, type GhostJob, type InsertJob } from './reel';
 import { planSmart, smartPackets } from './smart';
@@ -73,6 +74,8 @@ export interface RunOptions {
   bar?: ProgressBar | null;
   /** Fokozatos tempóváltás, hang nélkül; az új időzítéssel kódolja újra. */
   warp?: WarpKind;
+  /** Sima lassítás köztes kockákkal; csak egyetlen, néma darabnál. */
+  smooth?: SmoothJob;
   /** Csak a hang, kép nélkül. */
   soundOnly?: boolean;
   /** Az ember mögötti háttér elmosása vagy cseréje. */
@@ -149,6 +152,7 @@ export async function runExport(requested: RunOptions): Promise<void> {
   const output = new Output({ format: new Mp4OutputFormat(), target: options.target });
   try {
     if (options.soundOnly) await exportSound(output, options);
+    else if (options.smooth && options.precise) await smoothly(output, options, options.smooth, options.precise);
     else if (options.precise) await exportPrecise(output, options, options.precise);
     else if (options.smart) await exportSmart(output, options);
     else await exportFast(output, options);
@@ -309,6 +313,10 @@ async function* backwards(track: InputVideoTrack, start: number, end: number): A
   }
 }
 
+async function smoothly(output: Output, { segments: [segment], media, onProgress, signal }: RunOptions, job: SmoothJob, { bitrate }: PreciseSettings) {
+  await exportSmooth(output, media.get(segment.sourceId)!.video, { start: segment.in, end: segment.out }, job, bitrate, (done, total) => onProgress?.(done, total), signal);
+}
+
 async function exportPrecise(output: Output, options: RunOptions, settings: PreciseSettings) {
   const { segments, media, onProgress, signal } = options;
   const placed = placeSound(segments);
@@ -347,9 +355,8 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     if (fixed) return null;
     const grade = grades?.[sourceId];
     if (!grade) return look;
-    let style = styles.get(sourceId);
-    if (!style) styles.set(sourceId, style = { id: sourceId, name: '', matrix: look ? combineGrades(look.matrix, grade) : grade });
-    return style;
+    if (!styles.has(sourceId)) styles.set(sourceId, gradedLook(look, grade, sourceId));
+    return styles.get(sourceId)!;
   };
   const renderer = correction || look || grades || (view && !portrait) ? new PictureRenderer(width, height) : null;
   const { steady, key, matte, grain, split, behind } = options;
@@ -368,7 +375,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   }
   const framed = !!steady || !!key || !!matte || !!grain || !!split || !!behind || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
   let keyer: KeyPainter | null = null;
-  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, image: toImage(raster) }));
+  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, grow: raster.grow, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const bar = options.bar ?? null;
   const paper = titles.length || reel || bar ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;

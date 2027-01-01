@@ -28,7 +28,7 @@ export function SpeedDialog({ clips, clip, name, hasAudio, onSpeed, onClose }: P
 
   const sound = !hasAudio || clip.muted ? null
     : speed === 1 ? 'A hang is az eredeti lesz.'
-      : speed < 1 ? 'Lassítva a darab néma. Szép, folyamatos lassításhoz 60 vagy 120 képkockás felvétel kell, különben kicsit darabos.'
+      : speed < 1 ? 'Lassítva a darab néma. Ha darabosnak találod, a Több eszköz, Sima lassítás új képkockákat rajzol bele.'
         : isMuted({ muted: false, speed }) ? 'Ennél a sebességnél a hang már nem érthető, ezért a darab néma lesz.'
           : 'A beszéd is gyorsabb lesz, de a hangmagassága megmarad.';
 

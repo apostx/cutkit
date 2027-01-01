@@ -5,7 +5,7 @@ import type { Clip } from './types';
 /** Állandó logó vagy vízjel a videó sarkában. */
 export interface Logo {
   mediaId: string;
-  place: Exclude<InsertPlace, 'full'>;
+  place: Exclude<InsertPlace, 'full' | 'free'>;
   /** A szélessége a kép rövidebb oldalához mérve. */
   size: number;
   opacity: number;

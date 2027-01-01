@@ -2,7 +2,7 @@ import { VideoSampleSink, type Input, type VideoSample } from 'mediabunny';
 import { openMedia } from '../media/open';
 import type { PlacedCover } from '../model/covers';
 import { ghostMotion, isMoving, type Ghost, type GhostMotion, type Shift } from '../model/dissolves';
-import type { InsertPlace } from '../model/inserts';
+import type { InsertPlace, InsertSpot } from '../model/inserts';
 import type { Logo } from '../model/logo';
 import { coverCanvas, coversAt } from '../picture/covers';
 import { insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Box, type Picture } from '../picture/inserts';
@@ -13,6 +13,7 @@ export interface InsertJob {
   from: number;
   to: number;
   place: InsertPlace;
+  spot?: InsertSpot;
   file: File;
   still: boolean;
   /** A bevágott videó innen indul. */
@@ -118,7 +119,7 @@ export class InsertReel {
         picture.draw(context, 0, 0, picture.width, picture.height, box.x, box.y, box.width, box.height);
         context.globalAlpha = 1;
       } else {
-        paintInsert(context, picture, item.place, insertBox(item.place, picture, width, height), drift);
+        paintInsert(context, picture, item.place, insertBox(item.place, picture, width, height, item.spot), drift);
       }
     }
   }
@@ -126,7 +127,7 @@ export class InsertReel {
   /** Képpontokként, hogy a videó saját színformátumába lehessen írni. */
   async rasters(time: number, width: number, height: number): Promise<TitleRaster[]> {
     return (await this.shown(time)).map(({ item, picture, drift }) => {
-      const box: Box = insertBox(item.place, picture, width, height);
+      const box: Box = insertBox(item.place, picture, width, height, item.spot);
       if (!this.paper || this.paper.canvas.width !== box.width || this.paper.canvas.height !== box.height) {
         this.paper = new OffscreenCanvas(box.width, box.height).getContext('2d', { willReadFrequently: true })!;
       }

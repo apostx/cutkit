@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { removeRanges, setSpeed } from '../src/model/timeline';
-import { placeTitles, sliceTitles, splitPainted, titleAt, titleMotion, type Title } from '../src/model/titles';
+import { growth, placeTitles, sliceTitles, splitPainted, titleAt, titleMotion, type Title } from '../src/model/titles';
 import type { Clip, Segment } from '../src/model/types';
+import { parseChart } from '../src/model/chart';
 import { TitleBurner, turnRaster } from '../src/picture/burn';
 import type { TitleRaster } from '../src/picture/titles';
 
@@ -10,7 +11,32 @@ const look = { style: 'name' as const, text: 'Anna', sub: '', color: '#ff0000' }
 const title = (time: number, more: Partial<Title> = {}): Title => ({ ...look, id: `t${time}`, sourceId: 'a', time, length: 5, ...more });
 const spans = (titles: Title[], clips: Clip[]) => placeTitles(titles, clips).map(({ from, to, title: t }) => [t.id, from, to]);
 
+describe('diagram', () => {
+  const rows = (text: string) => parseChart(text).rows.map(({ label, value, shown }) => [label, value, shown]);
+  it('a sor végén lévő szám az érték, magyar írásmóddal is', () => {
+    expect(rows('Január 120\n\nFebruár: 180 db\nMárcius 1 250 000 Ft\n2024 35,5%\nA 3. hét 15\nHőmérséklet −4 °C')).toEqual([
+      ['Január', 120, '120'], ['Február', 180, '180\u00a0db'], ['Március', 1_250_000, '1 250 000\u00a0Ft'], ['2024', 35.5, '35,5%'], ['A 3. hét', 15, '15'], ['Hőmérséklet', -4, '−4°C'],
+    ]);
+  });
+  it('a szám nélküli sort megmutatja', () => expect(parseChart('Alma 3\nKörte')).toMatchObject({ rows: [{ label: 'Alma' }], bad: ['Körte'] }));
+  it('az oszlop alulról, a sáv balról tolódik elő, a vonal balról látszik', () => {
+    const length = 1;
+    expect(growth({ way: 'up', length }, 0)).toEqual({ x: 0, y: 1, visible: 1 });
+    expect(growth({ way: 'right', length }, 0)).toEqual({ x: -1, y: 0, visible: 1 });
+    expect(growth({ way: 'reveal', length }, 0)).toEqual({ x: 0, y: 0, visible: 0 });
+    expect(growth({ way: 'up', length }, 0.5)!.y).toBeCloseTo(0.125);
+    expect(growth({ way: 'up', length }, 1)).toBeNull();
+    expect(growth(undefined, 0)).toBeNull();
+  });
+});
+
 describe('címek helye', () => {
+  it('a saját helyre tett cím nem váltja le a többit', () => {
+    const spot = { x: 0.5, y: 0.2, scale: 1 };
+    expect(spans([title(1), title(3)], [clip('a', 0, 60)])).toEqual([['t1', 1, 3], ['t3', 3, 8]]);
+    expect(spans([title(1), title(3, { spot })], [clip('a', 0, 60)])).toEqual([['t1', 1, 6], ['t3', 3, 8]]);
+  });
+
   const clips = [clip('a', 0, 60), clip('b', 0, 30)];
 
   it('a lejátszófejhez kerül, a videó végén elég idővel', () => {
@@ -134,5 +160,28 @@ describe('szöveg a videó színformátumában', () => {
     for (const [w, h] of [[W, H], [H, W], [W, H], [H, W]]) turned = turnRaster(turned, 90, w, h);
     expect([turned.x, turned.y, turned.width, turned.height]).toEqual([10, 20, 8, 4]);
     expect(turned.data).toEqual(raster.data);
+  });
+
+  it('kinövés közben a réteg a saját helyén belül tolódik, elforgatott felvételnél is ugyanúgy', () => {
+    /** A lejátszott képen mely képpontokhoz nyúl; a tárolt kép `turn` fokkal van elforgatva. */
+    const touched = (turn: number, grown: ReturnType<typeof growth>) => {
+      const [w, h] = turn % 180 ? [H, W] : [W, H];
+      const data = new Uint8Array(W * H * 1.5).fill(128);
+      data.fill(100, 0, W * H);
+      const placed = { ...raster, x: 4, y: 6 };
+      const burner = new TitleBurner([{ ...placed, data: new Uint8ClampedArray(placed.data.length).fill(255) }], colors, W, H, turn);
+      burner.blend(data, [{ offset: 0, stride: W }, { offset: W * H, stride: W / 2 }, { offset: W * H * 1.25, stride: W / 2 }], 'I420', burner['layers'][0], 1, 0, grown);
+      const rows: number[][] = [];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (data[y * W + x] !== 100) rows.push(turn === 90 ? [H - 1 - y, x] : turn === 180 ? [W - 1 - x, H - 1 - y] : turn === 270 ? [y, W - 1 - x] : [x, y]);
+      expect(rows.every(([x, y]) => x < w && y < h)).toBe(true);
+      return rows.length ? [Math.min(...rows.map((r) => r[0])), Math.min(...rows.map((r) => r[1])), Math.max(...rows.map((r) => r[0])) + 1, Math.max(...rows.map((r) => r[1])) + 1] : null;
+    };
+    for (const turn of [0, 90, 180, 270]) {
+      expect(touched(turn, null)).toEqual([4, 6, 12, 10]);
+      expect(touched(turn, { x: 0, y: 0.5, visible: 1 })).toEqual([4, 8, 12, 10]);
+      expect(touched(turn, { x: -0.5, y: 0, visible: 1 })).toEqual([4, 6, 8, 10]);
+      expect(touched(turn, { x: 0, y: 0, visible: 0.25 })).toEqual([4, 6, 6, 10]);
+      expect(touched(turn, { x: 0, y: 1, visible: 1 })).toBeNull();
+    }
   });
 });

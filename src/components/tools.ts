@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'title' | 'chart' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'light' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
 
@@ -49,6 +49,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'teaser', icon: 'teaser', name: 'Ízelítő az elejére', short: 'Ízelítő', about: 'Egy jó pillanat a videó legelejére, hogy a néző maradjon.' },
       { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz: kereshetsz benne, és amit áthúzol, azt kivágja vagy kisípolja.' },
       { id: 'speed', icon: 'speed', name: 'Sebesség', about: 'Gyorsítja vagy lassítja a kijelölt darabot, vagy finoman az egész videót.' },
+      { id: 'smooth', icon: 'smooth', name: 'Sima lassítás', short: 'Lassít', about: 'Új képkockákat rajzol a meglévők közé, így a lassú felvétel nem akadozik.' },
       { id: 'warp', icon: 'warp', name: 'Fokozatos tempó', short: 'Tempó', about: 'A darab lágyan gyorsul vagy lassul, nem hirtelen.' },
       { id: 'freeze', icon: 'freeze', name: 'Kimerevítés', short: 'Állókép', about: 'Megállítja a képet pár másodpercre, aztán megy tovább.' },
       { id: 'reverse', icon: 'reverse', name: 'Visszafelé', about: 'A kijelölt darab hátulról előre megy, hang nélkül.' },
@@ -61,6 +62,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'A képre',
     tools: [
       { id: 'title', icon: 'title', name: 'Cím', about: 'Névtábla, nagy cím, soronként megjelenő lista vagy visszaszámláló.' },
+      { id: 'chart', icon: 'chart', name: 'Animált diagram', short: 'Diagram', about: 'Beírod a számokat, és oszlopok vagy egy vonal nő ki belőlük a képen.' },
       { id: 'behind', icon: 'behind', name: 'Szöveg az ember mögött', short: 'Mögé', about: 'Nagy szöveg, amit a beszélő feje és válla eltakar, mintha a szobában volna.' },
       { id: 'sticker', icon: 'sticker', name: 'Tetszik és Feliratkozás', short: 'Tetszik', about: 'Mozgó gomb a képen, amit egy kurzor meg is nyom.' },
       { id: 'focus', icon: 'focus', name: 'Ráközelítés egy részletre', short: 'Ráközelít', about: 'A kép lágyan odaúszik, ahová koppintasz, aztán vissza.' },
@@ -72,6 +74,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'bar', icon: 'bar', name: 'Haladásjelző csík', short: 'Csík', about: 'Vékony csík mutatja, hol tart a videó.' },
       { id: 'steady', icon: 'steady', name: 'Remegés elsimítása', short: 'Remegés', about: 'Kézből vett, rázkódó felvételt nyugtat meg.' },
       { id: 'matte', icon: 'matte', name: 'Háttér elmosása', short: 'Elmosás', about: 'A beszélő éles marad, mögötte a háttér elmosódik vagy kicserélődik, zöld vászon nélkül.' },
+      { id: 'light', icon: 'light', name: 'Fény a beszélőre', short: 'Fény', about: 'Aki a képen beszél, kicsit világosabb lesz, a háttér mögötte sötétebb.' },
       { id: 'green', icon: 'green', name: 'Zöld háttér cseréje', short: 'Háttér', about: 'A zöld vagy kék vászon helyére színt vagy képet tesz.' },
       { id: 'grade', icon: 'grade', name: 'Felvételek összeszínezése', short: 'Színez', about: 'Két kamera vagy két nap képe egyforma színű lesz.' },
       { id: 'grain', icon: 'grain', name: 'Szemcsés kép tisztítása', short: 'Szemcse', about: 'Este, kevés fényben vett felvétel „hangyás” képzaját csökkenti.' },

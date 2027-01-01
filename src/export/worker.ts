@@ -21,6 +21,7 @@ import { openSong, openSource } from '../media/open';
 import type { AlignJob, Destination, ExportJob, CheckJob, InspectJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { LONG_SILENCE, type Checkup } from '../model/check';
 import type { Inspection } from '../model/advice';
+import { registerLut } from '../model/looks';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -312,6 +313,7 @@ async function pair({ video, external }: AlignJob) {
 async function start(job: ExportJob) {
   let destination: OpenDestination | null = null;
   try {
+    if (job.lut) registerLut(job.lut);
     const media = await openAll(job.files);
     destination = await openDestination(job.destination);
     await runExport({
@@ -326,6 +328,7 @@ async function start(job: ExportJob) {
       blurEdges: job.blurEdges,
       bar: job.bar,
       warp: job.warp,
+      smooth: job.smooth,
       steady: job.steady,
       key: job.key,
       matte: job.matte,

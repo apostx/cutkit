@@ -1,4 +1,4 @@
-import type { Still, Title } from '../model/titles';
+import type { Grow, Still, Title } from '../model/titles';
 import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
 
 export interface Painted {
@@ -7,6 +7,8 @@ export interface Painted {
   still: Still;
   /** Megjelenéskor felpattan. */
   pop?: boolean;
+  /** Megjelenéskor kinő vagy végigfut. */
+  grow?: Grow;
   image: TitleImage;
 }
 

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { Guide } from './components/Guide';
 import type { GuideKind } from './components/guides';
-import { LookContext, LookDialog, LookFilters } from './components/Looks';
+import { LookContext, LookFilters } from './components/Looks';
 import { gradeOf, type Tint } from './model/grade';
+import { registerLut } from './model/looks';
 import { STRENGTHS, nudgeAt, nudgeMatrix, type Strength } from './picture/steady';
 import { PictureRenderer } from './picture/renderer';
 import { canRecordCamera, canRecordScreen } from './capture/possible';
@@ -88,6 +89,7 @@ const StorageDialog = lazily(() => import('./components/StorageDialog').then((m)
 const VersionsDialog = lazily(() => import('./components/VersionsDialog').then((m) => m.VersionsDialog));
 const ProxyDialog = lazily(() => import('./components/ProxyDialog').then((m) => m.ProxyDialog));
 const KeysDialog = lazily(() => import('./components/KeysDialog').then((m) => m.KeysDialog));
+const LookDialog = lazily(() => import('./components/LookDialog').then((m) => m.LookDialog));
 const MatteDialog = lazily(() => import('./components/MatteDialog').then((m) => m.MatteDialog));
 const FocusDialog = lazily(() => import('./components/FocusDialog').then((m) => m.FocusDialog));
 const FrameDialog = lazily(() => import('./components/FrameDialog').then((m) => m.FrameDialog));
@@ -166,13 +168,14 @@ export function App() {
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
   /** A javaslatok közül jött: a képjavítás már bekapcsolva várja. */
   const [savePicture, setSavePicture] = useState(false);
-  const [dialog, setDialog] = useState<'tools' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
   /** A megnyitott cím azonosítója; null, ha újat ír. */
   const [steadiness, setSteadiness] = useState<Strength>('soft');
   const [editedTitle, setEditedTitle] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState<'name' | 'chart'>('name');
   /** A megnyitott bevágás azonosítója, vagy az épp kiválasztott, még be nem tett videó vagy fotó. */
   const [editedInsert, setEditedInsert] = useState<string | Source | null>(null);
   /** Felvételenként: mikor beszélnek benne. Csak háttérzenéhez kell, ezért csak akkor keressük meg. */
@@ -232,6 +235,9 @@ export function App() {
   const backdrop = useRef<BackdropLayer | null>(null);
   const [editedFocus, setEditedFocus] = useState<string | null>(null);
   const [warp, setWarp] = useState<WarpKind>('slow-middle');
+  /** A fokozatos tempó lassú része és a sima lassítás: új, köztes kockákkal. */
+  const [even, setEven] = useState(false);
+  const [slow, setSlow] = useState(4);
   const [editedNote, setEditedNote] = useState<string | null>(null);
   const [editedCover, setEditedCover] = useState<string | null>(null);
   /** Annak a darabnak a sorszáma, aminek az elején az átúszást állítja. */
@@ -583,6 +589,7 @@ export function App() {
     };
   }, []);
 
+  if (project.lut) registerLut(project.lut);
   const tint = useMemo((): Tint => ({
     look, grades: Object.fromEntries([...new Set(clips.filter((c) => !c.fixed).map((c) => c.sourceId))].flatMap((id) => {
       const source = library.get(id);
@@ -932,7 +939,7 @@ export function App() {
   const saveTitle = (draft: TitleLook & { length: number }) => {
     const titleColors = { ...projectRef.current.titleColors, [draft.style]: draft.color };
     if (edited) {
-      change(({ titles: old }) => ({ titleColors, titles: old.map((t) => (t.id === edited.title.id ? { ...t, ...draft } : t)) }));
+      change(({ titles: old }) => ({ titleColors, titles: old.map((t) => (t.id === edited.title.id ? { ...t, spot: undefined, ...draft } : t)) }));
       return;
     }
     const title = titleAt(clips, time, draft, draft.length);
@@ -999,8 +1006,10 @@ export function App() {
     right: { run: now(() => actions.move(1)), blocked: pair ?? (current < 0 || current >= clips.length - 1 ? 'Ez már az utolsó darab.' : undefined) },
     reverse: { run: () => openTool('reverse'), blocked: remake },
     warp: { run: () => openTool('warp'), blocked: remake },
+    smooth: { run: () => openTool('smooth'), blocked: remake ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     steady: { run: () => openTool('steady'), blocked: remake },
     matte: { run: () => openTool('matte'), blocked: remake ?? (PictureRenderer.supported() && typeof CompressionStream !== 'undefined' ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
+    light: { run: () => openTool('light'), blocked: remake ?? (PictureRenderer.supported() && typeof CompressionStream !== 'undefined' ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     green: { run: () => openTool('green'), blocked: remake ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.') },
     turn: { run: now(() => void turn()), blocked: noClip ?? (currentClip?.fixed ? 'Az intrót és az outrót nem lehet elforgatni.' : undefined), used: clips.some((c) => library.get(c.sourceId)?.turned) },
     level: { run: () => openTool('level'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró képe nem igazítható.' : undefined), used: clips.some((c) => c.view) },
@@ -1010,7 +1019,8 @@ export function App() {
     split: { run: () => openTool('split'), blocked: remake },
     look: { run: () => openTool('look'), blocked: noClip ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.'), used: look !== null },
     dissolve: { run: () => { setEditedCut(nearestCut(clips, time)); openTool('dissolve'); }, blocked: pair, used: clips.some((c) => c.dissolve) },
-    title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style !== 'sign' && t.style !== 'sticker') },
+    title: { run: () => { setEditedTitle(null); setNewTitle('name'); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style !== 'sign' && t.style !== 'sticker' && t.style !== 'chart') },
+    chart: { run: () => { setEditedTitle(null); setNewTitle('chart'); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style === 'chart') },
     sticker: { run: () => { setEditedTitle(null); openTool('sticker'); }, blocked: noClip, used: titles.some((t) => t.style === 'sticker') },
     focus: { run: () => { setEditedFocus(null); openTool('focus'); }, blocked: noClip, used: focuses.length > 0 },
     frame: { run: () => openTool('frame'), blocked: noClip ?? (mainSource && (canWiden(mainSource) || hasOddClip(clips, sources, frame)) ? undefined : 'Minden darab kitölti a fekvő képet, nincs mellette sáv.'), used: frame.shape !== 'auto' || (frame.edges === 'blur' && hasOddClip(clips, sources, frame)) },
@@ -1041,6 +1051,15 @@ export function App() {
     return state ? [{ ...tool, state }] : [];
   });
   const addMedia = (media: Source) => setSources((old) => new Map([...old, [media.id, media]]));
+  /** Más tempójú, néma másolat egy darab helyére; `pace` szerint a rajta lévő címek is a jó pillanatban maradnak. */
+  const retimed = (clip: Clip, made: Source, pace: (since: number) => number) => change((project) => {
+    const next = swapClip(project, clip.id, made, undefined, pace);
+    return { ...next, clips: next.clips.map((c) => {
+      if (c.id !== clip.id) return c;
+      const { gain: _, speed: _s, ...rest } = c;
+      return { ...rest, muted: true };
+    }) };
+  });
   const openedSound = placedSounds.find(({ item }) => item.id === editedSound);
   const openedPlace = placedCovers.find(({ id, copy }) => id === editedCover && !copy);
   const openedCover = openedPlace ? { cover: covers.find(({ id }) => id === editedCover)!, from: openedPlace.from, to: openedPlace.to } : null;
@@ -1130,9 +1149,9 @@ export function App() {
           { icon: 'chapter' as const, name: 'Fejezet', marks: cards.map(({ from, to, title }) => ({ id: CHAPTERS, from, to, label: title.text })) },
           { icon: 'arrow' as const, name: 'Jel', marks: ownTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
           { icon: 'focus' as const, name: 'Ráközelítés', marks: placedFocuses.map(({ from, to, focus }) => ({ id: focus.id, from, to, label: `${focus.zoom.toLocaleString('hu', { maximumFractionDigits: 1 })}×` })) },
-          ...(['name', 'big', 'list', 'count', 'sticker'] as const).map((style) => ({
-            icon: style === 'sticker' ? 'sticker' as const : 'title' as const, name: style === 'sticker' ? 'Gomb' : 'Cím',
-            marks: ownTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
+          ...(['name', 'big', 'list', 'count', 'sticker', 'chart'] as const).map((style) => ({
+            icon: style === 'sticker' || style === 'chart' ? style : 'title' as const, name: style === 'sticker' ? 'Gomb' : style === 'chart' ? 'Diagram' : 'Cím',
+            marks: ownTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' || title.style === 'chart' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
           })),
           ...[true, false].map((full) => ({
             icon: 'insert' as const, name: 'Bevágás',
@@ -1219,15 +1238,37 @@ export function App() {
           note={`A kijelölt ${formatTime(clipLength({ ...currentClip, speed: 1 }))} hosszú darabról új másolat készül, hang nélkül. Ha csak egy részét szeretnéd, előbb vágd ketté.`}
           run={async (signal, onProgress) => {
             const source = sources.get(currentClip.sourceId)!;
-            const made = await derive(currentClip, source, { warp, suffix: 'tempóval' }, signal, onProgress);
+            const made = await derive(currentClip, source, { ...(even ? { smooth: { warp } } : { warp }), suffix: 'tempóval' }, signal, onProgress);
             addMedia(made);
-            const { gain: _, speed: _s, ...rest } = currentClip;
-            commit(clips.map((c) => (c.id === currentClip.id ? { ...rest, sourceId: made.id, in: 0, out: made.duration, muted: true } : c)), position!.start);
+            retimed(currentClip, made, warpTime(warp, currentClip.out - currentClip.in).at);
           }}>
           <div className="warps" role="group" aria-label="Hogyan változzon">
             {WARPS.map(({ id, name, about }) => <button type="button" key={id} aria-pressed={warp === id} onClick={() => setWarp(id)}><strong>{name}</strong><span>{about}</span></button>)}
           </div>
           <div className="outcome" aria-live="polite"><p><strong>{formatTime(currentClip.out - currentClip.in)}</strong><Icon name="right" size={26} /><strong>{formatTime(warpTime(warp, currentClip.out - currentClip.in).total)}</strong></p></div>
+          {warp === 'slow-middle' && PictureRenderer.supported() && (
+            <label className="check">
+              <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} />
+              <span><strong>Simán, új képkockákkal</strong><span>A lassú részen nem akadozik, de tovább készül. Gyors, kusza mozgásnál a kép torzulhat.</span></span>
+            </label>
+          )}
+        </RenderDialog>
+      )}
+      {dialog === 'smooth' && currentClip && (
+        <RenderDialog title="Sima lassítás" action="Lelassítom" onClose={() => setDialog(null)}
+          note={`A kijelölt ${formatTime(currentClip.out - currentClip.in)} hosszú darabról új másolat készül, hang nélkül. A kockák közé újakat rajzol a mozgás alapján, így nem akadozik.`}
+          run={async (signal, onProgress) => {
+            const made = await derive(currentClip, sources.get(currentClip.sourceId)!, { smooth: { speed: 1 / slow }, suffix: 'lassítva' }, signal, onProgress);
+            addMedia(made);
+            retimed(currentClip, made, (since) => since * slow);
+          }}>
+          <fieldset className="sizes">
+            <legend>Hányszor lassabb legyen</legend>
+            {[2, 3, 4, 8].map((n) => <button type="button" key={n} aria-pressed={slow === n} onClick={() => setSlow(n)}>{n}×</button>)}
+          </fieldset>
+          <div className="outcome" aria-live="polite"><p><strong>{formatTime(currentClip.out - currentClip.in)}</strong><Icon name="right" size={26} /><strong>{formatTime((currentClip.out - currentClip.in) * slow)}</strong></p></div>
+          {(currentClip.out - currentClip.in) * slow > 40 && <p className="note">Ez hosszú lesz, és sokáig készül. Ha csak egy pillanat kell lassan, előbb vágd körbe.</p>}
+          <p className="note">Lassú, egyértelmű mozgásnál szép. Ami gyorsan kerül elő valami mögül, vagy nagyon gyors, annál a kép torzulhat; ha zavar, válassz kisebb lassítást.</p>
         </RenderDialog>
       )}
       {dialog === 'end' && mainSource && (() => {
@@ -1322,7 +1363,7 @@ export function App() {
       )}
       {dialog === 'look' && currentClip && (
         <LookDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} value={look}
-          onLook={(id) => change({ look: id })} onClose={() => setDialog(null)} />
+          lut={project.lut} onLook={(id, lut) => change({ look: id, lut })} onClose={() => setDialog(null)} />
       )}
       {dialog === 'reverse' && currentClip && (
         <RenderDialog title="Visszafelé" action="Megfordítom" onClose={() => setDialog(null)}
@@ -1378,10 +1419,10 @@ export function App() {
           <p className="note">{steadiness === 'soft' ? 'Kézremegéshez, álló helyben vett képhez.' : 'Séta közben vett, erősen rázkódó képhez; a szélekből több marad le.'}</p>
         </RenderDialog>
       )}
-      {dialog === 'matte' && currentClip && (
-        <MatteDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} onClose={() => setDialog(null)}
+      {(dialog === 'matte' || dialog === 'light') && currentClip && (
+        <MatteDialog mode={dialog === 'light' ? 'light' : 'back'} clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} onClose={() => setDialog(null)}
           onRender={async (matte, signal, onProgress) => {
-            const made = await derive(currentClip, sources.get(currentClip.sourceId)!, { matte, suffix: 'új háttérrel' }, signal, onProgress);
+            const made = await derive(currentClip, sources.get(currentClip.sourceId)!, { matte, suffix: matte.back.kind === 'light' ? 'megvilágítva' : 'új háttérrel' }, signal, onProgress);
             addMedia(made);
             change((project) => swapClip(project, currentClip.id, made));
           }} />
@@ -1473,7 +1514,7 @@ export function App() {
           }} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
-        <TitleDialog colors={titleColors} value={edited?.title ?? null} at={edited?.from ?? time} size={size}
+        <TitleDialog first={newTitle} colors={titleColors} value={edited?.title ?? null} at={edited?.from ?? time} size={size}
           frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
           onSave={saveTitle}
           onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
@@ -1488,7 +1529,7 @@ export function App() {
           frame={openedInsert ? { source: sources.get(openedInsert.insert.sourceId)!, time: openedInsert.insert.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
           onSave={(draft) => {
             if (openedInsert) {
-              change(({ inserts: old }) => ({ inserts: old.map((i) => (i.id === openedInsert.insert.id ? { ...i, ...draft } : i)) }));
+              change(({ inserts: old }) => ({ inserts: old.map((i) => (i.id === openedInsert.insert.id ? { ...i, spot: undefined, ...draft } : i)) }));
               return;
             }
             const insert = insertAt(clips, time, insertMedia.id, draft);

@@ -1,7 +1,7 @@
 import { startProgram } from './renderer';
 
 /** Mi kerüljön az ember mögé: a saját háttere elmosva, más kép vagy szín, vagy kockánként más (a `draw` kapja meg). */
-export type MatteBack = { kind: 'blur'; strength: 1 | 2 | 3 } | { kind: 'image'; image: ImageBitmap } | { kind: 'live' };
+export type MatteBack = { kind: 'blur'; strength: 1 | 2 | 3 } | { kind: 'image'; image: ImageBitmap } | { kind: 'live' } | { kind: 'light'; strength: 1 | 2 | 3 };
 
 const COPY = `#version 300 es
 precision highp float;
@@ -32,11 +32,22 @@ void main() {
 const MIX = `#version 300 es
 precision highp float;
 uniform sampler2D frame, mask, back;
-uniform float blurred;
+uniform float blurred, light;
 in vec2 uv;
 out vec4 color;
 void main() {
   float person = smoothstep(0.12, 0.88, texture(mask, uv).r);
+  if (light > 0.0) {
+    // Mintha lámpa világítana rá: az ember világosabb, a háttér tőle távolodva, lágyan sötétedik. Közvetlenül mellette
+    // is sötétebb már valamennyire, különben fénykeret látszana körülötte.
+    vec3 c = texture(frame, uv).rgb;
+    float away = texture(back, vec2(uv.x, 1.0 - uv.y)).a;
+    vec3 lit = pow(c, vec3(1.0 - 0.045 * light)) * (1.0 + 0.055 * light);
+    vec3 dim = c * (1.0 - 0.13 * light);
+    dim = mix(vec3(dot(dim, vec3(0.2126, 0.7152, 0.0722))), dim, 1.0 - 0.1 * light);
+    color = vec4(clamp(mix(mix(c, dim, 0.62 + 0.38 * smoothstep(0.3, 1.0, away)), lit, person), 0.0, 1.0), 1.0);
+    return;
+  }
   vec4 behind = blurred > 0.5 ? texture(back, vec2(uv.x, 1.0 - uv.y)) : vec4(texture(back, uv).rgb, 1.0);
   // Ahol a háttér sehol sem látszott (az ember közepén), ott nincs is rá szükség.
   vec3 b = behind.a > 0.003 ? behind.rgb / behind.a : texture(frame, uv).rgb;
@@ -59,7 +70,7 @@ export class MattePainter {
   private readonly imageTexture: WebGLTexture;
 
   constructor(private readonly width: number, private readonly height: number, private readonly back: MatteBack) {
-    this.mix = startProgram(width, height, MIX, ['frame', 'mask', 'back', 'blurred']);
+    this.mix = startProgram(width, height, MIX, ['frame', 'mask', 'back', 'blurred', 'light']);
     const { canvas, gl } = this.mix;
     this.canvas = canvas;
     this.gl = gl;
@@ -100,7 +111,8 @@ export class MattePainter {
     gl.bindTexture(gl.TEXTURE_2D, mix.texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
-    if (back.kind === 'blur') {
+    const soft = back.kind === 'blur' || back.kind === 'light';
+    if (soft) {
       copy.use();
       gl.uniform1i(copy.uniform('frame'), 0);
       gl.uniform1i(copy.uniform('mask'), 1);
@@ -114,7 +126,7 @@ export class MattePainter {
       };
       pass(mix.texture, 0, 0, 0, 0);
       // Egyre szélesebb lépésekkel: kevés mintával is sima.
-      for (const step of [0.6, 1.2, 2.2].slice(0, back.strength)) {
+      for (const step of back.kind === 'light' ? [1, 2.5, 5, 9, 14] : [0.6, 1.2, 2.2].slice(0, back.strength)) {
         pass(targets[0].texture, 1, 1, step, 0);
         pass(targets[1].texture, 0, 1, 0, step);
       }
@@ -127,8 +139,9 @@ export class MattePainter {
     gl.uniform1i(mix.uniform('mask'), 1);
     gl.uniform1i(mix.uniform('back'), 2);
     gl.uniform1f(mix.uniform('blurred'), back.kind === 'blur' ? 1 : 0);
+    gl.uniform1f(mix.uniform('light'), back.kind === 'light' ? back.strength : 0);
     gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, back.kind === 'blur' ? targets[0].texture : this.imageTexture);
+    gl.bindTexture(gl.TEXTURE_2D, soft ? targets[0].texture : this.imageTexture);
     if (behind) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, behind);
     gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

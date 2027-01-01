@@ -1,4 +1,5 @@
 import type { Look } from '../model/looks';
+import type { Cube } from '../model/lut';
 import type { Correction } from './correction';
 
 const VERTEX = `#version 300 es
@@ -19,6 +20,8 @@ uniform vec3 view;
 uniform float gamma, contrast, saturation;
 uniform mat3 look;
 uniform vec3 lift;
+uniform highp sampler3D cube;
+uniform float cubeSize;
 in vec2 uv;
 out vec4 color;
 void main() {
@@ -28,7 +31,9 @@ void main() {
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   c = luma + (c - luma) * (1.0 + (saturation - 1.0) * (1.0 - chroma));
-  color = vec4(clamp(look * clamp(c, 0.0, 1.0) + lift, 0.0, 1.0), 1.0);
+  c = clamp(look * clamp(c, 0.0, 1.0) + lift, 0.0, 1.0);
+  if (cubeSize > 1.0) c = texture(cube, c * (cubeSize - 1.0) / cubeSize + 0.5 / cubeSize).rgb;
+  color = vec4(c, 1.0);
 }`;
 
 /** A képnek ez a része tölti ki a kimenetet, 0–1 között. */
@@ -80,10 +85,30 @@ export class PictureRenderer {
   private readonly uniform: (name: string) => WebGLUniformLocation | null;
 
   constructor(width: number, height: number) {
-    const { canvas, gl, uniform } = startProgram(width, height, FRAGMENT, ['gain', 'range', 'view', 'gamma', 'contrast', 'saturation', 'look', 'lift']);
+    const { canvas, gl, uniform } = startProgram(width, height, FRAGMENT, ['gain', 'range', 'view', 'gamma', 'contrast', 'saturation', 'look', 'lift', 'cube', 'cubeSize']);
     this.canvas = canvas;
     this.gl = gl;
     this.uniform = uniform;
+    // A háromdimenziós kockának saját helye van, akkor is, ha épp nincs: két különböző fajta textúra nem osztozhat egyen.
+    gl.uniform1i(uniform('cube'), 3);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_3D, gl.createTexture());
+    for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, key, gl.LINEAR);
+    for (const key of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, key, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  private cube: Cube | null = null;
+  private load(cube: Cube | null) {
+    const { gl } = this;
+    if (cube && cube !== this.cube) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, cube.size, cube.size, cube.size, 0, gl.RGB, gl.UNSIGNED_BYTE, cube.data);
+      gl.activeTexture(gl.TEXTURE0);
+      this.cube = cube;
+    }
+    gl.uniform1f(this.uniform('cubeSize'), cube?.size ?? 0);
   }
 
   static supported(): boolean {
@@ -98,6 +123,7 @@ export class PictureRenderer {
   draw(source: VideoFrame | OffscreenCanvas | HTMLCanvasElement, c: Correction, view = WHOLE, look: Look | null = null): OffscreenCanvas {
     const { gl, uniform } = this;
     if (gl.isContextLost()) throw new Error('A grafikus gyorsítás megszakadt. Próbáld újra, vagy kapcsold ki a képjavítást és a vágások elrejtését.');
+    this.load(look?.cube ?? null);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.uniform3f(uniform('gain'), ...c.gain);
     gl.uniform2f(uniform('range'), c.black, c.white);

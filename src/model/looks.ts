@@ -1,9 +1,15 @@
+import { combineGrades, type Matrix34 } from './grade';
+import { cubeOf, gistOf, type Cube, type Gist, type Lut } from './lut';
+
 /** Színstílus: csatornánként lineáris, ezért a lejátszó és a mentés pontosan ugyanazt számolja. */
 export interface Look {
   id: string;
   name: string;
   /** Három sor, soronként a piros, a zöld, a kék szorzója és egy eltolás, 0–1 skálán. */
   matrix: readonly number[];
+  /** Saját színfájlból: a mátrix után ezen a kockán megy át; a lejátszó a `gist` közelítést mutatja. */
+  cube?: Cube;
+  gist?: Gist;
 }
 
 const LUMA = [0.2126, 0.7152, 0.0722];
@@ -25,11 +31,27 @@ export const LOOKS: Look[] = [
   { id: 'mono', name: 'Fekete-fehér', matrix: mix({ saturation: 0, contrast: 1.08 }) },
 ];
 
-export const lookOf = (id: string | null) => LOOKS.find((look) => look.id === id) ?? null;
+const IDENTITY: Matrix34 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+/** A betöltött színfájlok; a munkaszálnak is meg kell kapnia, mielőtt használja. */
+const own = new Map<string, Look & { lut: Lut }>();
+export function registerLut(lut: Lut) {
+  if (own.has(lut.id)) return;
+  const cube = cubeOf(lut);
+  own.set(lut.id, { id: lut.id, name: lut.name, matrix: IDENTITY, cube, gist: gistOf(cube), lut });
+}
+export const lutOf = (id: string | null | undefined) => (id ? own.get(id)?.lut : undefined);
+
+export const lookOf = (id: string | null): Look | null => LOOKS.find((look) => look.id === id) ?? own.get(id ?? '') ?? null;
+
+/** Az összeszínezés és utána a stílus, egyben. */
+export function gradedLook(look: Look | null, grade: Matrix34 | undefined, id = ''): Look | null {
+  if (!grade) return look;
+  return { id, name: '', matrix: look ? combineGrades(look.matrix, grade) : grade, ...(look?.cube && { cube: look.cube, gist: look.gist }) };
+}
 
 /** Egy szín a stílus szerint, 0–1 skálán; a tesztekhez és az ellenőrzéshez. */
 export const applyLook = ({ matrix }: Look, rgb: readonly number[]) => [0, 1, 2].map((row) => (
   Math.min(1, Math.max(0, matrix[row * 4] * rgb[0] + matrix[row * 4 + 1] * rgb[1] + matrix[row * 4 + 2] * rgb[2] + matrix[row * 4 + 3]))));
 
 /** Ugyanez CSS-szűrőként használható SVG-mátrix. */
-export const svgMatrix = ({ matrix }: Look) => [0, 1, 2].map((row) => `${matrix.slice(row * 4, row * 4 + 3).map((v) => v.toFixed(5)).join(' ')} 0 ${matrix[row * 4 + 3].toFixed(5)}`).join(' ') + ' 0 0 0 1 0';
+export const svgMatrix = ({ matrix }: Pick<Look, 'matrix'>) => [0, 1, 2].map((row) => `${matrix.slice(row * 4, row * 4 + 3).map((v) => v.toFixed(5)).join(' ')} 0 ${matrix[row * 4 + 3].toFixed(5)}`).join(' ') + ' 0 0 0 1 0';

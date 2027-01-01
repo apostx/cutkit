@@ -1,5 +1,4 @@
-import { combineGrades } from '../model/grade';
-import { lookOf } from '../model/looks';
+import { gradedLook, lookOf } from '../model/looks';
 import type { ThumbDesign } from '../model/thumbs';
 import { locate } from '../model/timeline';
 import { isWhole } from '../model/view';
@@ -20,8 +19,7 @@ export async function thumbFrame({ clips, sources, covers, look, grades, size, b
   const frame = await thumbnailFrame(sources.get(spot.sourceId)!, spot.time, width);
   coverCanvas(frame.getContext('2d')!, coversAt(covers, at, frame.width, frame.height));
   const { view, fixed } = clips[locate(clips, at)!.index];
-  const [own, grade] = [lookOf(look), grades[spot.sourceId]];
-  const style = fixed ? null : grade ? { id: '', name: '', matrix: own ? combineGrades(own.matrix, grade) : grade } : own;
+  const style = fixed ? null : gradedLook(lookOf(look), grades[spot.sourceId]);
   let done = frame;
   if (!isWhole(view) || style) {
     done = new OffscreenCanvas(frame.width, frame.height);

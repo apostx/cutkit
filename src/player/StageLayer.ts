@@ -2,7 +2,7 @@ import type { PlacedCover } from '../model/covers';
 import { ghostMotion, type Ghost } from '../model/dissolves';
 import type { PlacedInsert } from '../model/inserts';
 import type { Logo } from '../model/logo';
-import type { PlacedTitle, Still } from '../model/titles';
+import type { Grow, PlacedTitle, Still } from '../model/titles';
 import type { Source } from '../model/types';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { coverCanvas, coversAt } from '../picture/covers';
@@ -90,7 +90,7 @@ export interface StageContent {
 /** Minden, ami a lejátszó képe fölé kerül: bevágott képek és címek, ugyanazzal a rajzolással, mint a kész videóban. */
 export class StageLayer {
   private content: StageContent = { titles: [], inserts: [], sources: new Map() };
-  private images: { from: number; to: number; still: Still; pop?: boolean; image: TitleImage }[] = [];
+  private images: { from: number; to: number; still: Still; pop?: boolean; grow?: Grow; image: TitleImage }[] = [];
   private readonly live = new Map<string, Insertion>();
   private ratio = 16 / 9;
   private time = 0;
@@ -192,7 +192,7 @@ export class StageLayer {
     for (const { from, to, insert, part } of shown) {
       const item = this.live.get(part ?? insert.id);
       const picture = item?.picture;
-      if (picture) paintInsert(context, picture, insert.place, insertBox(insert.place, picture, width, height), item.source.still ? (time - from) / (to - from) : null);
+      if (picture) paintInsert(context, picture, insert.place, insertBox(insert.place, picture, width, height, insert.spot), item.source.still ? (time - from) / (to - from) : null);
     }
     const emblem = marked && this.live.get(`logó ${marked.mediaId}`)?.picture;
     if (marked && emblem) {

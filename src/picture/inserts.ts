@@ -1,4 +1,4 @@
-import type { InsertPlace } from '../model/inserts';
+import type { InsertPlace, InsertSpot } from '../model/inserts';
 
 type Context = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
@@ -20,12 +20,22 @@ export interface Box {
   height: number;
 }
 
+/** Ami elfér a képen, az ne lógjon ki belőle; ami nem, az középen legyen. */
+export const within = (start: number, length: number, room: number) => (length > room ? (room - length) / 2 : Math.min(room - length, Math.max(0, start)));
+
 const even = (n: number) => Math.round(n / 2) * 2;
 
 /** Hová kerül a bevágott kép. A méretek párosak, mert a videó színei kétképpontos rácson vannak. */
-export function insertBox(place: InsertPlace, picture: { width: number; height: number }, width: number, height: number): Box {
+export function insertBox(place: InsertPlace, picture: { width: number; height: number }, width: number, height: number, spot?: InsertSpot): Box {
   if (place === 'full') return { x: 0, y: 0, width: even(width), height: even(height) };
   const portrait = height > width;
+  if (place === 'free' && spot) {
+    // Álló képen ugyanaz a bevágás nagyobb részt kap, különben olvashatatlanul kicsi lenne.
+    const wide = Math.min(1, spot.size * (portrait ? 1.4 : 1)) * width;
+    const scale = Math.min(wide / picture.width, height / picture.height);
+    const [w, h] = [even(picture.width * scale), even(picture.height * scale)];
+    return { x: even(within(spot.x * width - w / 2, w, width)), y: even(within(spot.y * height - h / 2, h, height)), width: w, height: h };
+  }
   const scale = Math.min((width * (portrait ? 0.44 : 0.32)) / picture.width, (height * (portrait ? 0.3 : 0.42)) / picture.height);
   const [w, h] = [even(picture.width * scale), even(picture.height * scale)];
   const margin = Math.min(width, height) * 0.045;
