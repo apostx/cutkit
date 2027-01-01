@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlacedSegment } from '../audio/pcm';
-import { formatBytes, formatTime } from '../model/format';
+import { formatTime } from '../model/format';
 import type { PlacedTitle } from '../model/titles';
 import type { Source } from '../model/types';
-import { writeCaptions } from '../speech/client';
-import type { Line } from '../speech/lines';
-import { MODEL_BYTES, hasModel, removeModel } from '../speech/model';
-import type { CaptionStep } from '../speech/worker';
+import { transcribe } from '../speech/client';
+import { toLines, type Line } from '../speech/lines';
+import { SpeechGate, SpeechInfo, useSpeech } from './SpeechModule';
 import { Icon } from './icons';
 
 interface Props {
@@ -23,18 +22,10 @@ interface Props {
   onBusy: (busy: boolean) => void;
 }
 
-/** Munka közben kb. 2,5 GB memória kell. A böngésző legfeljebb 8 GB-ot árul el, és nem mindegyik mondja meg. */
-const smallMemory = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8;
-
-const STEPS: Record<CaptionStep, string> = {
-  download: 'Letöltöm a beszédfelismerőt',
-  prepare: 'Elindítom a beszédfelismerőt',
-  write: 'Leírom, mi hangzik el',
-};
-
 export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onClear, onSeek, onBusy }: Props) {
-  const [ready, setReady] = useState<boolean | null>(null);
-  const [step, setStep] = useState<{ name: CaptionStep; ratio: number } | null>(null);
+  const ready = useSpeech().name === 'ready';
+  /** 0–1: hol tart a leírás; null, ha nem fut. */
+  const [step, setStep] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [silent, setSilent] = useState(false);
   const running = useRef<AbortController | null>(null);
@@ -42,20 +33,18 @@ export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onC
   /** Most készült el: odagörgetünk, mert a lista a gomb helyén, a lap alján jelenik meg. */
   const fresh = useRef(false);
 
-  useEffect(() => {
-    void hasModel().then(setReady);
-    return () => running.current?.abort();
-  }, []);
+  useEffect(() => () => running.current?.abort(), []);
 
   const write = async () => {
     const abort = new AbortController();
     running.current = abort;
     setError(null);
     setSilent(false);
-    setStep({ name: ready ? 'prepare' : 'download', ratio: 0 });
+    setStep(0);
     onBusy(true);
     try {
-      const found = await writeCaptions(sound, sources, abort.signal, (name, ratio) => setStep({ name, ratio }));
+      const { words, total } = await transcribe(sound, sources, abort.signal, setStep);
+      const found = toLines(words, total);
       setSilent(found.length === 0);
       fresh.current = true;
       onLines(found);
@@ -66,13 +55,12 @@ export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onC
         running.current = null;
         setStep(null);
         onBusy(false);
-        void hasModel().then(setReady);
       }
     }
   };
 
   useEffect(() => {
-    if (!fresh.current || step || !list.current) return;
+    if (!fresh.current || step !== null || !list.current) return;
     fresh.current = false;
     list.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [step, lines]);
@@ -89,22 +77,19 @@ export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onC
     <section className="captions" aria-label="Felirat">
       <h3>Felirat</h3>
       {error && <p className="error" role="alert">{error}</p>}
-      {step ? (
+      {step !== null ? (
         <>
-          <p className="note" aria-live="polite">
-            {STEPS[step.name]}{step.name === 'download' ? `: ${formatBytes(step.ratio * MODEL_BYTES)} / ${formatBytes(MODEL_BYTES)}. Ez csak egyszer kell.` : '…'}
-          </p>
-          <progress max={1} value={step.name === 'prepare' ? undefined : step.ratio} aria-label="Felirat állapota" />
+          <p className="note" aria-live="polite">{step === 0 ? 'Elindítom a beszédfelismerőt…' : 'Leírom, mi hangzik el…'}</p>
+          <progress max={1} value={step === 0 ? undefined : step} aria-label="Felirat állapota" />
           <button type="button" className="choice" onClick={cancel}>Mégse</button>
         </>
       ) : lines.length === 0 ? (
         <>
           <p className="note">
             {silent ? 'Ebben a részletben nem hallottam beszédet.' : 'Leírom, mit mondasz, és a szöveg a képre kerül. Utána át kell nézned: nagyjából minden hatodik szó hibás.'}
-            {ready === false && ` Első alkalommal letöltök hozzá ${formatBytes(MODEL_BYTES)}-ot a Hugging Face oldaláról. A hangod nem hagyja el a gépedet.`}
-            {smallMemory && ' Ezen a gépen kevés lehet a memória; előtte zárd be a többi lapot.'}
           </p>
-          <button type="button" className="choice" disabled={ready === null} onClick={write}><Icon name="captions" size={20} />Felirat készítése</button>
+          <button type="button" className="choice" disabled={!ready} onClick={write}><Icon name="captions" size={20} />Felirat készítése</button>
+          <SpeechGate />
         </>
       ) : (
         <>
@@ -121,17 +106,12 @@ export function CaptionPanel({ sound, sources, lines, time, onLines, onText, onC
             ))}
           </ol>
           <div className="caption-tools">
-            <button type="button" className="choice" onClick={write}>Újra leírom</button>
+            <button type="button" className="choice" disabled={!ready} onClick={write}>Újra leírom</button>
             <button type="button" className="choice" onClick={onClear}><Icon name="trash" size={18} />Felirat törlése</button>
           </div>
         </>
       )}
-      {!step && (
-        <p className="note small">
-          Beszédfelismerő: <a href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3" target="_blank" rel="noreferrer">NVIDIA Parakeet TDT 0.6b v3</a> (CC BY 4.0).
-          {ready && <> <button type="button" className="link" onClick={() => void removeModel().then(() => setReady(false))}>Törlöm a gépről ({formatBytes(MODEL_BYTES)})</button></>}
-        </p>
-      )}
+      <SpeechInfo />
     </section>
   );
 }

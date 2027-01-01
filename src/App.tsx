@@ -11,6 +11,7 @@ import { LogoDialog } from './components/LogoDialog';
 import { CoverDialog } from './components/CoverDialog';
 import { InsertDialog } from './components/InsertDialog';
 import { TitleDialog } from './components/TitleDialog';
+import { SpeechPill } from './components/SpeechModule';
 import { SpeedDialog } from './components/SpeedDialog';
 import { SilenceDialog } from './components/SilenceDialog';
 import { Start } from './components/Start';
@@ -100,8 +101,15 @@ export function App() {
   projectRef.current = project;
   const clipsRef = useRef(clips);
   clipsRef.current = clips;
+  /**
+   * A lejátszófej pontos helye. Csak akkor írjuk, amikor a fej mozdul: a `time` állapot késhet, és ha kirajzoláskor
+   * onnan másolnánk vissza, két gyors léptetés közül az egyik elveszne.
+   */
   const timeRef = useRef(time);
-  timeRef.current = time;
+  const moveHead = useCallback((to: number) => {
+    timeRef.current = to;
+    setTime(to);
+  }, []);
   const sourcesRef = useRef(library);
   sourcesRef.current = library;
   const musicPlayer = useRef<MusicPlayer | null>(null);
@@ -140,7 +148,7 @@ export function App() {
   /** Módosítás az idősávon; `at` a lejátszófej új helye. */
   const commit = useCallback((next: Clip[], at?: number) => {
     setMessage(null);
-    if (at !== undefined) setTime(Math.min(Math.max(at, 0), totalDuration(next)));
+    if (at !== undefined) moveHead(Math.min(Math.max(at, 0), totalDuration(next)));
     change({ clips: next });
     unsaved.current = next.length > 0;
   }, [change]);
@@ -184,7 +192,7 @@ export function App() {
     setMissing(null);
     projectId.current = saved.id;
     setSources(found);
-    setTime(Math.min(saved.time, totalDuration(saved.clips)));
+    moveHead(Math.min(saved.time, totalDuration(saved.clips)));
     if (saved.music && !song) setMessage('A háttérzene fájlja nem maradt meg, válaszd ki újra.');
     dispatch({ type: 'open', project: restoreProject(saved, song) });
   }, []);
@@ -200,7 +208,7 @@ export function App() {
     setThumbs(new ThumbStore());
     setSaved(false);
     setSpeech(new Map());
-    setTime(0);
+    moveHead(0);
     dispatch({ type: 'open', project: null });
     refreshRecent();
   };
@@ -345,6 +353,7 @@ export function App() {
       timeline.current?.setTime(t);
       // Tizedmásodpercnél sűrűbben nem kell újrarajzolni a felületet.
       if (!p.isPlaying || Math.floor(t * 10) !== Math.floor(timeRef.current * 10)) setTime(t);
+      timeRef.current = t;
     };
     const m = new MusicPlayer();
     musicPlayer.current = m;
@@ -529,7 +538,8 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (dialog || clipsRef.current.length === 0) return;
+      // Magát az oldalt kérdezzük: a bezárásról a böngésző csak később szól, addig a `dialog` állapot még a régi.
+      if (document.querySelector('dialog[open]') || clipsRef.current.length === 0) return;
       const ctrl = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (ctrl && key === 'z') (event.shiftKey ? actions.redo : actions.undo)();
@@ -548,7 +558,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, dialog, toggle]);
+  }, [actions, toggle]);
 
   const pick = () => {
     // Gépen olyan választót nyitunk, ami hivatkozást is ad a fájlra, így legközelebb magától megnyílik.
@@ -609,6 +619,7 @@ export function App() {
         <p className="summary">
           {usedSources[0] && `${usedSources[0].name}${usedSources.length > 1 ? ` és még ${usedSources.length - 1} videó` : ''} · ${resolutionLabel(usedSources[0].width, usedSources[0].height)}${saved ? ' · automatikusan mentve' : ''}`}
         </p>
+        <SpeechPill onOpen={() => { pause(); setDialog('export'); }} />
         <button type="button" className="icon-btn" aria-label="Visszavonás" disabled={history.past.length < 2} onClick={actions.undo}><Icon name="undo" /></button>
         <button type="button" className="icon-btn" aria-label="Mégis" disabled={history.future.length === 0} onClick={actions.redo}><Icon name="redo" /></button>
         <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => { pause(); setDialog('export'); }}>

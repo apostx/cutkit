@@ -3,32 +3,36 @@ import { placedLength, renderPcm, soundDuration, type PlacedSegment } from '../a
 import { RATE } from '../audio/loudness';
 import { findSilences, silenceMeter } from '../audio/silence';
 import { openSource, type SourceFile } from '../media/open';
-import { snapWords, toLines, type Line } from './lines';
+import type { Range } from '../audio/silence';
+import { snapWords } from './lines';
 import { loadModel } from './model';
 import { Recognizer, SPEECH_RATE, toWords, type Word } from './recognizer';
 import { Thirds, chunks } from './sound';
 
-export interface CaptionJob {
+export interface TranscribeJob {
+  type: 'transcribe';
   sound: PlacedSegment[];
   files: ({ id: string } & SourceFile)[];
 }
-export type CaptionStep = 'download' | 'prepare' | 'write';
-export type CaptionMessage =
-  | { type: 'step'; step: CaptionStep; ratio: number }
-  | { type: 'done'; lines: Line[] }
+/** Letöltés előre, vagy egy részlet leírása a már letöltött modellel. */
+export type SpeechRequest = { type: 'download' } | TranscribeJob;
+export type SpeechMessage =
+  | { type: 'step'; ratio: number }
+  | { type: 'words'; words: Word[]; silences: Range[]; total: number }
+  | { type: 'downloaded' }
   | { type: 'error'; message: string };
 
-const send = (message: CaptionMessage) => self.postMessage(message);
+const send = (message: SpeechMessage) => self.postMessage(message);
 let last = 0;
-const progress = (step: CaptionStep, ratio: number) => {
+const progress = (ratio: number) => {
   const now = performance.now();
   if (now - last < 100 && ratio < 1) return;
   last = now;
-  send({ type: 'step', step, ratio });
+  send({ type: 'step', ratio });
 };
 
 /** A részlet hangja 16 kHz-en, egy csatornán, és benne a szünetek. */
-async function listen({ sound, files }: CaptionJob) {
+async function listen({ sound, files }: TranscribeJob) {
   const media = new Map(await Promise.all(files.map(async ({ id, ...source }) => [id, await openSource(source)] as const)));
   const audible = sound.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
   for (const { sourceId } of audible) {
@@ -52,22 +56,24 @@ async function listen({ sound, files }: CaptionJob) {
   return { speech, silences: findSilences(meter.energies, (t) => audible.some((s) => t >= s.outStart && t < s.outStart + placedLength(s))) };
 }
 
-self.onmessage = async ({ data }: MessageEvent<CaptionJob>) => {
+self.onmessage = async ({ data }: MessageEvent<SpeechRequest>) => {
   try {
+    if (data.type === 'download') {
+      await loadModel(progress, new AbortController().signal);
+      return send({ type: 'downloaded' });
+    }
     const { speech, silences } = await listen(data);
     // Megszakításkor a teljes szál leáll, ezért itt nincs mit külön leállítani; a félkész letöltés megmarad.
-    const files = await loadModel((ratio) => progress('download', ratio), new AbortController().signal);
-    send({ type: 'step', step: 'prepare', ratio: 0 });
+    const files = await loadModel(() => {}, new AbortController().signal);
     const recognizer = await Recognizer.load(ort, files);
     const total = soundDuration(data.sound);
     const words: Word[] = [];
-    send({ type: 'step', step: 'write', ratio: 0 });
     for (const { from, to } of chunks(total, silences)) {
       const tokens = await recognizer.transcribe(speech.subarray(Math.round(from * SPEECH_RATE), Math.round(to * SPEECH_RATE)));
       words.push(...toWords(tokens, from));
-      send({ type: 'step', step: 'write', ratio: to / total });
+      send({ type: 'step', ratio: to / total });
     }
-    send({ type: 'done', lines: toLines(snapWords(words, silences), total) });
+    send({ type: 'words', words: snapWords(words, silences), silences, total });
   } catch (error) {
     const full = error instanceof DOMException && error.name === 'QuotaExceededError';
     send({

@@ -24,6 +24,7 @@ const paths = {
   undo: <><path d="M8 5 4 9l4 4" /><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3" /></>,
   redo: <><path d="m16 5 4 4-4 4" /><path d="M20 9H10a5.5 5.5 0 0 0 0 11h3" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
+  download: <><path d="M12 3v10m-4-4 4 4 4-4" /><path d="M4 15v5h16v-5" /></>,
   save: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   share: <path d="M12 15V4m-4.5 4L12 3.5 16.5 8M6 12H5v8.5h14V12h-1" />,
   play: <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />,

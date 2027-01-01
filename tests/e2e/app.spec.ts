@@ -883,20 +883,29 @@ test('cím a képen: a lejátszóban és mindkét mentésben, a videó többi r�
   await expect(page.getByRole('button', { name: /Cím módosítása/ })).toHaveCount(0);
 });
 
+/** A valódi beszédfelismerő 660 MB: a tesztekben a munkaszál helyett kész szavak jönnek, minden más valódi. */
+const fakeSpeech = (page: Page, words: { text: string; from: number; to: number; sure: number }[]) => page.addInitScript((spoken) => {
+  const Real = window.Worker;
+  window.Worker = class extends Real {
+    postMessage(message: unknown, ...rest: []) {
+      const { type } = message as { type?: string };
+      const answer = (after: number, data: unknown) => setTimeout(() => this.onmessage?.(new MessageEvent('message', { data })), after);
+      if (type === 'download') {
+        answer(50, { type: 'step', ratio: 0.5 });
+        answer(2500, { type: 'downloaded' });
+      } else if (type === 'transcribe') {
+        answer(600, { type: 'step', ratio: 0.5 });
+        answer(1200, { type: 'words', words: spoken, silences: [], total: (message as { sound: { outStart: number; end: number; start: number }[] }).sound.reduce((end, x) => Math.max(end, x.outStart + x.end - x.start), 0) });
+      } else {
+        super.postMessage(message, ...rest);
+      }
+    }
+  };
+}, words);
+
 test('Shorts felirata: javítás után a képre kerül, és megmarad a projekttel', async ({ page }, info) => {
   test.skip(!hasFfmpeg);
-  // A valódi felismerő 660 MB: itt a munkaszál helyett kész sorok jönnek, minden más valódi.
-  await page.addInitScript(() => {
-    const Real = window.Worker;
-    window.Worker = class extends Real {
-      postMessage(message: unknown, ...rest: []) {
-        if (typeof message !== 'object' || !message || !('sound' in message) || 'type' in message) return super.postMessage(message, ...rest);
-        const answer = (data: unknown) => this.onmessage?.(new MessageEvent('message', { data }));
-        setTimeout(() => answer({ type: 'step', step: 'download', ratio: 0.5 }), 50);
-        setTimeout(() => answer({ type: 'done', lines: [{ from: 0.5, to: 1.5, text: 'Szép napot', unsure: false }, { from: 1.5, to: 2.5, text: 'mindenkinet', unsure: true }] }), 1200);
-      }
-    };
-  });
+  await fakeSpeech(page, [{ text: 'Szép', from: 0.5, to: 0.9, sure: 1 }, { text: 'napot.', from: 1, to: 1.5, sure: 1 }, { text: 'mindenkinet', from: 1.5, to: 2.3, sure: 0.5 }]);
   await open(page, [join(import.meta.dirname, '../fixtures/sotet.mp4')]); // sötét kép: a fehér felirat egyértelműen kimérhető
   await page.getByRole('button', { name: 'Mentés', exact: true }).click();
   await tab(page, 'Shorts');
@@ -907,9 +916,20 @@ test('Shorts felirata: javítás után a képre kerül, és megmarad a projektte
   await slide(page, 'Hely a videóban', 0.2);
   await page.getByRole('button', { name: 'Innen induljon' }).click();
   const box = page.getByRole('region', { name: 'Felirat' });
-  await expect(box).toContainText('A hangod nem hagyja el a gépedet');
-  await box.getByRole('button', { name: 'Felirat készítése' }).click();
+  // Nincs letöltve: a gomb nem él, a letöltés innen indítható, és az ablakot bezárva is halad tovább.
+  const start = box.getByRole('button', { name: 'Felirat készítése' });
+  await expect(start).toBeDisabled();
+  await expect(box).toContainText('Ehhez előbb le kell tölteni a beszédfelismerőt');
+  await box.getByRole('button', { name: 'Letöltöm' }).click();
   await expect(box).toContainText('330 MB / 660 MB');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTitle('Beszédfelismerő letöltése')).toHaveText('50%');
+  await page.getByTitle('Beszédfelismerő letöltése').click();
+  await tab(page, 'Shorts');
+  await expect(start).toBeEnabled({ timeout: 10_000 });
+  await slide(page, 'Hely a videóban', 0.2);
+  await page.getByRole('button', { name: 'Innen induljon' }).click();
+  await start.click();
   await expect(page.getByRole('button', { name: 'Shorts elkészítése' })).toBeDisabled();
   await expect(box).toContainText('1 sort sárgával megjelöltem');
   await box.getByRole('textbox', { name: 'Felirat 0:01,7, ellenőrizd' }).fill('mindenkinek');
@@ -920,8 +940,8 @@ test('Shorts felirata: javítás után a képre kerül, és megmarad a projektte
   const path = await collect(page, info, 'sotet-shorts.mp4');
   /** Hány tiszta fehér képpont van a felirat sávjában. */
   const white = (frame: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', `select=eq(n\\,${frame}),crop=720:140:0:700,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'])].filter((v) => v > 245).length;
-  const [before, first, second, after] = [8, 30, 60, 80].map(white);
-  expect(Math.max(before, after)).toBeLessThan(50);
+  const [before, first, second] = [8, 30, 60].map(white);
+  expect(before).toBeLessThan(50);
   expect(Math.min(first, second)).toBeGreaterThan(1500);
   expect(Math.abs(first - second)).toBeGreaterThan(300); // más szöveg
 

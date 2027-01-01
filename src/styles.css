@@ -224,6 +224,13 @@ button:disabled { cursor: default; }
 .bookend-tools .choice.strong { background: var(--primary); color: #fff; }
 .choice:disabled { opacity: 0.5; }
 .mini-stage .crop canvas { position: absolute; }
+.module { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 14px; padding: 14px 16px; border-radius: 16px; border: 2px dashed var(--line); background: var(--surface); }
+.module > div { display: flex; flex-direction: column; gap: 6px; }
+.module span { color: var(--muted); font-size: 0.9375rem; }
+.module .btn, .module .choice { padding: 0 16px; }
+@media (max-width: 520px) { .module { grid-template-columns: auto 1fr; } .module > button { grid-column: 1 / -1; } }
+.pill { position: relative; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; border: 0; border-radius: 18px; overflow: hidden; background: var(--surface); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill-bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--primary); }
 .captions { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; border-radius: 16px; background: var(--sunken); }
 .captions h3 { margin: 0; font-size: 1.0625rem; font-weight: 700; }
 .captions .choice { background: var(--surface); }
