@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { placeSound, sliceSound } from '../audio/pcm';
 import { isPhone } from '../device';
 import { formatBytes, formatTime } from '../model/format';
-import { LONGEST_SHORT, cropAround, cropWindow, shortSize } from '../model/shorts';
-import { mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
+import { compilePath, pathAt, setPoint, shiftPath } from '../model/path';
+import { LONGEST_SHORT, cropAt, cropWindow, shortSize } from '../model/shorts';
+import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, placeTitles, sliceTitles } from '../model/titles';
 import { sliceRange } from '../model/inserts';
 import { StageLayer } from '../player/StageLayer';
@@ -13,7 +14,7 @@ import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, framePath, onFramePath, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -24,7 +25,20 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const length = Math.max(0, to - from);
   const first = sources.get(mainSourceId(part.length ? part : clips))!;
   const window = cropWindow(first.width, first.height);
-  const position = cropAround(x, window.width);
+  const path = useMemo(() => compilePath(framePath, clips), [framePath, clips]);
+  const crop = { x, ...(path.length > 0 && { path }) };
+  const position = cropAt(crop, now, window.width);
+  const center = pathAt(path, now, true)?.x ?? x;
+  /** A keret helye: egyetlen hely, vagy ha mozog, egy pont az adott pillanatban. */
+  const aim = (to: number) => {
+    const here = locate(clips, now);
+    if (framePath.length === 0 || !here) return setX(to);
+    onFramePath(setPoint(framePath, { sourceId: clips[here.index].sourceId, time: here.sourceTime, x: to, y: 0.5 }), 'keret');
+  };
+  const moving = (on: boolean) => {
+    const here = locate(clips, now);
+    onFramePath(on && here ? [{ sourceId: clips[here.index].sourceId, time: here.sourceTime, x, y: 0.5 }] : []);
+  };
   const size = shortSize(first);
   const used = [...new Set(part.map((c) => sources.get(c.sourceId)!))];
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
@@ -55,13 +69,21 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
 
   return (
     <>
-      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} onPoint={window.width < 1 ? setX : undefined}>
+      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 ? aim : undefined}>
         <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} /></span>
       </MiniPlayer>
       {window.width < 1 && (
         <label className="slide">
           <span>Keret helye</span>
-          <input type="range" min={0} max={1} step={0.01} value={x} onChange={(e) => setX(Number(e.target.value))} />
+          <input type="range" min={0} max={1} step={0.01} value={center} onChange={(e) => aim(Number(e.target.value))} />
+        </label>
+      )}
+      {window.width < 1 && (
+        <label className="check">
+          <input type="checkbox" checked={framePath.length > 0} onChange={(e) => moving(e.target.checked)} />
+          <span><strong>Mozgó keret</strong><span>{framePath.length > 0
+            ? `Tekerj oda, ahol máshol vagy a képen, és koppints magadra. Eddig ${framePath.length} pont, köztük magától mozog.`
+            : 'Ha mozogsz a képen, a keret követhet az általad megadott pontokon át.'}</span></span>
         </label>
       )}
       <div className="range">
@@ -87,10 +109,11 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
         </p>
         <button type="button" className="btn primary big" disabled={!canEncode || problem !== null || segments.length === 0 || writing}
           onClick={() => start({
-            segments, sources, estimate, enhance, music, titles: shownTitles, inserts: sliceRange(inserts, from, to), picture: picture && canPicture, smart: false,
+            segments, sources, estimate, enhance, music, titles: shownTitles, inserts: sliceRange(inserts, from, to),
+            covers: sliceRange(covers, from, to).map((c) => ({ ...c, path: shiftPath(c.path, from) })), picture: picture && canPicture, smart: false,
             fileName: `${first.name}-shorts.mp4`,
             zoom: zooming ? zoom : null,
-            precise: { ...size, bitrate, crop: { x: position } },
+            precise: { ...size, bitrate, crop: { x, ...(path.length > 0 && { path: shiftPath(path, from) }) } },
           })}>
           Shorts elkészítése
         </button>

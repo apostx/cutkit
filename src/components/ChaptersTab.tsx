@@ -6,7 +6,7 @@ import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 import { Icon } from './icons';
 
-export function ChaptersTab({ clips, sources, time, value, onChange }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void }) {
+export function ChaptersTab({ clips, sources, time, covers, value, onChange }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void }) {
   const [now, setNow] = useState(time);
   const [copied, setCopied] = useState(false);
   const list = useMemo(() => placeChapters(value, clips), [value, clips]);
@@ -36,7 +36,7 @@ export function ChaptersTab({ clips, sources, time, value, onChange }: SaveProps
 
   return (
     <>
-      <MiniPlayer clips={clips} sources={sources} time={now} onTime={setNow} />
+      <MiniPlayer clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} />
       <button type="button" className="choice" disabled={taken} onClick={add}><Icon name="plus" size={20} />Új fejezet itt: {formatTime(now, false)}</button>
       <ul className="chapters">
         {list.map(({ id, at, title }, i) => (

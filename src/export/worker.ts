@@ -162,6 +162,7 @@ async function start(job: ExportJob) {
       music: job.music,
       titles: job.titles,
       inserts: job.inserts,
+      covers: job.covers,
       sounds: job.sounds,
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
       onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),

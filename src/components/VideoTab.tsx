@@ -32,7 +32,7 @@ export function bitrateFor(width: number, height: number, frameRate: number, sou
 }
 
 export function VideoTab({
-  clips, sources, time, zoom, onZoom, music, titles, inserts, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
+  clips, sources, time, zoom, onZoom, music, titles, inserts, covers, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
 }: SaveProps & SaveSettings) {
   const [fast, setFast] = useState<FastCheck | null>(null);
   const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
@@ -47,9 +47,9 @@ export function VideoTab({
   useEffect(() => {
     let stale = false;
     setFast(null);
-    checkFast(segments, sources, [...titles, ...inserts]).then((result) => { if (!stale) setFast(result); });
+    checkFast(segments, sources, [...titles, ...inserts, ...covers]).then((result) => { if (!stale) setFast(result); });
     return () => { stale = true; };
-  }, [segments, sources, titles, inserts]);
+  }, [segments, sources, titles, inserts, covers]);
 
   const jumps = countJumps(segments);
   const zooming = zoom.on && jumps > 0 && canPicture && canEncode;
@@ -72,7 +72,7 @@ export function VideoTab({
     : ((bitrate + 192_000) * duration) / 8;
 
   const save = () => start({
-    segments, sources, estimate, enhance, picture, music, titles, inserts,
+    segments, sources, estimate, enhance, picture, music, titles, inserts, covers,
     fileName: `${main.name}-vagott.mp4`,
     zoom: zooming ? zoom : null,
     precise: mode === 'precise' ? { ...size, bitrate } : null,

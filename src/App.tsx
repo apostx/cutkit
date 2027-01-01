@@ -3,6 +3,7 @@ import { AddDialog } from './components/AddDialog';
 import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
+import { CoverDialog } from './components/CoverDialog';
 import { InsertDialog } from './components/InsertDialog';
 import { TitleDialog } from './components/TitleDialog';
 import { SpeedDialog } from './components/SpeedDialog';
@@ -20,10 +21,12 @@ import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer, type Change } from './model/history';
 import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
+import { placeCovers } from './model/covers';
 import { insertAt, placeInserts } from './model/inserts';
 import { placeTitles, titleAt } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
+import { CoverLayer } from './player/CoverLayer';
 import { StageLayer } from './player/StageLayer';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
 import { OldTabOpen, deleteProject, findFiles, findSong, listProjects, loadLibrary, matchSource, restoreProject, saveProject, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
@@ -51,7 +54,7 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -81,7 +84,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath } = project;
   const projectRef = useRef(project);
   projectRef.current = project;
   const clipsRef = useRef(clips);
@@ -92,6 +95,8 @@ export function App() {
   sourcesRef.current = sources;
   const musicPlayer = useRef<MusicPlayer | null>(null);
   const stageLayer = useRef<StageLayer | null>(null);
+  const coverLayer = useRef<CoverLayer | null>(null);
+  const [editedCover, setEditedCover] = useState<string | null>(null);
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -318,6 +323,7 @@ export function App() {
     p.onTime = (t) => {
       musicPlayer.current?.sync(t);
       stageLayer.current?.draw(t, p.isPlaying);
+      coverLayer.current?.draw(t, p.visible);
       timeline.current?.setTime(t);
       // Tizedmásodpercnél sűrűbben nem kell újrarajzolni a felületet.
       if (!p.isPlaying || Math.floor(t * 10) !== Math.floor(timeRef.current * 10)) setTime(t);
@@ -332,6 +338,8 @@ export function App() {
     };
     const layer = new StageLayer(node.querySelector('canvas')!);
     stageLayer.current = layer;
+    const hiding = new CoverLayer(node.querySelector('.covers')!);
+    coverLayer.current = hiding;
     p.onSourceError = (id) => setNoPreview((old) => new Set(old).add(id));
     player.current = p;
     return () => {
@@ -339,6 +347,8 @@ export function App() {
       m.destroy();
       musicPlayer.current = null;
       layer.destroy();
+      hiding.destroy();
+      coverLayer.current = null;
       stageLayer.current = null;
       player.current = null;
     };
@@ -367,10 +377,12 @@ export function App() {
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
+  const placedCovers = useMemo(() => placeCovers(covers, clips), [covers, clips]);
   const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
   useEffect(() => {
     stageLayer.current?.set({ titles: placedTitles, inserts: placedInserts, sources }, mainSource ? mainSource.width / mainSource.height : 16 / 9);
   }, [placedTitles, placedInserts, sources, mainSource]);
+  useEffect(() => coverLayer.current?.set(placedCovers, mainSource ? mainSource.width / mainSource.height : 16 / 9), [placedCovers, mainSource]);
 
   /** Videó vagy fotó kiválasztása, ami a kép fölé kerül. */
   const openInsert = async ({ file, handle }: PickedFile) => {
@@ -395,7 +407,7 @@ export function App() {
   };
 
   // Telefonon kevés a videódekódoló: amíg a mentőlap saját lejátszója dolgozik, ez elengedi az övét.
-  const saving = dialog === 'export';
+  const saving = dialog === 'export' || dialog === 'cover';
   useEffect(() => {
     if (!saving || !isPhone()) return;
     player.current?.suspend();
@@ -538,6 +550,8 @@ export function App() {
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
   const atEnd = !position || currentClip!.out - position.sourceTime < 0.001;
+  const openedPlace = placedCovers.find(({ id }) => id === editedCover);
+  const openedCover = openedPlace ? { cover: covers.find(({ id }) => id === editedCover)!, from: openedPlace.from, to: openedPlace.to } : null;
   const openedInsert = placedInserts.find(({ insert }) => insert.id === editedInsert);
   const insertMedia = openedInsert ? sources.get(openedInsert.insert.mediaId) : typeof editedInsert === 'object' ? editedInsert : null;
   const edited = placedTitles.find(({ title }) => title.id === editedTitle);
@@ -564,6 +578,7 @@ export function App() {
       <div className="stage" ref={stage}>
         <video muted />
         <video muted />
+        <div className="covers" />
         <canvas className="titles" />
         {clips.length === 0 && (
           <div className="stage-note"><p>Minden darabot töröltél.</p><button type="button" className="btn" onClick={pick}><Icon name="plus" />Videó hozzáadása</button></div>
@@ -618,12 +633,16 @@ export function App() {
             marks: placedInserts.filter(({ insert }) => (insert.place === 'full') === full)
               .map(({ from, to, insert }) => ({ id: insert.id, from, to, label: sources.get(insert.mediaId)?.name ?? '' })),
           })),
+          { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
         ]}
         onMark={(id) => {
           pause();
           if (titles.some((t) => t.id === id)) {
             setEditedTitle(id);
             setDialog('title');
+          } else if (covers.some((c) => c.id === id)) {
+            setEditedCover(id);
+            setDialog('cover');
           } else {
             setEditedInsert(id);
             setDialog('insert');
@@ -640,7 +659,7 @@ export function App() {
       {notice}
       {dialog === 'add' && (
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
-          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onAdd={addBookend} onClose={() => setDialog(null)} />
+          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('cover'); }} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
         <TitleDialog value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
@@ -670,6 +689,11 @@ export function App() {
           }}
           onRemove={() => change(({ inserts: old }) => ({ inserts: old.filter((i) => i.id !== editedInsert) }))} onClose={() => setDialog(null)} />
       )}
+      {dialog === 'cover' && (
+        <CoverDialog clips={clips} sources={sources} time={time} value={openedCover}
+          onSave={(cover) => change(({ covers: old }) => ({ covers: openedCover ? old.map((c) => (c.id === cover.id ? cover : c)) : [...old, cover] }))}
+          onRemove={() => change(({ covers: old }) => ({ covers: old.filter((c) => c.id !== editedCover) }))} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'music' && (
         <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={pickMusic} onToggle={toggle}
           onVolume={(volume) => change(({ music: old }) => ({ music: old && { ...old, volume } }))} onRemove={() => { pause(); change({ music: null }); }}
@@ -682,7 +706,8 @@ export function App() {
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
-          music={track} titles={placedTitles} inserts={placedInserts} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
+          music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers}
+          framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}
       {dialog === 'bloopers' && (

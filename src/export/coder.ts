@@ -5,6 +5,7 @@ import { rawFrames } from '../media/frames';
 import type { OpenMedia } from '../media/open';
 import { TitleBurner, canBurn } from '../picture/burn';
 import type { TitleRaster } from '../picture/titles';
+import type { PlacedCover } from '../model/covers';
 import type { InsertReel } from './reel';
 import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
@@ -86,7 +87,7 @@ export class BrowserCoder implements FrameCoder {
   }
 
   /** Null, ha nincs mit újrakódolni. Kipróbálja a szóba jövő beállításokat, és az első jót adja. */
-  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = [], reel: InsertReel | null = null): Promise<BrowserCoder | null> {
+  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = [], reel: InsertReel | null = null, covers: readonly PlacedCover[] = []): Promise<BrowserCoder | null> {
     if (!plan.parts.some((p) => p.kind === 'encode')) return null;
     const track = media.get(plan.main)!.video;
     if (!(await track.canDecode())) throw new Unsupported('A böngésző nem tudja kicsomagolni a videót.');
@@ -118,7 +119,10 @@ export class BrowserCoder implements FrameCoder {
         }
         coder.rotation = await track.getRotation();
         coder.reel = reel;
-        if (titles.length || reel) coder.burner = new TitleBurner(titles, coder.colors, coder.visible.width, coder.visible.height, coder.rotation);
+        if (titles.length || reel || covers.length) {
+          coder.burner = new TitleBurner(titles, coder.colors, coder.visible.width, coder.visible.height, coder.rotation);
+          coder.burner.covers = covers;
+        }
         await coder.encoder.flush();
         coder.check();
         if (coder.ready.length === 0) throw new Unsupported('A vágási pont nem olvasható.');

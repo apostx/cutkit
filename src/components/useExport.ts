@@ -7,6 +7,7 @@ import type { PreciseSettings } from '../export/run';
 import { formatBytes } from '../model/format';
 import { clipLength, mainSourceId } from '../model/timeline';
 import type { Segment, Source } from '../model/types';
+import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
@@ -31,6 +32,7 @@ export interface ExportRequest {
   music: MusicTrack | null;
   titles: PlacedTitle[];
   inserts: PlacedInsert[];
+  covers: PlacedCover[];
 }
 
 interface SaveFilePicker {

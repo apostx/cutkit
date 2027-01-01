@@ -12,7 +12,9 @@ import { copyAudio, encodeAudio, type AudioOutput, type MusicTrack } from './aud
 import { analyzePicture } from '../picture/analyze';
 import { NEUTRAL } from '../picture/correction';
 import { PictureRenderer, WHOLE } from '../picture/renderer';
-import { cropWindow, type Crop } from '../model/shorts';
+import type { PlacedCover } from '../model/covers';
+import { cropAt, cropWindow, type Crop } from '../model/shorts';
+import { coverCanvas, coversAt } from '../picture/covers';
 import { splitPainted } from '../model/titles';
 import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
 import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
@@ -45,6 +47,8 @@ export interface RunOptions {
   titles?: TitleRaster[];
   /** Videók és fotók a kép fölött. */
   inserts?: InsertJob[];
+  /** Kitakart részletek a felvételen. */
+  covers?: PlacedCover[];
   /** Hangok a videó hangja mellett. */
   sounds?: SoundJob[];
   /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
@@ -141,10 +145,11 @@ async function exportSmart(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;
   const titles = options.titles ?? [];
   const inserts = options.inserts ?? [];
+  const covers = options.covers ?? [];
   // A hang az eredeti szakaszokkal megy: a címek határán nincs benne vágás.
-  const plan = await planSmart(await snapSegments(splitPainted(segments, [...titles, ...inserts]), media), media);
+  const plan = await planSmart(await snapSegments(splitPainted(segments, [...titles, ...inserts, ...covers]), media), media);
   const reel = inserts.length ? new InsertReel(inserts) : null;
-  const coder = await BrowserCoder.create(plan, media, titles, reel);
+  const coder = await BrowserCoder.create(plan, media, titles, reel, covers);
   try {
     const track = media.get(plan.main)!.video;
     const video = new EncodedVideoPacketSource(plan.codec);
@@ -213,36 +218,50 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const paper = titles.length || reel ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
-  const picturize = (sample: VideoSample): OffscreenCanvas => {
+  const covers = options.covers ?? [];
+  let plain: OffscreenCanvasRenderingContext2D | null = null;
+  /** A kitakarás a felvételhez tartozik, ezért még a kivágás és a közelítés előtt kerül rá. Ha van ilyen, minden kocka ezen az úton megy. */
+  const cover = (sample: VideoSample): OffscreenCanvas | null => {
+    if (covers.length === 0) return null;
+    const { displayWidth: w, displayHeight: h } = sample;
+    if (plain?.canvas.width !== w || plain.canvas.height !== h) plain = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
+    sample.draw(plain, 0, 0, w, h);
+    coverCanvas(plain, coversAt(covers, sample.timestamp, w, h));
+    return plain.canvas;
+  };
+  const picturize = (sample: VideoSample, covered: OffscreenCanvas | null): OffscreenCanvas => {
     while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
     if (portrait) {
       const { displayWidth: w, displayHeight: h } = sample;
       const window = cropWindow(w, h);
       const near = zoomed?.[part] ? ZOOM : 1;
       const [cw, ch] = [(window.width * w) / near, (window.height * h) / near];
-      const left = (w - window.width * w) * crop!.x + (window.width * w - cw) / 2;
+      const left = (w - window.width * w) * cropAt(crop!, sample.timestamp, window.width) + (window.width * w - cw) / 2;
       const top = (h - window.height * h) * 0.5 + (window.height * h - ch) * (options.zoom?.y ?? 0.5);
-      sample.draw(portrait, left, top, cw, ch, 0, 0, width, height);
+      if (covered) portrait.drawImage(covered, left, top, cw, ch, 0, 0, width, height);
+      else sample.draw(portrait, left, top, cw, ch, 0, 0, width, height);
       const canvas = portrait.canvas as OffscreenCanvas;
       return renderer ? renderer.draw(canvas, correction!(sample.timestamp)) : canvas;
     }
-    const frame = sample.toVideoFrame();
+    const frame = covered ?? sample.toVideoFrame();
     try {
       return renderer!.draw(frame, correction?.(sample.timestamp) ?? NEUTRAL, view && zoomed![part] ? view : WHOLE);
     } finally {
-      frame.close();
+      if (!covered) (frame as VideoFrame).close();
     }
   };
   /** A címek a kész képre kerülnek, hogy se a közelítés, se a képjavítás ne érje őket. */
   const process = async (sample: VideoSample) => {
-    if (!paper) return picturize(sample);
-    if (renderer || portrait) paper.drawImage(picturize(sample), 0, 0);
+    const covered = cover(sample);
+    const picture = renderer || portrait ? picturize(sample, covered) : covered;
+    if (!paper) return picture!;
+    if (picture) paper.drawImage(picture, 0, 0, width, height);
     else sample.draw(paper, 0, 0, width, height);
     await reel?.draw(paper, sample.timestamp, width, height);
     drawTitles(paper, titles, sample.timestamp, width, height);
     return paper.canvas as OffscreenCanvas;
   };
-  const redraw = !!(renderer || portrait || paper);
+  const redraw = !!(renderer || portrait || paper || covers.length);
   const video = new VideoSampleSource({
     codec,
     quality,

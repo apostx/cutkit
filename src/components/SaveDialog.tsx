@@ -5,7 +5,9 @@ import type { MusicTrack } from '../export/audio';
 import type { Chapters } from '../model/chapters';
 import { formatBytes, formatRemaining } from '../model/format';
 import { isMuted } from '../model/timeline';
+import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
+import type { PathPoint } from '../model/path';
 import type { PlacedTitle, Title } from '../model/titles';
 import type { Clip, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
@@ -27,6 +29,10 @@ export interface SaveProps {
   music: MusicTrack | null;
   titles: PlacedTitle[];
   inserts: PlacedInsert[];
+  covers: PlacedCover[];
+  /** A Shorts mozgó keretének pontjai; üres, ha egy helyben áll. */
+  framePath: PathPoint[];
+  onFramePath: (points: PathPoint[], merge?: string) => void;
   /** A Shorts felirata, a felvételhez kötve. */
   captions: Title[];
   /** Azonos `merge` jelű módosítások egy lépésben vonhatók vissza. */

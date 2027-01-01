@@ -12,11 +12,14 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Vágások elrejtése** (újrakódoláskor): a kivágott részek helyén váltakozó, 15%-os ráközelítés, így nem ugrik a kép; a helye koppintással állítható, és a lejátszóban is látszik
 - **Gyorsítás:** egy darab 1,5×, 2×, 4× vagy 8× sebességgel. 2×-ig a beszéd hangmagassága megmarad, fölötte a darab néma. Gyors mentésnél csak a felgyorsított rész kódolódik újra
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
+- **Kép vagy videó a képre:** bevágókép teljes képen, vagy kép a képben valamelyik sarokban, miközben az eredeti hang megy tovább; a bevágott videó hangja is bekeverhető. A fotó lassan közelít
+- **Kitakarás:** arc, rendszám vagy más részlet elmosva vagy feketén. A helyét koppintással adod meg, a pontok között magától mozog. Automatikus felismerés nincs
 - **Háttérzene:** MP3, M4A, WAV, OGG vagy FLAC. Beszéd alatt magától lehalkul (közepes hangerőnél 20 dB-lel a beszéd alá), a rövid zene átúsztatva ismétlődik, a végén elhalkul. A lejátszóban is hallatszik, és a kép ettől még újrakódolás nélkül menthető
 - **Állandó intró és outró:** egyszer kell beállítani, utána új videónál magától bekerül (kikapcsolható). Ha más a formátuma, mint a felvételé, H.264, HEVC és VP9 esetén gyors mentésnél csak az intró kódolódik újra, a felvétel érintetlen marad. Legfeljebb 200 MB; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **YouTube-hoz** (a Mentés ablak fülein):
   - *Shorts:* álló, 9:16-os videó a kiválasztott részből, állítható kerettel, legfeljebb 3 perc
   - *Shorts felirata (gépen):* a program leírja, mi hangzik el, soronként javítható, és a képre kerül. A böngészőben fut, a hang nem hagyja el a gépet; egyszer 660 MB-ot tölt le, és kb. 2,5 GB memória kell hozzá. Magyar próbán (FLEURS, 150 felolvasott mondat) a szavak 17,6–18%-a volt hibás; a hibák 60%-át a megjelölt sorokban találni
+  - *Mozgó keret:* a Shorts kerete a megadott pontok között úszik
   - *Bélyegkép:* teljes felbontású JPEG egy képkockából, felirattal és élénkítéssel, 2 MB alatt
   - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak
 - **Automatikus mentés:** az utolsó öt félkész vágás a kezdőlapról folytatható. Gépen, Chrome-ban a videó magától megnyílik; máshol a 200 MB-nál nagyobb fájlt újra ki kell választani

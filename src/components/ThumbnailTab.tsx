@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { locate } from '../model/timeline';
 import { composeThumbnail, encodeThumbnail, thumbnailFrame, type ThumbnailStyle } from '../picture/thumbnail';
+import { coverCanvas, coversAt } from '../picture/covers';
 import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 
-export function ThumbnailTab({ clips, sources, time, canPicture, onReady }: SaveProps & { canPicture: boolean; onReady: (file: File) => void }) {
+export function ThumbnailTab({ clips, sources, time, covers, canPicture, onReady }: SaveProps & { canPicture: boolean; onReady: (file: File) => void }) {
   const [now, setNow] = useState(time);
   const [playing, setPlaying] = useState(false);
   const [style, setStyle] = useState<ThumbnailStyle>({ text: '', position: 'bottom', vivid: false });
@@ -19,6 +20,12 @@ export function ThumbnailTab({ clips, sources, time, canPicture, onReady }: Save
   const source = sources.get(clips[position.index].sourceId)!;
   const at = Math.min(position.sourceTime, clips[position.index].out - 0.01);
   const plain = !style.text.trim() && !style.vivid;
+  /** Amit a videóban kitakart, az a bélyegképen se látsszon. */
+  const covered = async (width?: number) => {
+    const frame = await thumbnailFrame(source, at, width);
+    coverCanvas(frame.getContext('2d')!, coversAt(covers, now, frame.width, frame.height));
+    return frame;
+  };
 
   useEffect(() => {
     if (plain || playing) {
@@ -28,7 +35,7 @@ export function ThumbnailTab({ clips, sources, time, canPicture, onReady }: Save
     let stale = false;
     const timer = setTimeout(async () => {
       const key = `${source.id}@${at.toFixed(3)}`;
-      if (cache.current?.key !== key) cache.current = { key, frame: await thumbnailFrame(source, at, 960) };
+      if (cache.current?.key !== key) cache.current = { key, frame: await covered(960) };
       const picture = await composeThumbnail(cache.current.frame, style);
       if (stale || !canvas.current) return;
       canvas.current.width = picture.width;
@@ -46,7 +53,7 @@ export function ThumbnailTab({ clips, sources, time, canPicture, onReady }: Save
     setBusy(true);
     setError(null);
     try {
-      const blob = await encodeThumbnail(await composeThumbnail(await thumbnailFrame(source, at), style));
+      const blob = await encodeThumbnail(await composeThumbnail(await covered(), style));
       onReady(new File([blob], `${source.name}-belyegkep.jpg`, { type: 'image/jpeg' }));
     } catch (problem) {
       setError((problem as Error).message);
@@ -56,7 +63,7 @@ export function ThumbnailTab({ clips, sources, time, canPicture, onReady }: Save
 
   return (
     <>
-      <MiniPlayer clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying}>
+      <MiniPlayer clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} onPlaying={setPlaying}>
         <canvas ref={canvas} className="cover" style={{ visibility: shown === now ? 'visible' : 'hidden' }} />
       </MiniPlayer>
       <label className="field">

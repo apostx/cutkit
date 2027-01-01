@@ -1,4 +1,6 @@
+import type { PlacedCover } from '../model/covers';
 import { titleMotion } from '../model/titles';
+import { coverPlanes, coversAt } from './covers';
 import { dropPixels, type TitleRaster } from './titles';
 import { toI420 } from './yuv';
 
@@ -42,6 +44,8 @@ export function turnRaster(raster: TitleRaster, turn: number, width: number, hei
  */
 export class TitleBurner {
   private readonly layers: Layer[];
+  /** Kitakart részletek, minden más alatt. */
+  covers: readonly PlacedCover[] = [];
 
   /** A méret a tárolt képé, forgatás előtt. */
   constructor(rasters: readonly TitleRaster[], private readonly colors: VideoColorSpaceInit, private readonly width: number, private readonly height: number, private readonly turn: number) {
@@ -68,10 +72,13 @@ export class TitleBurner {
       const motion = titleMotion(layer, time);
       return motion ? [{ layer, motion }] : [];
     });
-    if (shown.length === 0) return frame;
+    const [w, h] = this.turn % 180 === 0 ? [this.width, this.height] : [this.height, this.width];
+    const hidden = coversAt(this.covers, time, w, h);
+    if (shown.length === 0 && hidden.length === 0) return frame;
     try {
       const data = new Uint8Array(frame.allocationSize());
       const layout = await frame.copyTo(data);
+      coverPlanes(data, layout, frame.format!, hidden, { width: this.width, height: this.height, turn: this.turn, fullRange: this.colors.fullRange === true });
       const drop = (amount: number) => dropPixels(amount, this.width, this.height);
       for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha, drop(motion.drop));
       const { width, height } = frame.visibleRect!;

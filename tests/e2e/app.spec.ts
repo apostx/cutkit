@@ -1022,6 +1022,95 @@ test('bevágókép: videó teljes képen és fotó a sarokban, mindkét mentésb
   await expect(mark).toBeVisible();
 });
 
+test('kitakarás: a pontok között mozog, mellette a kép érintetlen, és a bélyegképen is ott van', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  const film = join(import.meta.dirname, '../../public/minta.mp4');
+  await open(page, [film]);
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Kitakarás' }).click();
+  const dialog = page.getByRole('dialog');
+  const stage = dialog.locator('.mini-stage');
+  const tap = async (x: number, y: number) => {
+    // Szándékosan nem görgetünk oda: a képnek a gombok használata után is elérhetőnek kell lennie.
+    const box = (await stage.boundingBox())!;
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+  };
+  await slide(page, 'Hely a videóban', 8.5);
+  await tap(0.3, 0.5);
+  await page.getByRole('button', { name: 'Innen induljon' }).click();
+  await slide(page, 'Hely a videóban', 10.5);
+  await tap(0.7, 0.5);
+  await page.getByRole('button', { name: 'Eddig tartson' }).click();
+  await expect(dialog).toContainText('Eddig 2 pont');
+  await page.getByRole('button', { name: 'Szögletes (rendszám)' }).click();
+  await page.getByRole('button', { name: 'Feketén' }).click();
+  await slide(page, 'Méret', 0.2);
+  await expect(stage.locator('.covers div')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.getByRole('button', { name: 'Kitakarás módosítása: Kitakarás' })).toBeVisible();
+
+  const fast = info.outputPath('gyors.mp4');
+  writeFileSync(fast, readFileSync(await save(page, info, 'Gyors', 'minta-vagott.mp4')));
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  const precise = await save(page, info, 'Újrakódolás', 'minta-vagott.mp4');
+  const [original, got] = [md5s(film), md5s(fast)];
+  expect(got).toHaveLength(original.length);
+  expect(got.slice(0, 240)).toEqual(original.slice(0, 240)); // a 240. kulcskockától kódol újra
+  for (const path of [fast, precise]) {
+    // 256×128-as fekete téglalap; 9 mp-nél negyedúton (x = 0,4), 10 mp-nél háromnegyedúton (x = 0,6) jár.
+    for (const [frame, x] of [[270, 0.4], [300, 0.6]]) {
+      const center = Math.round(x * 1280);
+      for (const [dx, dy] of [[-120, -58], [108, -58], [-120, 46], [0, 0]]) {
+        expect(Math.max(...colorAt(path, frame, `12:12:${center + dx}:${360 + dy}`))).toBeLessThan(25);
+      }
+      for (const dx of [-160, 148]) expect(Math.max(...colorAt(path, frame, `12:12:${center + dx}:360`))).toBeGreaterThan(40);
+    }
+  }
+  expect(alike(fast, 285, film, 285, '1280:270:0:0')).toBeGreaterThan(42);
+
+  await page.getByRole('button', { name: 'Mást is mentek' }).click();
+  await tab(page, 'Bélyegkép');
+  await slide(page, 'Hely a videóban', 9);
+  await page.getByRole('button', { name: 'Bélyegkép elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a bélyegkép' })).toBeVisible({ timeout: 15_000 });
+  const dark = await page.locator('img.result').evaluate((el: HTMLImageElement) => {
+    const context = new OffscreenCanvas(1280, 720).getContext('2d')!;
+    context.drawImage(el, 0, 0);
+    return [512, 800].map((x) => Math.max(...context.getImageData(x, 360, 1, 1).data.slice(0, 3)));
+  });
+  expect(dark[0]).toBeLessThan(25);
+  expect(dark[1]).toBeGreaterThan(40);
+});
+
+test('Shorts mozgó kerettel: a megadott pontok között úszik', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const film = join(import.meta.dirname, '../../public/minta.mp4');
+  await open(page, [film]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Shorts');
+  await slide(page, 'Hely a videóban', 5);
+  await page.getByRole('button', { name: 'Innen induljon' }).click();
+  await slide(page, 'Keret helye', 0.3);
+  await page.getByRole('checkbox', { name: /Mozgó keret/ }).check();
+  await slide(page, 'Hely a videóban', 7);
+  await slide(page, 'Keret helye', 0.7);
+  await page.getByRole('button', { name: 'Eddig tartson' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Eddig 2 pont');
+  await page.getByRole('button', { name: 'Shorts elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 25_000 });
+  const path = await collect(page, info, 'minta-shorts.mp4');
+  const likeness = (out: number, x: number) => {
+    const graph = `[0:v]select=eq(n\\,${out}),setpts=0,scale=360:640[a];[1:v]select=eq(n\\,${150 + out}),crop=405:720:${Math.round(x * 1280 - 202.5)}:0,scale=360:640,setpts=0[b];[a][b]psnr`;
+    const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-i', path, '-i', film, '-filter_complex', graph, '-f', 'null', '-'], { encoding: 'utf8' });
+    return Number(/PSNR.*average:([\d.]+)/.exec(stderr)![1]);
+  };
+  for (const [frame, x] of [[1, 0.3], [30, 0.5], [58, 0.7]]) {
+    expect(likeness(frame, x)).toBeGreaterThan(26);
+    expect(likeness(frame, x + 0.06)).toBeLessThan(likeness(frame, x));
+  }
+});
+
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
   test.skip(info.project.name !== 'telefon');
   await open(page);

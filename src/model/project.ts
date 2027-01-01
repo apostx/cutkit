@@ -1,5 +1,7 @@
 import { NO_CHAPTERS, type Chapters } from './chapters';
+import type { Cover } from './covers';
 import type { Insert } from './inserts';
+import type { PathPoint } from './path';
 import type { Title } from './titles';
 import type { Clip, Music } from './types';
 import { NO_ZOOM, type Zoom } from './zoom';
@@ -15,6 +17,9 @@ export interface Project {
   music: Music | null;
   /** Videók és fotók a kép fölött. */
   inserts: Insert[];
+  covers: Cover[];
+  /** A Shorts keretének útja; üres, ha a keret egy helyben áll. */
+  framePath: PathPoint[];
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [] };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [] };

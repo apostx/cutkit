@@ -81,6 +81,11 @@ export class PreviewPlayer {
     if (document.hidden) this.pause();
   };
 
+  /** Az épp látszó videó; a fölé kerülő rétegek ehhez igazodnak. */
+  get visible(): HTMLVideoElement {
+    return this.slots[this.active].el;
+  }
+
   get isPlaying() {
     return this.playing;
   }
