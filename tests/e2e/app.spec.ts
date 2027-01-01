@@ -3,6 +3,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { EncodedPacketSink } from 'mediabunny';
+import { MotionMeter } from '../../src/picture/motion';
 import { openMedia } from '../../src/media/open';
 
 // 100 kocka, 30 fps; a kép szürkeárnyalata a kocka sorszáma (20 + 2n).
@@ -1873,7 +1874,7 @@ test('gyors válogatás: a megjelölt rész kiesik', async ({ page }) => {
   await slide(page, 'Hely a videóban', 8);
   await page.locator('.sort-bar').click(); // a fókusz ne a csúszkán legyen
   await dialog.press('k');
-  await expect(dialog).toContainText('1 részt veszek ki, összesen 0:04. Marad 0:08.');
+  await expect(dialog).toContainText('1 részt veszek ki, összesen 0:04,0. Marad 0:08,0.');
   await dialog.getByRole('button', { name: 'Kivágom, ami nem kell' }).click();
   await expect(page.locator('.clip')).toHaveCount(2);
   await expect(page.locator('.time')).toContainText('/ 0:08,0');
@@ -2034,6 +2035,154 @@ test('nyíl és karika: odakerül, ahová húzzák, csak annyi ideig, és Shorts
     const at = Math.round(((x - (1 - share) / 2) / share) * width);
     expect(line(short, 30, `4:20:${at - 2}:${Math.round(0.25 * height)}`)).toBeGreaterThan(215);
   }
+});
+
+/** Kockánkénti rángás: mennyire változik egyik kockáról a másikra a mozgás, a kép magasságának ezrelékében; és a legsötétebb sarok. */
+function shake(path: string): { jitter: number; corner: number; frames: number } {
+  const [width, height] = [480, 270];
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-map', '0:v', '-fps_mode', 'passthrough', '-vf', `scale=${width}:${height}:flags=area,format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 28 });
+  const meter = new MotionMeter();
+  const moves: { dx: number; dy: number }[] = [];
+  let corner = 255;
+  for (let at = 0; at < raw.length; at += width * height) {
+    const data = Float32Array.from(raw.subarray(at, at + width * height));
+    corner = Math.min(corner, data[width + 1], data[2 * width - 2], data[(height - 1) * width - 2], data[(height - 2) * width + 1]);
+    moves.push(meter.add({ data, width, height }));
+  }
+  const changes = moves.slice(2).map((m, i) => Math.hypot(m.dx - moves[i + 1].dx, m.dy - moves[i + 1].dy));
+  return { jitter: (1000 * Math.sqrt(changes.reduce((sum, v) => sum + v * v, 0) / changes.length)) / height, corner, frames: moves.length };
+}
+
+test('remegés elsimítása: nyugodt lesz a kép, a hang és a cím a helyén marad', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  const film = fixture('remeg.mp4');
+  await open(page, [film]);
+  await useTool(page, 'Remegés elsimítása');
+  await page.getByRole('button', { name: 'Erősen' }).click();
+  await page.getByRole('button', { name: 'Elsimítom' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 40_000 });
+  await expect(page.locator('.time')).toContainText('/ 0:03,0');
+  const before = shake(film);
+  const path = await save(page, info, 'Újrakódolás', 'remeg-vagott.mp4');
+  const after = shake(path);
+  expect(after.frames).toBe(before.frames);
+  expect(after.jitter).toBeLessThan(before.jitter * 0.15);
+  expect(after.corner).toBeGreaterThan(35); // nem maradt üres sarok
+  // A 440 Hz-es hang végig szól.
+  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-map', '0:a', '-ac', '1', '-ar', '8000', '-f', 's16le', '-']);
+  const loud = Array.from({ length: 11 }, (_, i) => Math.max(...new Int16Array(pcm.buffer.slice(pcm.byteOffset + 3200 * (i + 1), pcm.byteOffset + 3200 * (i + 2)))));
+  expect(Math.min(...loud)).toBeGreaterThan(1500);
+});
+
+test('zöld háttér: a vászon helyén a választott kép, a beszélő érintetlen', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  await open(page, [fixture('zold.mp4')]);
+  await useTool(page, 'Zöld háttér cseréje');
+  const dialog = page.getByRole('dialog');
+  const canvas = dialog.getByLabel('Így fog kinézni');
+  const shown = (x: number, y: number) => canvas.evaluate((el: HTMLCanvasElement, [px, py]) => [...el.getContext('2d')!.getImageData(px * el.width, py * el.height, 1, 1).data].slice(0, 3), [x, y]);
+  await expect.poll(async () => Math.min(...await shown(0.05, 0.5))).toBeGreaterThan(245); // magától megtalálta a zöldet; fehér az alap
+  const photo = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xC03020:s=400x300', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']);
+  await page.getByTestId('back-input').setInputFiles({ name: 'hatter.png', mimeType: 'image/png', buffer: photo });
+  await expect.poll(async () => (await shown(0.05, 0.5))[1]).toBeLessThan(70);
+  await dialog.getByRole('button', { name: 'Kicserélem a hátteret' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 40_000 });
+  const path = await save(page, info, 'Gyors', 'zold-vagott.mp4');
+  const far = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  for (const frame of [2, 25, 47]) {
+    for (const crop of ['40:40:10:10', '40:40:590:20', '30:100:40:180', '30:60:590:200']) expect(far(colorAt(path, frame, crop), [192, 48, 32]), `${frame} ${crop}`).toBeLessThan(14);
+  }
+  expect(far(colorAt(path, 0, '30:30:305:150'), colorAt(fixture('zold.mp4'), 0, '30:30:305:150'))).toBeLessThan(14); // arc
+  expect(far(colorAt(path, 0, '20:20:310:285'), colorAt(fixture('zold.mp4'), 0, '20:20:310:285'))).toBeLessThan(14); // fehér felirat
+  // Sehol sem marad zöldes folt, a beszélő szélén sem.
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 2 ** 28 });
+  let green = 0;
+  for (let i = 0; i < raw.length; i += 3) if (raw[i + 1] > raw[i] + 25 && raw[i + 1] > raw[i + 2] + 25) green++;
+  expect(green / (raw.length / 3)).toBeLessThan(0.0005);
+});
+
+test('két kamera: hang alapján összeáll, a kép vált, a hang megszakítás nélkül szól', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  // Ugyanaz a hang, más kép, más képkockaszám; a második 0,73 másodperccel később indult.
+  const noise = "anoisesrc=color=pink:seed=5:r=48000:d=9:a=0.6,volume='if(lt(mod(t*2.7+sin(t*5),1),0.4),1,0.15)':eval=frame";
+  const film = (name: string, color: string, rate: number, skip: number, volume: number) => {
+    const path = info.outputPath(name);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=320x180:r=${rate}:d=${9 - skip}`, '-f', 'lavfi', '-i', `${noise},atrim=start=${skip},asetpts=PTS-STARTPTS,volume=${volume}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '50', '-c:a', 'aac', '-b:a', '192k', path]);
+    return path;
+  };
+  const [first, second] = [film('elso.mp4', '0x2040C0', 30, 0, 1), film('masodik.mp4', '0xC04020', 25, 0.73, 0.4)];
+  const upload = (path: string) => ({ name: path.split('/').pop()!, mimeType: 'video/mp4', buffer: readFileSync(path) });
+  await open(page, []);
+  await page.getByTestId('file-input').setInputFiles(upload(first));
+  await expect(page.locator('.clip')).toHaveCount(1);
+  await useTool(page, 'Két kamera');
+  const dialog = page.getByRole('dialog');
+  await page.getByTestId('camera-input').setInputFiles(upload(second));
+  await expect(dialog.getByRole('button', { name: '2. kamera' })).toBeVisible({ timeout: 20_000 });
+  for (const [time, camera] of [[2.01, '2'], [3.5, '1'], [5.03, '2'], [6.77, '1']] as const) {
+    await slide(page, 'Hely a videóban', time);
+    await dialog.getByRole('button', { name: `${camera}. kamera` }).click();
+  }
+  await expect(dialog).toContainText('A 2. kamera 2 részen látszik.');
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.locator('.clip')).toHaveCount(5);
+  await expect(page.locator('.time')).toContainText('/ 0:09,0');
+
+  const path = await save(page, info, 'Újrakódolás', 'elso-vagott.mp4');
+  const at = (time: number) => colorAt(path, Math.round(time * 30), '100:100:100:40');
+  // A 25 és 30 kockás részek miatt kockára nem, csak a részek közepén nézzük a képet.
+  const moments = await inspect(path);
+  expect(moments.duration).toBeCloseTo(9, 1);
+  expect(at(1)[2]).toBeGreaterThan(150);
+  expect(at(2.7)[0]).toBeGreaterThan(150);
+  expect(at(4)[2]).toBeGreaterThan(150);
+
+  // A hang mindenhol ugyanannyival tér el az eredetitől: sem kihagyás, sem ismétlés nincs a váltásoknál.
+  const [before, after] = [sound(first), sound(path)];
+  const lags: number[] = [];
+  for (let start = 9600; start < 8.4 * 48_000; start += 4800) {
+    let [best, lag] = [-Infinity, 0];
+    for (let shift = -1500; shift <= 1500; shift += 1) {
+      let [sum, size] = [0, 1e-9];
+      for (let i = 0; i < 2400; i += 3) {
+        sum += after[start + i] * before[start + i + shift];
+        size += before[start + i + shift] ** 2;
+      }
+      if (sum / Math.sqrt(size) > best) [best, lag] = [sum / Math.sqrt(size), shift];
+    }
+    lags.push(lag);
+  }
+  expect(Math.max(...lags) - Math.min(...lags), lags.join(' ')).toBeLessThanOrEqual(2);
+  await page.getByRole('button', { name: 'Bezárás', exact: true }).click();
+
+  // Később is módosítható, és egy gombbal visszavonható.
+  await useTool(page, 'Két kamera');
+  await expect(dialog).toContainText('A 2. kamera 2 részen látszik.');
+  await dialog.getByRole('button', { name: 'Csak az 1. kamera' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('képernyőfelvétel: a kamera a sarokba kerül, és vágás után is együtt megy a képpel', async ({ page }, info) => {
+  test.skip(!hasFfmpeg || info.project.name !== 'gep');
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Képernyőfelvétel' }).click();
+  await page.getByRole('button', { name: 'Felvétel indítása' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Felvétel: 0:03' })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Kész, állj' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Bevágás módosítása: Kamera' })).toBeVisible();
+  const length = Number(/\/ 0:0(\d),(\d)/.exec(await page.locator('.time').innerText())!.slice(1).join('.'));
+  expect(length).toBeGreaterThan(2.5);
+  // Újratöltés után is megvan.
+  await page.waitForTimeout(700);
+  await page.reload();
+  await recent(page).click();
+  await expect(page.getByRole('button', { name: 'Bevágás módosítása: Kamera' })).toBeVisible();
 });
 
 test('egyszerű nézet: alapból hat gomb, a többi leírással egy listában, és ami kell, kitűzhető', async ({ page }) => {

@@ -35,12 +35,14 @@ interface Props {
   raw?: boolean;
   /** A nézés sebessége. */
   rate?: number;
+  /** Csak a kép, kezelőgombok nélkül. */
+  bare?: boolean;
   /** A kép fölé kerülő jelölések. */
   children?: ReactNode;
 }
 
 /** Kis lejátszó a mentőlapon: ezzel lehet képkockát vagy szakaszt választani. */
-export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, raw = false, rate = 1, children }: Props) {
+export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, raw = false, rate = 1, bare = false, children }: Props) {
   const player = useRef<PreviewPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const callbacks = useRef({ onTime, onPlaying });
@@ -117,7 +119,7 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
         <div className="covers" />
         {children}
       </div>
-      <div className="mini-controls">
+      {!bare && <div className="mini-controls">
         <button type="button" className="round" aria-label={playing ? 'Szünet' : 'Lejátszás'} onClick={() => (playing ? player.current?.pause() : player.current?.play())}>
           <Icon name={playing ? 'pause' : 'play'} size={20} />
         </button>
@@ -127,7 +129,7 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
             player.current?.seek(Number(e.target.value));
           }} />
         <span className="mini-time">{formatTime(time)}</span>
-      </div>
+      </div>}
     </div>
   );
 }

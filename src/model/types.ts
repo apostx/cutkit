@@ -48,6 +48,10 @@ export interface Clip {
   freeze?: true;
   /** Átmenet az előző darabból. */
   dissolve?: Dissolve;
+  /** Kameraváltás: a kép vált, de a hang megszakítás nélkül folytatódik az előző darabból. */
+  follows?: true;
+  /** Mentéskor: ennyivel jár a hang a kép előtt, mert a két kamera kockái nem egyszerre készültek. */
+  slip?: number;
 }
 
 /** Egymásba úszás, vagy elsötétülés és kivilágosodás. */

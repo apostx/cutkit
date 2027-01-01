@@ -6,6 +6,7 @@ import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
 import type { Region } from '../picture/follow';
+import type { Nudge, Strength } from '../picture/steady';
 import type { Segment, Source } from '../model/types';
 import type { Zoom } from '../model/zoom';
 import type { TitleRaster } from '../picture/titles';
@@ -13,7 +14,7 @@ import type { MusicTrack } from './audio';
 import type { SoundJob } from '../audio/mix';
 import type { PlacedCover } from '../model/covers';
 import type { GhostJob, InsertJob } from './reel';
-import type { PreciseSettings } from './run';
+import type { KeyJob, PreciseSettings, SteadyJob } from './run';
 
 export type Destination =
   /** Közvetlenül a kiválasztott fájlba ír (asztali Chrome, Edge). */
@@ -29,6 +30,8 @@ export interface ExportJob {
   precise: PreciseSettings | null;
   smart: boolean;
   reverse?: boolean;
+  steady?: SteadyJob | null;
+  key?: KeyJob | null;
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
@@ -82,6 +85,15 @@ export interface FollowedPoint {
   scale: number;
 }
 
+/** A kamera remegésének mérése egy darabon. */
+export interface MotionJob {
+  type: 'motion';
+  file: File;
+  from: number;
+  to: number;
+  strength: Strength;
+}
+
 /** Jelenetváltások keresése a képen. */
 export interface SceneJob {
   type: 'scenes';
@@ -118,6 +130,7 @@ export type WorkerMessage =
   | { type: 'scenes'; cuts: SceneCut[] }
   | { type: 'beats'; beats: number[] }
   | { type: 'follow'; points: FollowedPoint[] }
+  | { type: 'motion'; plan: Nudge[] }
   | { type: 'done' }
   | { type: 'error'; message: string };
 
@@ -141,6 +154,8 @@ export interface ExportSettings {
   precise: PreciseSettings | null;
   smart: boolean;
   reverse?: boolean;
+  steady?: SteadyJob | null;
+  key?: KeyJob | null;
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
@@ -155,7 +170,7 @@ export interface ExportSettings {
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, reverse, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, reverse, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -180,12 +195,12 @@ export function startExport({ segments, sources, destination, precise, smart, re
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, steady, key, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
   return { result, cancel };
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -226,6 +241,12 @@ export const detectBloopers = (
   if (message.type === 'bloopers') resolve(message.bloopers);
   else if (message.type === 'analysis') onProgress(message.ratio);
 });
+
+export const measureMotion = (job: Omit<MotionJob, 'type'>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Nudge[]>({ type: 'motion', ...job }, signal, (message, resolve) => {
+    if (message.type === 'motion') resolve(message.plan);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
 
 export const followRegion = (job: Omit<FollowJob, 'type'>, signal: AbortSignal, onProgress: (ratio: number) => void) =>
   ask<FollowedPoint[]>({ type: 'follow', ...job }, signal, (message, resolve) => {

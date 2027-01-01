@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatRemaining } from '../model/format';
 import { Icon } from './icons';
 
@@ -6,13 +6,16 @@ interface Props {
   title: string;
   note: string;
   action: string;
+  /** Beállítások, amíg el nem indul. */
+  children?: ReactNode;
+  disabled?: boolean;
   /** Elvégzi a munkát; a megszakítás után visszadobott hiba nem jelenik meg. */
   run: (signal: AbortSignal, onProgress: (ratio: number) => void) => Promise<void>;
   onClose: () => void;
 }
 
 /** Egy darab átalakítása, ami eltart egy ideig: rövid magyarázat, indítás, haladás, mégse. */
-export function RenderDialog({ title, note, action, run, onClose }: Props) {
+export function RenderDialog({ title, note, action, children, disabled, run, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<{ ratio: number; startedAt: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +57,9 @@ export function RenderDialog({ title, note, action, run, onClose }: Props) {
       ) : (
         <>
           <p className="note">{note}</p>
+          {children}
           {error && <p className="error" role="alert">{error}</p>}
-          <button type="button" className="btn accent big" onClick={start}>{action}</button>
+          <button type="button" className="btn accent big" disabled={disabled} onClick={start}>{action}</button>
         </>
       )}
     </dialog>

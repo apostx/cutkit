@@ -9,7 +9,7 @@ import { ExportCanceled, startExport, type ExportSettings } from './client';
  * nem is tud róla, hogy ez nem eredeti videó. A böngésző tárhelyén marad meg, a vágással együtt.
  */
 export async function derive(
-  clip: Clip, source: Source, { suffix, ...how }: { suffix: string } & Pick<ExportSettings, 'reverse'>,
+  clip: Clip, source: Source, { suffix, ...how }: { suffix: string } & Pick<ExportSettings, 'reverse' | 'steady' | 'key'>,
   signal: AbortSignal, onProgress: (ratio: number) => void,
 ): Promise<Source> {
   const id = newId();
@@ -18,7 +18,7 @@ export async function derive(
   const [width, height] = [even(source.width), even(source.height)];
   const original = (source.file.size * 8) / source.duration;
   const job = startExport({
-    segments: [{ sourceId: source.id, in: clip.in, out: clip.out, muted: true }], sources: new Map([[source.id, source]]),
+    segments: [{ sourceId: source.id, in: clip.in, out: clip.out, muted: !!how.reverse || !(source.hasAudio || source.dub) }], sources: new Map([[source.id, source]]),
     destination: { kind: 'storage', name }, smart: false, enhance: null, picture: false, zoom: null, music: null,
     titles: [], inserts: [], covers: [], ghosts: [], sounds: [],
     // Ezt mentéskor még egyszer kódolhatjuk, ezért bőkezűbb.

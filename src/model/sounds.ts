@@ -40,6 +40,8 @@ export function placeSounds(sounds: readonly SoundItem[], clips: readonly Clip[]
 export interface Dub {
   mediaId: string;
   offset: number;
+  /** A felvétel egy másik második kamerája; `offset` másodperccel később tart, mint az. */
+  camera?: { of: string; offset: number };
 }
 
 /** A felvételek azzal a hanggal, ami a videóban szól majd. */

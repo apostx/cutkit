@@ -173,9 +173,9 @@ export function useExport() {
       const job = startExport({
         ...request,
         titles,
-        inserts: [...request.inserts.map(({ from, to, insert: { mediaId, place, start } }) => {
+        inserts: [...request.inserts.map(({ from, to, part, speed, insert: { id, mediaId, place, start } }) => {
           const { file, still = false } = request.sources.get(mediaId)!;
-          return { from, to, place, start, file, still };
+          return { from, to, place, start, file, still, ...(speed && { speed }), ...(part && { group: id }) };
         }), ...(request.logo ? [{
           ...request.logo.range, place: request.logo.place, start: 0, still: true, logo: request.logo, file: request.sources.get(request.logo.mediaId)!.file,
         }] : [])],

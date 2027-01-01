@@ -7,11 +7,13 @@ import { RATE } from '../audio/loudness';
 import { measureBeats, measureSong, measureSpeech } from '../audio/music';
 import { placedLength, renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
 import { followBoth } from '../picture/followVideo';
+import { measureShake } from '../picture/shake';
+import { steadyPlan } from '../picture/steady';
 import { findScenes } from '../picture/scenes';
 import { findSilences, isNoisy, seemsSpeech, silenceMeter } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, Destination, ExportJob, MeasureJob, FollowJob, SceneCut, SceneJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, Destination, ExportJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { runExport } from './run';
 
 const send = (message: WorkerMessage) => self.postMessage(message);
@@ -25,13 +27,14 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | FollowJob | MotionJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
   else if (data.type === 'align') void pair(data);
   else if (data.type === 'scenes') void scenes(data);
   else if (data.type === 'follow') void follow(data);
+  else if (data.type === 'motion') void motion(data);
   else if ('file' in data) void measure(data);
   else void listen(data);
 };
@@ -162,6 +165,17 @@ async function follow({ file, from, to, time, region }: FollowJob) {
   }
 }
 
+async function motion({ file, from, to, strength }: MotionJob) {
+  try {
+    const { video } = await openSource({ file });
+    const ratio = (await video.getDisplayWidth()) / (await video.getDisplayHeight());
+    const moves = await measureShake(video, from, to, (time) => rarely({ type: 'analysis', ratio: (time - from) / (to - from) }), abort.signal);
+    send({ type: 'motion', plan: steadyPlan(moves, strength, ratio) });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
 async function scenes({ segments, files }: SceneJob) {
   try {
     const media = await openAll(files);
@@ -202,6 +216,8 @@ async function start(job: ExportJob) {
       precise: job.precise,
       smart: job.smart,
       reverse: job.reverse,
+      steady: job.steady,
+      key: job.key,
       signal: abort.signal,
       enhance: job.enhance,
       picture: job.picture,

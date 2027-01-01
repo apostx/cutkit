@@ -39,6 +39,34 @@ export interface View {
 }
 export const WHOLE: View = { left: 0, top: 0, size: 1 };
 
+/** Egy teljes képre futó árnyaló előkészítése; a 0. és az 1. textúrahely is kész a képek fogadására. */
+export function startProgram(width: number, height: number, fragment: string, names: readonly string[]) {
+  const canvas = new OffscreenCanvas(width, height);
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
+  if (!gl) throw new Error('Az ehhez szükséges grafikus gyorsítás ezen az eszközön nem érhető el.');
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képfeldolgozás nem indult el: ${gl.getProgramInfoLog(program)}`);
+  gl.useProgram(program);
+  const locations = new Map(names.map((name) => [name, gl.getUniformLocation(program, name)]));
+  for (const unit of [gl.TEXTURE1, gl.TEXTURE0]) {
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [key, value] of [
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+    ]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+  }
+  gl.viewport(0, 0, width, height);
+  return { canvas, gl, uniform: (name: string) => locations.get(name)! };
+}
+
 /** A javítást és a közelítést a grafikus kártya végzi, ezért 4K-ban sem ez a szűk keresztmetszet. */
 export class PictureRenderer {
   readonly canvas: OffscreenCanvas;
@@ -46,29 +74,10 @@ export class PictureRenderer {
   private readonly uniform: (name: string) => WebGLUniformLocation | null;
 
   constructor(width: number, height: number) {
-    this.canvas = new OffscreenCanvas(width, height);
-    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
-    if (!gl) throw new Error('Az ehhez szükséges grafikus gyorsítás ezen az eszközön nem érhető el.');
+    const { canvas, gl, uniform } = startProgram(width, height, FRAGMENT, ['gain', 'range', 'view', 'gamma', 'contrast', 'saturation', 'look', 'lift']);
+    this.canvas = canvas;
     this.gl = gl;
-    const program = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képjavítás nem indult el: ${gl.getProgramInfoLog(program)}`);
-    gl.useProgram(program);
-    const locations = new Map(['gain', 'range', 'view', 'gamma', 'contrast', 'saturation', 'look', 'lift'].map((name) => [name, gl.getUniformLocation(program, name)]));
-    this.uniform = (name) => locations.get(name)!;
-
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const [key, value] of [
-      [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
-      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
-    ]) gl.texParameteri(gl.TEXTURE_2D, key, value);
-    gl.viewport(0, 0, width, height);
+    this.uniform = uniform;
   }
 
   static supported(): boolean {

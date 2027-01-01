@@ -9,6 +9,8 @@ import { NO_FACES, type FaceMap, type HideFaces } from './faces';
 import type { ShortFormat, ShortMark } from './shorts';
 import { NO_TRANSCRIPT, type Transcript } from './transcript';
 import type { Title, TitleStyle } from './titles';
+import type { Range } from '../audio/silence';
+import { clipLength, continues, newId, speedOf } from './timeline';
 import type { Clip, Music } from './types';
 import { NO_ZOOM, type Zoom } from './zoom';
 
@@ -55,6 +57,120 @@ export interface Project {
 }
 
 export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null };
+
+type Spot = { sourceId: string; time: number };
+
+/** Minden, ami egy pillanathoz kötődik, de nem a kép egy pontjához: címek, feliratok, hangok, fejezetek… */
+function moveSpots(project: Project, to: (spot: Spot) => Spot | null): Project {
+  const move = <T extends Spot>(items: T[]): T[] => items.map((item) => ({ ...item, ...to(item) }));
+  return {
+    ...project,
+    titles: move(project.titles), captions: move(project.captions), subtitles: move(project.subtitles), inserts: move(project.inserts),
+    sounds: move(project.sounds), shorts: move(project.shorts), chapters: { ...project.chapters, items: move(project.chapters.items) },
+  };
+}
+
+/** A leírt beszéd egy része egy másik felvétel idejében is. */
+function copyWords({ words, heard }: Transcript, from: string, start: number, end: number, to: string, shift: number): Transcript {
+  const copy = <T extends { sourceId: string; from: number; to: number }>(items: T[]) => [
+    ...items, ...items.filter((w) => w.sourceId === from && w.to > start && w.from < end).map((w) => ({ ...w, sourceId: to, from: Math.max(w.from, start) + shift, to: Math.min(w.to, end) + shift })),
+  ];
+  return { words: copy(words), heard: copy(heard) };
+}
+
+/**
+ * Egy darabot lecserél az átalakított másolatára, ami csak ezt a darabot tartalmazza, 0-tól. Amit erre a részre tettek
+ * (címek, hangok, kitakarás), vele megy; `place` megadja, hová került a kép egy pontja a felvétel adott pillanatában.
+ */
+export function swapClip(project: Project, clipId: string, made: { id: string; duration: number }, place?: (time: number, x: number, y: number) => { x: number; y: number }): Project {
+  const clip = project.clips.find((c) => c.id === clipId);
+  if (!clip) return project;
+  const { sourceId: from, in: start, out: end } = clip;
+  const own = ({ sourceId, time }: Spot) => sourceId === from && time >= start - 1e-3 && time <= end + 1e-3;
+  const to = (spot: Spot) => (own(spot) ? { sourceId: made.id, time: Math.max(0, spot.time - start) } : null);
+  const points = (path: PathPoint[]): PathPoint[] => {
+    const kept = path.filter(own).sort((a, b) => a.time - b.time);
+    // Két pont között a kamera remegése miatt is mozdul a kép, ezért a köztes helyeket is áttesszük.
+    const dense = !place ? kept : kept.flatMap((p, i) => {
+      const next = kept[i + 1];
+      const count = next ? Math.max(1, Math.ceil((next.time - p.time) * 15)) : 1;
+      return Array.from({ length: count }, (_, k): PathPoint => {
+        const mix = (a: number, b: number) => a + ((b - a) * k) / count;
+        const between = k === 0 ? p : { ...p, time: mix(p.time, next.time), x: mix(p.x, next.x), y: mix(p.y, next.y), ...((p.scale ?? next.scale) !== undefined && { scale: mix(p.scale ?? 1, next.scale ?? 1) }) };
+        return { ...between, ...place(between.time, between.x, between.y) };
+      });
+    });
+    return [...path.filter((p) => !own(p)), ...dense.map((p) => ({ ...p, ...to(p) }))];
+  };
+  const moved = moveSpots({ ...project, inserts: project.inserts.filter((i) => !i.linked) }, to);
+  const linked = project.inserts.filter((i) => i.linked).flatMap((i) => {
+    const [a, b] = [Math.max(i.time, start), Math.min(i.time + i.length, end)];
+    return i.sourceId === from && b > a ? [i, { ...i, id: newId(), sourceId: made.id, time: a - start, length: b - a, start: i.start + a - i.time }] : [i];
+  });
+  return {
+    ...moved, inserts: [...moved.inserts, ...linked],
+    clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: Math.min(made.duration, end - start) } : c)),
+    framePath: points(project.framePath),
+    covers: project.covers.map((cover) => ({ ...cover, ...to(cover), points: points(cover.points) })),
+    transcript: copyWords(project.transcript, from, start, end, made.id, -start),
+  };
+}
+
+/** Egy második kamera: ugyanakkor készült, mint a fő felvétel, de `offset` másodperccel később tart. */
+export interface Camera {
+  id: string;
+  duration: number;
+  offset: number;
+}
+
+/** Mintha mindent a fő kamera vett volna fel: a második kamera darabjai és a hozzájuk kötött dolgok visszakerülnek. */
+export function oneCamera(project: Project, main: string, { id, offset }: Pick<Camera, 'id' | 'offset'>): Project {
+  const clips = project.clips.map((c) => (c.sourceId === id ? { ...c, sourceId: main, in: c.in - offset, out: c.out - offset } : c));
+  const joined = clips.reduce<Clip[]>((list, c) => {
+    const last = list[list.length - 1];
+    if (!last || !c.follows || !continues(last, c)) return [...list, c];
+    return [...list.slice(0, -1), { ...last, out: c.out }];
+  }, []);
+  return { ...moveSpots(project, (spot) => (spot.sourceId === id ? { sourceId: main, time: spot.time - offset } : null)), clips: joined };
+}
+
+/** A megadott időkben (a kész videó szerint) a második kamera képe látszik, végig a fő felvétel hangjával. */
+export function twoCameras(project: Project, main: string, camera: Camera, ranges: readonly Range[]): Project {
+  const { id, offset, duration } = camera;
+  let start = 0;
+  const clips = project.clips.flatMap((clip): Clip[] => {
+    const from = start;
+    start += clipLength(clip);
+    if (clip.sourceId !== main || clip.fixed || clip.freeze) return [clip];
+    const inSource = (time: number) => clip.in + (time - from) * speedOf(clip);
+    // Ahol a második kamera épp nem vett fel, ott marad a fő kép.
+    const shown = ranges.map((r) => [Math.max(clip.in, -offset, inSource(r.from)), Math.min(clip.out, duration - offset, inSource(r.to))] as const)
+      .filter(([a, b]) => b - a > 0.1).sort((a, b) => a[0] - b[0]);
+    const pieces: Clip[] = [];
+    const { view: _, dissolve, ...plain } = clip;
+    const add = (piece: Clip) => pieces.push(pieces.length ? { ...piece, id: newId(), follows: true } : { ...piece, ...(dissolve && { dissolve }) });
+    let at = clip.in;
+    for (const [a, b] of shown) {
+      if (a - at > 0.05) add({ ...plain, ...(clip.view && { view: clip.view }), in: at, out: a });
+      add({ ...plain, sourceId: id, in: (a - at > 0.05 ? a : at) + offset, out: b + offset });
+      at = b;
+    }
+    if (clip.out - at > 0.05 || pieces.length === 0) add({ ...plain, ...(clip.view && { view: clip.view }), in: at, out: clip.out });
+    else pieces[pieces.length - 1].out = clip.out + offset;
+    return pieces;
+  });
+  // Ami eddig a fő felvétel olyan pillanatához kötődött, ami már nem látszik, az a második kameráéhoz kötődik.
+  const seen = (sourceId: string, time: number) => clips.some((c) => c.sourceId === sourceId && time >= c.in - 1e-3 && time < c.out - 1e-3);
+  const moved = moveSpots(project, ({ sourceId, time }) => (sourceId === main && !seen(main, time) && seen(id, time + offset) ? { sourceId: id, time: time + offset } : null));
+  const own = project.dubs[main];
+  const { transcript } = project;
+  const others = { words: transcript.words.filter((w) => w.sourceId !== id), heard: transcript.heard.filter((h) => h.sourceId !== id) };
+  return {
+    ...moved, clips,
+    dubs: { ...project.dubs, [id]: { mediaId: own?.mediaId ?? main, offset: (own?.offset ?? 0) - offset, camera: { of: main, offset } } },
+    transcript: copyWords(others, main, -offset, duration - offset, id, offset),
+  };
+}
 
 /** Az elforgatott képen ide kerül az eredeti kép (x, y) pontja. */
 const turnedPoint = ({ x, y }: { x: number; y: number }, by: Turn) => (by === 90 ? { x: 1 - y, y: x } : by === 180 ? { x: 1 - x, y: 1 - y } : { x: y, y: 1 - x });

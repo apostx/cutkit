@@ -69,7 +69,7 @@ export function SortDialog({ clips, sources, time, onCut, onClose }: Props) {
         {RATES.map((r) => <button type="button" key={r} aria-pressed={r === rate} onClick={() => setRate(r)}>{r.toLocaleString('hu')}×</button>)}
       </fieldset>
       <div className="sheet-foot">
-        <p className="note" aria-live="polite">{drops.length === 0 ? 'Még semmit sem jelöltél ki kivágásra.' : `${drops.length} részt veszek ki, összesen ${formatTime(gone, false)}. Marad ${formatTime(total - gone, false)}.`}</p>
+        <p className="note" aria-live="polite">{drops.length === 0 ? 'Még semmit sem jelöltél ki kivágásra.' : `${drops.length} részt veszek ki, összesen ${formatTime(gone)}. Marad ${formatTime(total - gone)}.`}</p>
         <button type="button" className="btn accent big" disabled={drops.length === 0 || total - gone < 0.1} onClick={() => { onCut(drops); dialog.current?.close(); }}><Icon name="split" />Kivágom, ami nem kell</button>
       </div>
     </dialog>

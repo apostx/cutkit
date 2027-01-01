@@ -198,7 +198,7 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
     const prev = out[out.length - 1];
     const muted = isMuted(c);
     if (prev && prev.muted === muted && !c.dissolve && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(c.dissolve && { dissolve: c.dissolve }) });
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(c.follows && { follows: c.follows }), ...(c.dissolve && { dissolve: c.dissolve }) });
   }
   return out;
 }

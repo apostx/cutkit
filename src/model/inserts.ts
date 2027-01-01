@@ -1,4 +1,4 @@
-import { anchor, clipLength, locate, newId, totalDuration } from './timeline';
+import { anchor, clipLength, speedOf, locate, newId, totalDuration } from './timeline';
 import type { Clip } from './types';
 
 /** Teljes képen (bevágókép), vagy kicsiben valamelyik sarokban (kép a képben). */
@@ -18,6 +18,8 @@ export interface Insert {
   place: InsertPlace;
   /** A bevágott videó hangja is szóljon. */
   sound: boolean;
+  /** A felvétellel egyszerre készült (kamera a képernyőfelvételhez): vágás és gyorsítás után is együtt megy vele. */
+  linked?: true;
 }
 
 export type InsertDraft = Pick<Insert, 'length' | 'start' | 'place' | 'sound'>;
@@ -26,6 +28,9 @@ export interface PlacedInsert {
   from: number;
   to: number;
   insert: Insert;
+  /** Hozzákötött képnél darabonként egy; `start` és `speed` a darabhoz igazodik. */
+  part?: string;
+  speed?: number;
 }
 
 const SHORTEST = 0.2;
@@ -38,6 +43,19 @@ export function insertAt(clips: readonly Clip[], time: number, mediaId: string, 
 export function placeInserts(inserts: readonly Insert[], clips: readonly Clip[]): PlacedInsert[] {
   const total = clips.reduce((sum, c) => sum + clipLength(c), 0);
   const placed = inserts.flatMap((insert): PlacedInsert[] => {
+    if (insert.linked) {
+      let start = 0;
+      return clips.flatMap((clip): PlacedInsert[] => {
+        const [begin, speed] = [start, speedOf(clip)];
+        start += clipLength(clip);
+        const [from, to] = [Math.max(clip.in, insert.time), Math.min(clip.out, insert.time + insert.length)];
+        if (clip.sourceId !== insert.sourceId || to <= from) return [];
+        return [{
+          from: begin + (from - clip.in) / speed, to: begin + (to - clip.in) / speed, insert: { ...insert, start: insert.start + from - insert.time },
+          part: `${insert.id} ${clip.id}`, ...(speed !== 1 && { speed }),
+        }];
+      });
+    }
     const found = anchor(clips, insert);
     return found && found.missed < insert.length ? [{ from: found.at, to: Math.min(total, found.at + insert.length), insert }] : [];
   }).sort((a, b) => a.from - b.from);
@@ -46,7 +64,7 @@ export function placeInserts(inserts: readonly Insert[], clips: readonly Clip[])
     const next = placed.slice(i + 1).find((other) => other.insert.place === item.insert.place);
     if (next) item.to = Math.min(item.to, next.from);
   });
-  return placed.filter((item) => item.to - item.from >= SHORTEST)
+  return placed.filter((item) => item.to - item.from >= (item.part ? 0.02 : SHORTEST))
     // A teljes képes kerül alulra, a sarokban lévő fölé.
     .sort((a, b) => Number(a.insert.place !== 'full') - Number(b.insert.place !== 'full') || a.from - b.from);
 }
@@ -55,3 +73,14 @@ export function placeInserts(inserts: readonly Insert[], clips: readonly Clip[])
 export const sliceRange = <T extends { from: number; to: number }>(placed: readonly T[], from: number, to: number): T[] => placed
   .filter((item) => Math.min(item.to, to) - Math.max(item.from, from) >= 0.05)
   .map((item) => ({ ...item, from: item.from - from, to: item.to - from }));
+
+/** Az idősávhoz: a hozzákötött kép egymást követő darabjai egyben. */
+export function joinParts(placed: readonly PlacedInsert[]): PlacedInsert[] {
+  const out: PlacedInsert[] = [];
+  for (const item of placed) {
+    const last = out[out.length - 1];
+    if (last && last.insert.id === item.insert.id && Math.abs(last.to - item.from) < 0.01) out[out.length - 1] = { ...last, to: item.to };
+    else out.push(item);
+  }
+  return out;
+}

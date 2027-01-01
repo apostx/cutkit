@@ -16,12 +16,14 @@ interface Props {
   /** Videó kiválasztása, utána lépésről lépésre vezetve. */
   onGuide: (kind: 'youtube' | 'shorts') => void;
   onBundle: () => void;
+  /** Képernyőfelvétel; telefonon nincs. */
+  onRecord?: (() => void) | undefined;
   onResume: (project: SavedProject) => void;
   onDelete: (project: SavedProject) => void;
   onCancelResume: () => void;
 }
 
-export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onResume, onDelete, onCancelResume }: Props) {
+export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onResume, onDelete, onCancelResume }: Props) {
   if (missing) {
     return (
       <main className="start">
@@ -54,6 +56,7 @@ export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBund
             <Icon name="plus" />{busy ? 'Megnyitás…' : 'Videó kiválasztása'}
           </button>
           <button type="button" className="btn big" onClick={onSample} disabled={busy}>Próba mintavideóval</button>
+          {onRecord && <button type="button" className="btn big desktop-only" onClick={onRecord} disabled={busy}><Icon name="screen" />Képernyőfelvétel</button>}
         </div>
         <p className="hint">Vezesselek végig? <button type="button" className="link" onClick={() => onGuide('youtube')} disabled={busy}>YouTube-videó</button> vagy <button type="button" className="link" onClick={() => onGuide('shorts')} disabled={busy}>Shorts</button></p>
         {recent.length === 0 ? (

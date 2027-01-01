@@ -228,7 +228,8 @@ async function cleanMade(used: ReadonlySet<string>) {
     for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
     for (const name of names) {
       const id = MADE.exec(name)?.[1];
-      if (id && !used.has(id)) await root.removeEntry(name).catch(() => {});
+      // A félbemaradt képernyőfelvétel nyers fájlja is mehet; amelyik épp készül, azt a böngésző nem engedi törölni.
+      if (id ? !used.has(id) : /^felvetel-.+\.render$/.test(name)) await root.removeEntry(name).catch(() => {});
     }
   } catch {
     // Privát ablakban nincs ilyen tárhely.

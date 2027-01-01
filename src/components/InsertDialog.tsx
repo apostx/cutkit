@@ -16,6 +16,8 @@ interface Props {
   total: number;
   frame: { source: Source; time: number };
   size: { width: number; height: number };
+  /** A felvétellel egyszerre készült kamerakép. */
+  linked: boolean;
   onSave: (draft: InsertDraft) => void;
   onRemove: () => void;
   onClose: () => void;
@@ -24,11 +26,11 @@ interface Props {
 const CORNERS: [InsertPlace, string][] = [['top-left', 'Bal fent'], ['top-right', 'Jobb fent'], ['bottom-left', 'Bal lent'], ['bottom-right', 'Jobb lent']];
 const SHORTEST = 0.5;
 
-export function InsertDialog({ value, media, at, total, frame, size, onSave, onRemove, onClose }: Props) {
+export function InsertDialog({ value, media, at, total, frame, size, linked, onSave, onRemove, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const room = Math.max(SHORTEST, total - at);
-  const [draft, setDraft] = useState<InsertDraft>(value ?? { place: 'full', start: 0, length: Math.min(room, media.still ? 5 : media.duration), sound: false });
+  const [draft, setDraft] = useState<InsertDraft>(value ? { place: value.place, start: value.start, length: value.length, sound: value.sound } : { place: 'full', start: 0, length: Math.min(room, media.still ? 5 : media.duration), sound: false });
   const [base, setBase] = useState<OffscreenCanvas | null>(null);
   const [picture, setPicture] = useState<Picture | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,18 +108,22 @@ export function InsertDialog({ value, media, at, total, frame, size, onSave, onR
         </fieldset>
       ) : (
         <>
-          <label className="slide">
-            <span>Innen induljon</span>
-            <input type="range" min={0} max={Math.max(0, media.duration - SHORTEST)} step={0.1} value={draft.start} aria-valuetext={formatTime(draft.start)}
-              onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })} />
-            <span className="mini-time">{formatTime(draft.start)}</span>
-          </label>
-          <label className="slide">
-            <span>Ennyi ideig</span>
-            <input type="range" min={SHORTEST} max={longest} step={0.1} value={length} aria-valuetext={formatTime(length)}
-              onChange={(e) => setDraft({ ...draft, length: Number(e.target.value) })} />
-            <span className="mini-time">{formatTime(length)}</span>
-          </label>
+          {linked ? <p className="note">A felvétellel egyszerre készült, ezért vele együtt vágódik.</p> : (
+            <>
+              <label className="slide">
+                <span>Innen induljon</span>
+                <input type="range" min={0} max={Math.max(0, media.duration - SHORTEST)} step={0.1} value={draft.start} aria-valuetext={formatTime(draft.start)}
+                  onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })} />
+                <span className="mini-time">{formatTime(draft.start)}</span>
+              </label>
+              <label className="slide">
+                <span>Ennyi ideig</span>
+                <input type="range" min={SHORTEST} max={longest} step={0.1} value={length} aria-valuetext={formatTime(length)}
+                  onChange={(e) => setDraft({ ...draft, length: Number(e.target.value) })} />
+                <span className="mini-time">{formatTime(length)}</span>
+              </label>
+            </>
+          )}
           {media.hasAudio && (
             <label className="check">
               <input type="checkbox" checked={draft.sound} onChange={(e) => setDraft({ ...draft, sound: e.target.checked })} />
@@ -129,7 +135,7 @@ export function InsertDialog({ value, media, at, total, frame, size, onSave, onR
       <p className="note">A videód hangja közben megy tovább.</p>
       <div className="title-actions">
         {value && <button type="button" className="btn big" onClick={() => { onRemove(); dialog.current?.close(); }}><Icon name="trash" />Törlés</button>}
-        <button type="button" className="btn primary big" disabled={!picture} onClick={() => { onSave({ ...draft, length }); dialog.current?.close(); }}>
+        <button type="button" className="btn primary big" disabled={!picture} onClick={() => { onSave(linked ? draft : { ...draft, length }); dialog.current?.close(); }}>
           <Icon name="check" />{value ? 'Kész' : `Beteszem ide: ${formatTime(at)}`}
         </button>
       </div>

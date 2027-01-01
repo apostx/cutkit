@@ -19,7 +19,9 @@ import { splitPainted } from '../model/titles';
 import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
 import { lookOf } from '../model/looks';
 import { isWhole } from '../model/view';
-import { drawView } from '../picture/view';
+import { KeyPainter, type KeySettings } from '../picture/key';
+import { nudgeAt, nudgeMatrix, type Nudge } from '../picture/steady';
+import { drawMoved, drawView } from '../picture/view';
 import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { frameRateOf, frameTiming, repeats } from './retime';
@@ -44,6 +46,10 @@ export interface RunOptions {
   precise: PreciseSettings | null;
   /** Visszafelé, hang nélkül; újrakódolással. */
   reverse?: boolean;
+  /** Remegés elsimítása: kockánkénti igazítás a felvétel idejében, és a hozzá tartozó nagyítás. */
+  steady?: SteadyJob | null;
+  /** Zöld háttér cseréje. */
+  key?: KeyJob | null;
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
@@ -68,6 +74,15 @@ export interface RunOptions {
   /** A kép és a hang elemzése a mentés előtt, 0 és 1 között. */
   onAnalysis?: (step: 'picture' | 'sound', ratio: number) => void;
   signal?: AbortSignal;
+}
+
+export interface SteadyJob {
+  plan: Nudge[];
+  zoom: number;
+}
+
+export interface KeyJob extends KeySettings {
+  back: ImageBitmap;
 }
 
 /** Ennyivel járhat a hang a kép előtt. */
@@ -257,7 +272,9 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   if (portrait) portrait.imageSmoothingQuality = 'high';
   const look = lookOf(options.look ?? null);
   const renderer = correction || look || (view && !portrait) ? new PictureRenderer(width, height) : null;
-  const framed = segments.some((s) => s.view && !isWhole(s.view));
+  const { steady, key } = options;
+  const framed = !!steady || !!key || segments.some((s) => s.view && !isWhole(s.view));
+  let keyer: KeyPainter | null = null;
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const paper = titles.length || reel ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
@@ -277,8 +294,18 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     await ghosts?.draw(plain, sample.timestamp, w, h);
     if (!framed) return plain.canvas;
     if (straight?.canvas.width !== w || straight.canvas.height !== h) straight = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
-    drawView(straight, plain.canvas, placed[part].view, w, h);
-    return straight.canvas;
+    if (steady) {
+      const { start, outStart } = placed[part];
+      drawMoved(straight, plain.canvas, nudgeMatrix(nudgeAt(steady.plan, start + sample.timestamp - outStart), steady.zoom, w, h), w, h);
+    } else {
+      drawView(straight, plain.canvas, placed[part].view, w, h);
+    }
+    if (!key) return straight.canvas;
+    if (!keyer) {
+      keyer = new KeyPainter(w, h);
+      keyer.back = key.back;
+    }
+    return keyer.draw(straight.canvas, key);
   };
   const picturize = (sample: VideoSample, covered: OffscreenCanvas | null): OffscreenCanvas => {
     const style = placed[part].fixed ? null : look;

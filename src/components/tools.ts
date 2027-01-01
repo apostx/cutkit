@@ -3,8 +3,8 @@ import type { IconName } from './icons';
 
 export type ToolId =
   | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'text' | 'speed' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'sign' | 'subtitles' | 'turn' | 'level' | 'look' | 'insert' | 'cover' | 'logo'
-  | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
+  | 'title' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'look' | 'insert' | 'cover' | 'logo'
+  | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'bookends' | 'style';
 
 export interface ToolInfo {
@@ -44,7 +44,10 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'subtitles', icon: 'captions', name: 'Felirat', about: 'Leírja, mit mondasz; fájlba a YouTube-hoz, vagy a képre.' },
       { id: 'turn', icon: 'turn', name: 'Forgatás', about: 'Elfordítja a felvételt, ha oldalt vagy fejjel lefelé áll.' },
       { id: 'level', icon: 'level', name: 'Szintezés és körbevágás', short: 'Szintez', about: 'Kiegyenesíti a ferde képet, vagy közelebb hozza a lényeget.' },
+      { id: 'steady', icon: 'steady', name: 'Remegés elsimítása', short: 'Remegés', about: 'Kézből vett, rázkódó felvételt nyugtat meg.' },
+      { id: 'green', icon: 'green', name: 'Zöld háttér cseréje', short: 'Háttér', about: 'A zöld vagy kék vászon helyére színt vagy képet tesz.' },
       { id: 'look', icon: 'look', name: 'Színstílus', short: 'Színek', about: 'Meleg, hideg, fakó film, fekete-fehér és társaik.' },
+      { id: 'record', icon: 'screen', name: 'Képernyőfelvétel', short: 'Képernyő', about: 'Felveszi, amit a gépeden mutatsz, a kamerád képével a sarokban.' },
       { id: 'insert', icon: 'insert', name: 'Kép vagy videó a képre', short: 'Bevágás', about: 'Fotót vagy másik videót mutat, miközben a hangod megy tovább.' },
       { id: 'cover', icon: 'cover', name: 'Kitakarás', about: 'Elmossa az arcokat, a rendszámot vagy amit nem akarsz mutatni.' },
       { id: 'logo', icon: 'logo', name: 'Logó', about: 'A logód végig ott van a kép sarkában.' },
@@ -59,6 +62,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'mute', icon: 'mute', name: 'Némítás', short: 'Némít', about: 'Elnémítja a kijelölt darabot.' },
       { id: 'narration', icon: 'mic', name: 'Narráció', about: 'Rámondod a szöveget, miközben nézed a videót.' },
       { id: 'effect', icon: 'effect', name: 'Hangeffekt', short: 'Effekt', about: 'Rövid hang egy pillanathoz: csengő, pukk, taps.' },
+      { id: 'cameras', icon: 'cameras', name: 'Két kamera', short: 'Kamerák', about: 'Két géppel felvett jelenet: összeigazítja, és válthatsz a képek között.' },
       { id: 'mic', icon: 'sync', name: 'Külön mikrofon', short: 'Mikrofon', about: 'Diktafonnal felvett hangot igazít a videóhoz.' },
     ],
   },

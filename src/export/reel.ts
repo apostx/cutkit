@@ -17,6 +17,9 @@ export interface InsertJob {
   still: boolean;
   /** A bevágott videó innen indul. */
   start: number;
+  speed?: number;
+  /** Ugyanannak a videónak a darabjai: elég egyszer megnyitni. */
+  group?: string;
   /** Logóként: keret nélkül, kicsiben. */
   logo?: Pick<Logo, 'size' | 'opacity'>;
 }
@@ -75,7 +78,7 @@ class Film {
 
 /** A videó fölé kerülő képek, pillanatról pillanatra. */
 export class InsertReel {
-  private readonly films = new Map<InsertJob, Film>();
+  private readonly films = new Map<InsertJob | string, Film>();
   private readonly photos = new Map<InsertJob, Picture & { close(): void }>();
   private paper: OffscreenCanvasRenderingContext2D | null = null;
 
@@ -86,7 +89,7 @@ export class InsertReel {
     for (const item of this.items) {
       if (time < item.from || time >= item.to) {
         // Ami már lement, annak a memóriája és a dekódolója felszabadulhat.
-        if (time >= item.to + 1) await this.drop(item);
+        if (time >= item.to + 1 && !this.items.some((other) => other.group && other.group === item.group && time < other.to + 1)) await this.drop(item);
         continue;
       }
       if (item.still) {
@@ -94,9 +97,10 @@ export class InsertReel {
         if (!photo) this.photos.set(item, photo = await readPhoto(item.file));
         out.push({ item, picture: photo, drift: (time - item.from) / (item.to - item.from) });
       } else {
-        let film = this.films.get(item);
-        if (!film) this.films.set(item, film = new Film(item.file));
-        const picture = await film.at(item.start + time - item.from);
+        const key = item.group ?? item;
+        let film = this.films.get(key);
+        if (!film) this.films.set(key, film = new Film(item.file));
+        const picture = await film.at(item.start + (time - item.from) * (item.speed ?? 1));
         if (picture) out.push({ item, picture, drift: null });
       }
     }
@@ -133,8 +137,9 @@ export class InsertReel {
   }
 
   private async drop(item: InsertJob) {
-    await this.films.get(item)?.close();
-    this.films.delete(item);
+    const key = item.group ?? item;
+    await this.films.get(key)?.close();
+    this.films.delete(key);
     this.photos.get(item)?.close();
     this.photos.delete(item);
   }

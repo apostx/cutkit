@@ -119,7 +119,7 @@ export class StageLayer {
   private films(): (Playing & { id: string; mediaId: string })[] {
     const { inserts, ghosts = [], logo } = this.content;
     return [
-      ...inserts.map(({ from, to, insert: { id, mediaId, start, sound } }) => ({ id, mediaId, from, to, start, sound, speed: 1 })),
+      ...inserts.map(({ from, to, part, speed = 1, insert: { id, mediaId, start, sound } }) => ({ id: part ?? id, mediaId, from, to, start, sound, speed })),
       ...ghosts.flatMap((g) => (g.sourceId ? [{ id: `átúszás ${g.from}`, mediaId: g.sourceId, from: g.from, to: g.to, start: g.start, speed: g.speed, sound: false }] : [])),
       ...(logo ? [{ id: `logó ${logo.logo.mediaId}`, mediaId: logo.logo.mediaId, from: logo.from, to: logo.to, start: 0, speed: 1, sound: false }] : []),
     ];
@@ -185,8 +185,8 @@ export class StageLayer {
         context.globalAlpha = 1;
       }
     }
-    for (const { from, to, insert } of shown) {
-      const item = this.live.get(insert.id);
+    for (const { from, to, insert, part } of shown) {
+      const item = this.live.get(part ?? insert.id);
       const picture = item?.picture;
       if (picture) paintInsert(context, picture, insert.place, insertBox(insert.place, picture, width, height), item.source.still ? (time - from) / (to - from) : null);
     }

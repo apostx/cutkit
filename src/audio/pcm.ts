@@ -34,6 +34,9 @@ export interface PlacedSegment {
   freeze?: true;
   /** A kép igazítása; a hangot nem érinti. */
   view?: View;
+  /** Kameraváltás: a hang az előzőből megszakítás nélkül folytatódik, `slip` másodperccel a kép előtt. */
+  follows?: true;
+  slip?: number;
   /** Ennyi ideig erősödik fel az elején, és halkul el a végén, másodpercben. Alapból egy hajszálnyi, kattanás ellen. */
   fadeIn?: number;
   fadeOut?: number;
@@ -56,7 +59,7 @@ export function placeSound(segments: readonly Segment[]): PlacedSegment[] {
   const half = (a?: Segment, b?: Segment) => (a && b?.dissolve ? Math.min(b.dissolve.length, clipLength(a), clipLength(b)) / 2 : 0);
   return segments.map((s, i) => {
     const [fadeIn, fadeOut] = [half(segments[i - 1], s), half(s, segments[i + 1])];
-    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(s.gain !== undefined && { gain: s.gain }), ...(s.freeze && { freeze: s.freeze }), ...(s.view && { view: s.view }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }) };
+    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(s.gain !== undefined && { gain: s.gain }), ...(s.freeze && { freeze: s.freeze }), ...(s.view && { view: s.view }), ...(s.follows && { follows: s.follows }), ...(s.slip && { slip: s.slip }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }) };
     outStart += clipLength(s);
     return placed;
   });
@@ -81,13 +84,14 @@ export function sliceSound(sound: PlacedSegment[], from: number, to: number, out
 const FADE = 0.004;
 
 export async function* renderPcm(
-  segments: PlacedSegment[], media: Map<string, Pick<OpenMedia, 'audio' | 'shift'>>, sampleRate: number,
+  placed: PlacedSegment[], media: Map<string, Pick<OpenMedia, 'audio' | 'shift'>>, sampleRate: number,
 ): AsyncGenerator<Pcm, void, void> {
+  const segments = placed.map((s) => (s.slip ? { ...s, start: s.start + s.slip, end: s.end + s.slip } : s));
   let written = 0; // ennyi minta ment ki eddig
   for (const [index, segment] of segments.entries()) {
     // Ahol a hang megszakad, egy hajszálnyi átúsztatás kell, különben a vágás kattanna.
     const joins = (a?: PlacedSegment, b?: PlacedSegment) =>
-      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && a.speed === b.speed && a.gain === b.gain && !b.fadeIn && Math.abs(a.end - b.start) < 1e-3;
+      !!a && !!b && a.muted === b.muted && a.speed === b.speed && a.gain === b.gain && !b.fadeIn && (!!b.follows || (a.sourceId === b.sourceId && Math.abs(a.end - b.start) < 1e-3));
     const fade = Math.round(FADE * sampleRate);
     const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
     const target = Math.round((segment.outStart + placedLength(segment)) * sampleRate);
