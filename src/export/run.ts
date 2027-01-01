@@ -1,6 +1,6 @@
 import {
   EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, Output, Quality, VideoSampleSink, VideoSampleSource,
-  getFirstEncodableVideoCodec, type Target, type VideoSample,
+  getFirstEncodableVideoCodec, type InputVideoTrack, type Target, type VideoSample,
 } from 'mediabunny';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import type { SoundJob } from '../audio/mix';
@@ -17,9 +17,12 @@ import { cropAt, cropWindow, type Crop } from '../model/shorts';
 import { coverCanvas, coversAt } from '../picture/covers';
 import { splitPainted } from '../model/titles';
 import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
+import { lookOf } from '../model/looks';
+import { isWhole } from '../model/view';
+import { drawView } from '../picture/view';
 import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
-import { frameRateOf, frameTiming } from './retime';
+import { frameRateOf, frameTiming, repeats } from './retime';
 import { BrowserCoder } from './coder';
 import { GhostReel, InsertReel, type GhostJob, type InsertJob } from './reel';
 import { planSmart, smartPackets } from './smart';
@@ -39,6 +42,8 @@ export interface RunOptions {
   target: Target;
   /** null = gyors mód (csomagmásolás), különben újrakódolás. */
   precise: PreciseSettings | null;
+  /** Visszafelé, hang nélkül; újrakódolással. */
+  reverse?: boolean;
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
@@ -57,6 +62,8 @@ export interface RunOptions {
   picture?: boolean;
   /** Vágások elrejtése váltakozó ráközelítéssel; ez is újrakódolással jár. */
   zoom?: Zoom | null;
+  /** Színstílus; ez is újrakódolással jár. */
+  look?: string | null;
   onProgress?: (done: number, total: number) => void;
   /** A kép és a hang elemzése a mentés előtt, 0 és 1 között. */
   onAnalysis?: (step: 'picture' | 'sound', ratio: number) => void;
@@ -188,6 +195,36 @@ async function exportSmart(output: Output, options: RunOptions) {
   }
 }
 
+/** Ennyi kibontott kép lehet egyszerre a memóriában, bájtban. */
+const HELD = 300e6;
+
+/** Egy szakasz képkockái hátulról előre. Darabonként bontja ki, hogy 4K-ban is elférjen a memóriában. */
+async function* backwards(track: InputVideoTrack, start: number, end: number): AsyncGenerator<VideoSample, void, void> {
+  const times: number[] = [];
+  const packets = new EncodedPacketSink(track);
+  const first = await packets.getKeyPacket(start + 1e-6, { metadataOnly: true }) ?? await packets.getFirstPacket({ metadataOnly: true });
+  if (!first) return;
+  for await (const packet of packets.packets(first, undefined, { metadataOnly: true })) {
+    if (packet.timestamp >= start - 1e-3 && packet.timestamp < end - 1e-3) times.push(packet.timestamp);
+    // B-kockáknál a tárolás sorrendje eltér, ezért a vége után még nézünk egy keveset.
+    if (packet.timestamp > end + 1) break;
+  }
+  times.sort((a, b) => a - b);
+  const size = (await track.getCodedWidth()) * (await track.getCodedHeight()) * 1.5;
+  const count = Math.max(4, Math.min(90, Math.floor(HELD / size)));
+  const sink = new VideoSampleSink(track);
+  for (let to = times.length; to > 0; to -= count) {
+    const part = times.slice(Math.max(0, to - count), to);
+    const held: VideoSample[] = [];
+    for await (const sample of sink.samples(part[0], to < times.length ? times[to] - 1e-4 : end)) held.push(sample);
+    try {
+      while (held.length) yield held.pop()!;
+    } finally {
+      held.forEach((sample) => sample.close());
+    }
+  }
+}
+
 async function exportPrecise(output: Output, options: RunOptions, settings: PreciseSettings) {
   const { segments, media, onProgress, signal } = options;
   const placed = placeSound(segments);
@@ -218,7 +255,9 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   // Álló kivágásnál a keret és a közelítés egy lépésben, közvetlenül az eredeti kockából készül.
   const portrait = crop ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   if (portrait) portrait.imageSmoothingQuality = 'high';
-  const renderer = correction || (view && !portrait) ? new PictureRenderer(width, height) : null;
+  const look = lookOf(options.look ?? null);
+  const renderer = correction || look || (view && !portrait) ? new PictureRenderer(width, height) : null;
+  const framed = segments.some((s) => s.view && !isWhole(s.view));
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const paper = titles.length || reel ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
@@ -226,21 +265,26 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const covers = options.covers ?? [];
   const ghosts = options.ghosts?.length ? new GhostReel(options.ghosts, covers) : null;
   let plain: OffscreenCanvasRenderingContext2D | null = null;
+  let straight: OffscreenCanvasRenderingContext2D | null = null;
   /** A kitakarás és az átúszás a felvételhez tartozik, ezért még a kivágás és a közelítés előtt kerül rá. Ha van ilyen, minden kocka ezen az úton megy. */
   const cover = async (sample: VideoSample): Promise<OffscreenCanvas | null> => {
-    if (covers.length === 0 && !ghosts) return null;
+    while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
+    if (covers.length === 0 && !ghosts && !framed) return null;
     const { displayWidth: w, displayHeight: h } = sample;
     if (plain?.canvas.width !== w || plain.canvas.height !== h) plain = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
     sample.draw(plain, 0, 0, w, h);
     coverCanvas(plain, coversAt(covers, sample.timestamp, w, h));
     await ghosts?.draw(plain, sample.timestamp, w, h);
-    return plain.canvas;
+    if (!framed) return plain.canvas;
+    if (straight?.canvas.width !== w || straight.canvas.height !== h) straight = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
+    drawView(straight, plain.canvas, placed[part].view, w, h);
+    return straight.canvas;
   };
   const picturize = (sample: VideoSample, covered: OffscreenCanvas | null): OffscreenCanvas => {
-    while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
+    const style = placed[part].fixed ? null : look;
     if (portrait) {
       const { displayWidth: w, displayHeight: h } = sample;
-      const window = cropWindow(w, h);
+      const window = cropWindow(w, h, crop!.ratio);
       const near = zoomed?.[part] ? ZOOM : 1;
       const [cw, ch] = [(window.width * w) / near, (window.height * h) / near];
       const left = (w - window.width * w) * cropAt(crop!, sample.timestamp, window.width) + (window.width * w - cw) / 2;
@@ -248,11 +292,11 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       if (covered) portrait.drawImage(covered, left, top, cw, ch, 0, 0, width, height);
       else sample.draw(portrait, left, top, cw, ch, 0, 0, width, height);
       const canvas = portrait.canvas as OffscreenCanvas;
-      return renderer ? renderer.draw(canvas, correction!(sample.timestamp)) : canvas;
+      return renderer ? renderer.draw(canvas, correction?.(sample.timestamp) ?? NEUTRAL, WHOLE, style) : canvas;
     }
     const frame = covered ?? sample.toVideoFrame();
     try {
-      return renderer!.draw(frame, correction?.(sample.timestamp) ?? NEUTRAL, view && zoomed![part] ? view : WHOLE);
+      return renderer!.draw(frame, correction?.(sample.timestamp) ?? NEUTRAL, view && zoomed![part] ? view : WHOLE, style);
     } finally {
       if (!covered) (frame as VideoFrame).close();
     }
@@ -268,7 +312,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     drawTitles(paper, titles, sample.timestamp, width, height);
     return paper.canvas as OffscreenCanvas;
   };
-  const redraw = !!(renderer || portrait || paper || covers.length || ghosts);
+  const redraw = !!(renderer || portrait || paper || covers.length || ghosts || framed);
   const video = new VideoSampleSource({
     codec,
     quality,
@@ -289,17 +333,21 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     const track = media.get(segment.sourceId)!.video;
     const sink = new VideoSampleSink(track);
     const place = frameTiming(segment, segment.speed ? await frameRateOf(track) : 0);
-    for await (const sample of sink.samples(segment.start, segment.end)) {
+    for await (const sample of options.reverse ? backwards(track, segment.start, segment.end) : sink.samples(segment.start, segment.end)) {
       try {
         signal?.throwIfAborted();
-        const timing = place(sample.timestamp, sample.duration);
-        if (!timing) continue;
-        const timestamp = segment.outStart + timing.offset;
-        sample.setTimestamp(timestamp);
-        sample.setDuration(timing.duration);
-        await follow(timestamp + AUDIO_LEAD);
-        await video.add(sample);
-        onProgress?.(timestamp, duration);
+        const own = place(sample.timestamp, sample.duration);
+        if (!own) continue;
+        const timing = options.reverse ? { ...own, offset: Math.max(0, segment.end - segment.start - own.offset - own.duration) } : own;
+        for (const { offset, duration: length } of segment.freeze ? repeats(timing) : [timing]) {
+          signal?.throwIfAborted();
+          const timestamp = segment.outStart + offset;
+          sample.setTimestamp(timestamp);
+          sample.setDuration(length);
+          await follow(timestamp + AUDIO_LEAD);
+          await video.add(sample);
+          onProgress?.(timestamp, duration);
+        }
       } finally {
         sample.close();
       }

@@ -56,7 +56,7 @@ export function FacesDialog({ clips, sources, time, faces, value, inserts, onSea
       <CoverKinds faces onChange={onManual} />
       {people.length > 0 && (
         <>
-          <MiniPlayer clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} />
+          <MiniPlayer raw clips={clips} sources={sources} time={now} covers={covers} onTime={setNow} />
           <fieldset className="people">
             <legend>Kit takarjak ki?</legend>
             {people.map(({ id, picture, seconds }, i) => {

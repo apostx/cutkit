@@ -1,4 +1,5 @@
 import type { Clip, Music, Source } from '../model/types';
+import { turnFile } from '../media/turn';
 import type { Logo } from '../model/logo';
 import { EMPTY_PROJECT, type Project } from '../model/project';
 import { reopen } from './files';
@@ -10,6 +11,9 @@ export interface SavedSource {
   size: number;
   duration: number;
   handle?: FileSystemFileHandle;
+  /** Elforgatva kell megnyitni. */
+  turned?: Source['turned'];
+  made?: true;
 }
 
 /** A régebben mentett vágásokból a később bevezetett részek hiányozhatnak. */
@@ -109,8 +113,8 @@ export const toSaved = (id: string, { music: song, ...edits }: Project, sources:
   time,
   ...edits,
   music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
-  sources: [...sources.values()].map(({ id: sourceId, name, file, duration, handle }) => ({
-    id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }),
+  sources: [...sources.values()].map(({ id: sourceId, name, file, duration, handle, turned, made }) => ({
+    id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }), ...(turned && { turned }), ...(made && { made }),
   })),
 });
 
@@ -124,9 +128,9 @@ export async function saveProject(id: string, project: Project, sources: Map<str
   await finished(write);
 
   const stored = new Set(await result(db.transaction('files').objectStore('files').getAllKeys()));
-  const copies: { id: string; file: File; handle?: FileSystemFileHandle }[] = [...(song ? [song] : []), ...all];
+  const copies: { id: string; file: File; handle?: FileSystemFileHandle; made?: true }[] = [...(song ? [song] : []), ...all];
   for (const source of copies) {
-    if (source.handle || stored.has(source.id) || source.file.size > COPY_LIMIT) continue;
+    if (source.handle || source.made || stored.has(source.id) || source.file.size > COPY_LIMIT) continue;
     try {
       const copy = db.transaction('files', 'readwrite');
       copy.objectStore('files').put(source.file, source.id);
@@ -149,6 +153,7 @@ export async function listProjects(): Promise<SavedProject[]> {
   const files = clean.objectStore('files');
   for (const key of await result(files.getAllKeys())) if (!used.has(String(key))) files.delete(key);
   await finished(clean);
+  await cleanMade(used);
   return kept;
 }
 
@@ -161,9 +166,14 @@ export async function deleteProject(id: string) {
 /** Megkeresi a mentett vágás fájljait. Ami hiányzik, azt a felhasználónak kell újra kiválasztania. */
 export async function findFiles(project: SavedProject): Promise<Map<string, { file: File; handle?: FileSystemFileHandle }>> {
   const found = new Map<string, { file: File; handle?: FileSystemFileHandle }>();
-  for (const { id, handle, size } of project.sources) {
-    if (handle) {
-      const file = await reopen(handle);
+  for (const source of project.sources) {
+    const { id, handle, size, turned } = source;
+    const own = source.made && await findMade(source);
+    if (own) {
+      found.set(id, { file: own });
+    } else if (handle) {
+      const original = await reopen(handle);
+      const file = original && (turned ? await turnFile(original, turned.by) : original);
       if (file && file.size === size) found.set(id, { file, handle });
     } else {
       const file = await result((await open()).transaction('files').objectStore('files').get(id) as IDBRequest<File | undefined>);
@@ -181,10 +191,48 @@ export async function findSong({ music }: SavedProject): Promise<Music | null> {
 }
 
 /** Melyik hiányzó forrás lehet ez a fájl? A telefon átnevezheti, ezért a név csak az egyik támpont. */
-export function matchSource(missing: SavedSource[], file: { name: string; size: number }, duration: number): SavedSource | undefined {
-  return missing.find((s) => s.fileName === file.name && s.size === file.size)
-    ?? missing.find((s) => s.size === file.size)
-    ?? missing.find((s) => duration > 0 && Math.abs(s.duration - duration) < 0.05);
+export function matchSource(missing: SavedSource[], file: { name: string; size: number }, duration: number): SavedSource[] {
+  for (const same of [
+    (s: SavedSource) => s.fileName === file.name && s.size === file.size,
+    (s: SavedSource) => s.size === file.size,
+    (s: SavedSource) => duration > 0 && Math.abs(s.duration - duration) < 0.05,
+  ]) {
+    const first = missing.find(same);
+    // Ugyanaz a fájl elforgatva is szerepelhet a vágásban.
+    if (first) return missing.filter((s) => s === first || (s.fileName === first.fileName && s.size === first.size && (s.turned || first.turned)));
+  }
+  return [];
+}
+
+/**
+ * Az itt készült fájlok (pl. megfordított darab) a böngésző saját fájltárában maradnak. Az adatbázisba nem tehetők át:
+ * a Chrome ott csak hivatkozást tárolna rájuk.
+ */
+const MADE = /^keszitett-(.+)\.render$/;
+export const madeName = (id: string) => `keszitett-${id}.render`;
+
+async function findMade({ id, fileName }: SavedSource): Promise<File | null> {
+  try {
+    const file = await (await (await navigator.storage.getDirectory()).getFileHandle(madeName(id))).getFile();
+    return new File([file], fileName, { type: 'video/mp4', lastModified: file.lastModified });
+  } catch {
+    return null;
+  }
+}
+
+/** Kitörli azokat az itt készült fájlokat, amiket már egyik vágás sem használ. */
+async function cleanMade(used: ReadonlySet<string>) {
+  try {
+    const root = await navigator.storage.getDirectory();
+    const names: string[] = [];
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+    for (const name of names) {
+      const id = MADE.exec(name)?.[1];
+      if (id && !used.has(id)) await root.removeEntry(name).catch(() => {});
+    }
+  } catch {
+    // Privát ablakban nincs ilyen tárhely.
+  }
 }
 
 /** Egy importált projekt fájlja (például a zenéje), hogy a megnyitás ugyanúgy megtalálja, mint egy itt készültét. */

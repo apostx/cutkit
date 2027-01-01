@@ -1,4 +1,6 @@
 import type { MusicVolume, Song } from '../audio/music';
+import type { Turn } from '../media/turn';
+import type { View } from './view';
 
 /** Egy behozott videófájl. A fájl a lemezen marad, csak hivatkozunk rá. */
 export interface Source {
@@ -19,6 +21,10 @@ export interface Source {
   still?: boolean;
   /** Csak hang: narráció, effekt vagy külön mikrofon felvétele. */
   sound?: boolean;
+  /** Egy másik felvétel elforgatva; a `handle` ilyenkor az eredeti fájlra mutat. */
+  turned?: { from: string; by: Turn };
+  /** A program készítette (pl. megfordított darab), máshonnan nem szerezhető vissza: mindig tároljuk. */
+  made?: true;
   /** Külön mikrofonnal felvett hang, ami a videóé helyett szól; `offset` másodperccel később tart. */
   dub?: { file: File; url: string; offset: number };
 }
@@ -34,6 +40,12 @@ export interface Clip {
   fixed?: 'intro' | 'outro';
   /** Hányszoros sebességgel megy; ha nincs megadva, eredeti. */
   speed?: number;
+  /** A hang ereje az eredetihez mérve; ha nincs megadva, 1. */
+  gain?: number;
+  /** A kép igazítása: dőlés és körbevágás. */
+  view?: View;
+  /** Kimerevített kép: a [in, out) egyetlen kocka, a `speed` nyújtja a kívánt hosszra. */
+  freeze?: true;
   /** Átmenet az előző darabból. */
   dissolve?: Dissolve;
 }

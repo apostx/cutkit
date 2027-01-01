@@ -1,6 +1,6 @@
 import { duckAt } from '../audio/mix';
 import type { PlacedSound } from '../model/sounds';
-import { isMuted, locate, speedOf } from '../model/timeline';
+import { gainOf, isMuted, locate, speedOf } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 
 interface Content {
@@ -113,7 +113,7 @@ export class SoundPlayer {
     }
     const wanted = position.sourceTime + dub.offset;
     this.mic.playbackRate = speedOf(clip!);
-    this.mic.volume = this.videoVolume(time);
+    this.mic.volume = Math.min(1, this.videoVolume(time) * gainOf(clip!));
     if (wanted < 0) return this.mic.pause();
     if (this.mic.readyState > 0 && !this.mic.seeking && Math.abs(this.mic.currentTime - wanted) > DRIFT) this.mic.currentTime = wanted;
     if (this.mic.paused) this.mic.play().catch(() => {});

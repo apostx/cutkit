@@ -1,3 +1,4 @@
+import type { Look } from '../model/looks';
 import type { Correction } from './correction';
 
 const VERTEX = `#version 300 es
@@ -16,6 +17,8 @@ uniform vec3 gain;
 uniform vec2 range;
 uniform vec3 view;
 uniform float gamma, contrast, saturation;
+uniform mat3 look;
+uniform vec3 lift;
 in vec2 uv;
 out vec4 color;
 void main() {
@@ -25,7 +28,7 @@ void main() {
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   c = luma + (c - luma) * (1.0 + (saturation - 1.0) * (1.0 - chroma));
-  color = vec4(clamp(c, 0.0, 1.0), 1.0);
+  color = vec4(clamp(look * clamp(c, 0.0, 1.0) + lift, 0.0, 1.0), 1.0);
 }`;
 
 /** A képnek ez a része tölti ki a kimenetet, 0–1 között. */
@@ -57,7 +60,7 @@ export class PictureRenderer {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`A képjavítás nem indult el: ${gl.getProgramInfoLog(program)}`);
     gl.useProgram(program);
-    const locations = new Map(['gain', 'range', 'view', 'gamma', 'contrast', 'saturation'].map((name) => [name, gl.getUniformLocation(program, name)]));
+    const locations = new Map(['gain', 'range', 'view', 'gamma', 'contrast', 'saturation', 'look', 'lift'].map((name) => [name, gl.getUniformLocation(program, name)]));
     this.uniform = (name) => locations.get(name)!;
 
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -77,7 +80,7 @@ export class PictureRenderer {
   }
 
   /** A kész kép a közös vászonra kerül; a következő hívás felülírja. */
-  draw(source: VideoFrame | OffscreenCanvas | HTMLCanvasElement, c: Correction, view = WHOLE): OffscreenCanvas {
+  draw(source: VideoFrame | OffscreenCanvas | HTMLCanvasElement, c: Correction, view = WHOLE, look: Look | null = null): OffscreenCanvas {
     const { gl, uniform } = this;
     if (gl.isContextLost()) throw new Error('A grafikus gyorsítás megszakadt. Próbáld újra, vagy kapcsold ki a képjavítást és a vágások elrejtését.');
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
@@ -87,6 +90,9 @@ export class PictureRenderer {
     gl.uniform1f(uniform('gamma'), c.gamma);
     gl.uniform1f(uniform('contrast'), c.contrast);
     gl.uniform1f(uniform('saturation'), c.saturation);
+    const m = look?.matrix ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    gl.uniformMatrix3fv(uniform('look'), false, [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]]); // oszloponként
+    gl.uniform3f(uniform('lift'), m[3], m[7], m[11]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return this.canvas;
   }

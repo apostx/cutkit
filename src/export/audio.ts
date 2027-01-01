@@ -94,7 +94,7 @@ export async function encodeAudio(
     let written = 0; // ennyi minta ment ki eddig
     const own = through(renderPcm(segments, media, sampleRate), enhancer?.stages() ?? []);
     const voice = sounds.length ? mixSounds(own, sounds, sampleRate) : own;
-    const mixed = song && plan ? mixMusic(voice, loopSong(song.audio, sampleRate), plan, sampleRate) : sounds.length ? limited(voice) : voice;
+    const mixed = song && plan ? mixMusic(voice, loopSong(song.audio, sampleRate), plan, sampleRate) : sounds.length || segments.some((s) => (s.gain ?? 1) > 1) ? limited(voice) : voice;
     for await (const [left, right] of mixed) {
       const data = new Float32Array(left.length * 2);
       data.set(left);

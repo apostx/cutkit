@@ -59,7 +59,7 @@ export function CoverDialog({ clips, sources, time, value, onSave, onRemove, onF
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
       {onFaces && <CoverKinds faces={false} onChange={onFaces} />}
-      <MiniPlayer clips={clips} sources={sources} time={now} covers={placed} onTime={setNow} onPoint={mark} />
+      <MiniPlayer raw clips={clips} sources={sources} time={now} covers={placed} onTime={setNow} onPoint={mark} />
       <p className="note">
         {draft.points.length === 0 ? 'Koppints a képen arra, amit takarni kell.'
           : `Ha elmozdul, tekerj odébb, és koppints rá újra: a pontok között magától mozog. Eddig ${draft.points.length} pont.`}

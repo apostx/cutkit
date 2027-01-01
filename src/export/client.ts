@@ -27,9 +27,11 @@ export interface ExportJob {
   destination: Destination;
   precise: PreciseSettings | null;
   smart: boolean;
+  reverse?: boolean;
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
+  look?: string | null;
   music: MusicTrack | null;
   titles: TitleRaster[];
   inserts: InsertJob[];
@@ -104,9 +106,11 @@ export interface ExportSettings {
   destination: Destination;
   precise: PreciseSettings | null;
   smart: boolean;
+  reverse?: boolean;
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
+  look?: string | null;
   music: MusicTrack | null;
   titles: TitleRaster[];
   inserts: InsertJob[];
@@ -117,7 +121,7 @@ export interface ExportSettings {
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, reverse, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -142,7 +146,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
   return { result, cancel };
 }
 

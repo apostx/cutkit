@@ -3,6 +3,15 @@ import { LibraryDialog } from './components/LibraryDialog';
 import { Guide } from './components/Guide';
 import type { GuideKind } from './components/guides';
 import { SubtitleDialog } from './components/SubtitleDialog';
+import { FreezeDialog } from './components/FreezeDialog';
+import { VolumeDialog } from './components/VolumeDialog';
+import { LookContext, LookDialog, LookFilters } from './components/Looks';
+import { ViewDialog } from './components/ViewDialog';
+import { PictureRenderer } from './picture/renderer';
+import { RenderDialog } from './components/RenderDialog';
+import { derive } from './export/derive';
+import { turnFile, type Turn } from './media/turn';
+import { turnSource } from './model/project';
 import { TidyDialog } from './components/TidyDialog';
 import { ToolsDialog } from './components/ToolsDialog';
 import { saveEnhance } from './project/settings';
@@ -40,7 +49,7 @@ import { ThumbStore } from './media/ThumbStore';
 import { probe } from './media/probe';
 import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer, type Change } from './model/history';
-import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
+import { MIN_CLIP, append, canSplit, clipLength, clipStart, freeze, gainOf, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setFreeze, setGain, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
 import type { Clip, Source, Segment } from './model/types';
 import { placeCovers } from './model/covers';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
@@ -97,7 +106,7 @@ export function App() {
   const [pins, setPins] = usePins();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
-  const [dialog, setDialog] = useState<'tools' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -127,7 +136,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, showSubtitles } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, showSubtitles, format, look } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -275,10 +284,13 @@ export function App() {
           added.push(source);
           continue;
         }
-        const match = matchSource(resume.missing, file, source.duration);
-        if (match) {
-          resume.found.set(match.id, { ...source, id: match.id });
-          resume.missing = resume.missing.filter((s) => s !== match);
+        const matches = matchSource(resume.missing, file, source.duration);
+        if (matches.length > 0) {
+          for (const match of matches) {
+            const shown = match.turned ? await turnFile(file, match.turned.by) : null;
+            resume.found.set(match.id, { ...(shown ? await probe(shown) : source), id: match.id, ...(handle && { handle }), ...(match.turned && { turned: match.turned }) });
+          }
+          resume.missing = resume.missing.filter((s) => !matches.includes(s));
         } else {
           URL.revokeObjectURL(source.url);
           strangers.push(file.name);
@@ -355,7 +367,8 @@ export function App() {
       const files = brought ? new Map([...brought].map(([id, file]) => [id, { file, handle: undefined }])) : await findFiles(project);
       for (const [id, { file, handle }] of files) {
         if (!project.sources.some((s) => s.id === id)) continue;
-        found.set(id, { ...(await probe(file)), id, ...(handle && { handle }) });
+        const { turned, made, name } = project.sources.find((s) => s.id === id)!;
+        found.set(id, { ...(await probe(file)), id, name, ...(handle && { handle }), ...(turned && { turned }), ...(made && { made }) });
       }
     } catch (error) {
       console.warn(error); // ami nem nyílik meg, azt újra kérjük
@@ -456,8 +469,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    player.current?.setTimeline(clips, sources, timeRef.current, zoom);
-  }, [clips, sources, zoom]);
+    player.current?.setTimeline(clips, sources, timeRef.current, zoom, look);
+  }, [clips, sources, zoom, look]);
 
   const placedSounds = useMemo(() => placeSounds(sounds, clips).filter(({ item }) => library.has(item.mediaId)), [sounds, clips, library]);
 
@@ -678,6 +691,25 @@ export function App() {
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
   const atEnd = !position || currentClip!.out - position.sourceTime < 0.001;
 
+  /** A lejátszófejnél lévő felvétel elforgatása negyed fordulattal, az egész videóban. */
+  const turn = async () => {
+    const source = library.get(currentClip!.sourceId)!;
+    const [from, by] = [source.turned?.from ?? source.id, ((source.turned?.by ?? 0) + 90) % 360];
+    const original = library.get(from);
+    let next = by === 0 ? original : [...library.values()].find((s) => s.turned?.from === from && s.turned.by === by);
+    if (!next) {
+      const file = original && await turnFile(original.file, by as Turn);
+      if (!file) {
+        setMessage('Ezt a felvételt nem lehet így elforgatni. MP4 és MOV videóval működik.');
+        return;
+      }
+      next = { ...(await probe(file)), id: newId(), name: original.name, turned: { from, by: by as Turn }, ...(original.handle && { handle: original.handle }) };
+      addMedia(next);
+    }
+    const { id } = next;
+    change((project) => turnSource(project, source.id, id, 90));
+    setMessage('Elforgattam a felvételt. Ha még nem jó, nyomd meg újra.');
+  };
   const openTool = (next: NonNullable<typeof dialog>) => {
     pause();
     setDialog(next);
@@ -706,15 +738,21 @@ export function App() {
     ...((speechPossible() || transcript.words.length > 0) && {
       subtitles: { run: () => openTool('subtitles'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet, used: subtitles.length > 0 },
     }),
-    speed: { run: () => openTool('speed'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró tempója nem változtatható.' : undefined), used: clips.some((c) => c.speed) },
+    speed: { run: () => openTool('speed'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró tempója nem változtatható.' : currentClip?.freeze ? 'Álló képnek nincs sebessége.' : undefined), used: clips.some((c) => c.speed && !c.freeze) },
+    freeze: { run: () => openTool('freeze'), blocked: noClip ?? (currentClip?.fixed ? 'Az intróban és az outróban nem állítható meg a kép.' : undefined), used: clips.some((c) => c.freeze) },
     left: { run: now(() => actions.move(-1)), blocked: pair ?? (current <= 0 ? 'Ez már az első darab.' : undefined) },
     right: { run: now(() => actions.move(1)), blocked: pair ?? (current < 0 || current >= clips.length - 1 ? 'Ez már az utolsó darab.' : undefined) },
+    reverse: { run: () => openTool('reverse'), blocked: noClip ?? (currentClip?.fixed || currentClip?.freeze ? 'Intrót, outrót és álló képet nem lehet megfordítani.' : typeof VideoEncoder === 'undefined' ? 'Ez a böngésző nem tud videót kódolni.' : undefined) },
+    turn: { run: now(() => void turn()), blocked: noClip ?? (currentClip?.fixed ? 'Az intrót és az outrót nem lehet elforgatni.' : undefined), used: clips.some((c) => library.get(c.sourceId)?.turned) },
+    level: { run: () => openTool('level'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró képe nem igazítható.' : undefined), used: clips.some((c) => c.view) },
+    look: { run: () => openTool('look'), blocked: noClip ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.'), used: look !== null },
     dissolve: { run: () => { setEditedCut(nearestCut(clips, time)); openTool('dissolve'); }, blocked: pair, used: clips.some((c) => c.dissolve) },
     title: { run: () => { setEditedTitle(null); openTool('title'); }, blocked: noClip, used: titles.length > 0 },
     insert: { run: () => { pause(); pickInsert(); }, used: inserts.length > 0 },
     cover: { run: () => { setEditedCover(null); openTool('faces'); }, used: covers.length > 0 || hideFaces !== null },
     logo: { run: () => openTool('logo'), used: logo !== null },
     music: { run: () => openTool('music'), used: music !== null },
+    volume: { run: () => openTool('volume'), blocked: noClip ?? (silent || currentClip?.muted ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => gainOf(c) !== 1) },
     mute: {
       run: now(actions.mute), blocked: noClip ?? (silent ? 'Ennek a darabnak nem szól a hangja.' : undefined), used: clips.some((c) => c.muted),
       ...(currentClip?.muted && { name: 'Hang vissza', short: 'Hang', icon: 'sound' as const }),
@@ -741,7 +779,9 @@ export function App() {
   const usedSources = [...new Set(clips.map((c) => c.sourceId))].sort((a, b) => Number(b === mainId) - Number(a === mainId)).map((id) => sources.get(id)!);
 
   return (
+    <LookContext value={look}>
     <div className="editor">
+      <LookFilters />
       {picker}
       {insertPicker}
       <header className="bar">
@@ -853,6 +893,41 @@ export function App() {
         }} />
 
       {notice}
+      {dialog === 'level' && currentClip && (
+        <ViewDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)}
+          several={clips.filter((c) => c.sourceId === currentClip.sourceId && !c.fixed).length > 1} onClose={() => setDialog(null)}
+          onView={(view, all) => commit(clips.map(({ view: old, ...c }) => {
+            const chosen = all ? c.sourceId === currentClip.sourceId && !c.fixed : c.id === currentClip.id;
+            const next = chosen ? view : old;
+            return next ? { ...c, view: next } : c;
+          }), time)} />
+      )}
+      {dialog === 'look' && currentClip && (
+        <LookDialog clip={currentClip} source={sources.get(currentClip.sourceId)!} time={Math.min(position!.sourceTime, currentClip.out - 0.01)} value={look}
+          onLook={(id) => change({ look: id })} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'reverse' && currentClip && (
+        <RenderDialog title="Visszafelé" action="Megfordítom" onClose={() => setDialog(null)}
+          note={`A kijelölt ${formatTime(clipLength(currentClip))} hosszú darab hátulról előre fog menni, hang nélkül. Ehhez elkészítem a megfordított másolatát. Ha csak egy részét fordítanád meg, előbb vágd ketté.`}
+          run={async (signal, onProgress) => {
+            const source = sources.get(currentClip.sourceId)!;
+            const made = await derive(currentClip, source, { reverse: true, suffix: 'visszafelé' }, signal, onProgress);
+            addMedia(made);
+            const { gain: _, ...rest } = currentClip;
+            commit(clips.map((c) => (c.id === currentClip.id ? { ...rest, sourceId: made.id, in: 0, out: made.duration, muted: true } : c)), position!.start);
+          }} />
+      )}
+      {dialog === 'volume' && currentClip && (
+        <VolumeDialog clip={currentClip} name={sources.get(currentClip.sourceId)!.name} several={clips.length > 1} onClose={() => setDialog(null)}
+          onGain={(gain, all) => commit(setGain(clips, all ? null : current, gain), time)} />
+      )}
+      {dialog === 'freeze' && currentClip && (
+        <FreezeDialog clip={currentClip.freeze ? currentClip : null} time={time} onClose={() => setDialog(null)} onRemove={actions.remove}
+          onFreeze={(length) => {
+            if (currentClip.freeze) commit(setFreeze(clips, current, length), position!.start);
+            else commit(freeze(clips, time, length), time + 0.01);
+          }} />
+      )}
       {dialog === 'tidy' && (
         <TidyDialog clips={clips} sources={sources} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
           onTidy={(ranges, enhance, summary) => {
@@ -968,7 +1043,7 @@ export function App() {
           music={track} titles={placedTitles} subtitles={placedSubtitles} firstTab={saveTab} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
-          faces={faces} onSearch={search} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}
+          faces={faces} onSearch={search} look={look} format={format} onFormat={(value) => change({ format: value })} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}
           framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} transcript={transcript} onWrite={write} spokenColor={spokenColor} onSpokenColor={(color) => change({ spokenColor: color })} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}
@@ -999,6 +1074,7 @@ export function App() {
           }} />
       )}
     </div>
+    </LookContext>
   );
 }
 

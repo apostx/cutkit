@@ -38,6 +38,7 @@ export interface ExportRequest {
   enhance: Enhance | null;
   picture: boolean;
   zoom: Zoom | null;
+  look: string | null;
   music: MusicTrack | null;
   titles: PlacedTitle[];
   inserts: PlacedInsert[];

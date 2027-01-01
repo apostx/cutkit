@@ -325,15 +325,17 @@ function ClipView({ clip, source, x, pps, thumbs, viewFrom, viewTo, current, lab
             time={Math.min((k + 0.5) * step, source.duration)} step={step} />
         ))}
       </div>
-      {clip.speed && width > (current ? 96 : 40) && <span className="clip-speed"><Icon name="speed" size={14} />{formatSpeed(clip.speed)}</span>}
+      {clip.speed && width > (current ? 96 : 40) && (
+        <span className="clip-speed">{clip.freeze ? <Icon name="freeze" size={14} /> : <><Icon name="speed" size={14} />{formatSpeed(clip.speed)}</>}</span>
+      )}
       {width > (current ? 130 : 64) && (
         <span className="clip-label">
-          {isMuted(clip) && <Icon name="mute" size={15} />}
+          {isMuted(clip) && !clip.freeze && <Icon name="mute" size={15} />}
           <span className="clip-name">{label}</span>
           <span>{formatTime(clipLength(clip))}</span>
         </span>
       )}
-      {current && (['in', 'out'] as const).map((edge) => (
+      {current && !clip.freeze && (['in', 'out'] as const).map((edge) => (
         <div key={edge} className={`handle ${edge}`} onPointerDown={(e) => onTrimStart(e, edge)}>
           <Icon name="grip" size={16} />
         </div>

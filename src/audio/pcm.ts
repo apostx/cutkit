@@ -2,6 +2,7 @@ import { AudioSampleSink } from 'mediabunny';
 import type { OpenMedia } from '../media/open';
 import { clipLength, speedOf } from '../model/timeline';
 import type { Segment } from '../model/types';
+import type { View } from '../model/view';
 import { stretch } from './stretch';
 
 /** Sztereó hangdarab: bal és jobb csatorna, egyforma hosszú. */
@@ -27,6 +28,12 @@ export interface PlacedSegment {
   fixed?: boolean;
   /** Hányszoros sebességgel szól. */
   speed?: number;
+  /** A hang ereje az eredetihez mérve. */
+  gain?: number;
+  /** Kimerevített kép: egyetlen kocka, végig. */
+  freeze?: true;
+  /** A kép igazítása; a hangot nem érinti. */
+  view?: View;
   /** Ennyi ideig erősödik fel az elején, és halkul el a végén, másodpercben. Alapból egy hajszálnyi, kattanás ellen. */
   fadeIn?: number;
   fadeOut?: number;
@@ -49,7 +56,7 @@ export function placeSound(segments: readonly Segment[]): PlacedSegment[] {
   const half = (a?: Segment, b?: Segment) => (a && b?.dissolve ? Math.min(b.dissolve.length, clipLength(a), clipLength(b)) / 2 : 0);
   return segments.map((s, i) => {
     const [fadeIn, fadeOut] = [half(segments[i - 1], s), half(s, segments[i + 1])];
-    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }) };
+    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(s.gain !== undefined && { gain: s.gain }), ...(s.freeze && { freeze: s.freeze }), ...(s.view && { view: s.view }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }) };
     outStart += clipLength(s);
     return placed;
   });
@@ -80,7 +87,7 @@ export async function* renderPcm(
   for (const [index, segment] of segments.entries()) {
     // Ahol a hang megszakad, egy hajszálnyi átúsztatás kell, különben a vágás kattanna.
     const joins = (a?: PlacedSegment, b?: PlacedSegment) =>
-      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && a.speed === b.speed && !b.fadeIn && Math.abs(a.end - b.start) < 1e-3;
+      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && a.speed === b.speed && a.gain === b.gain && !b.fadeIn && Math.abs(a.end - b.start) < 1e-3;
     const fade = Math.round(FADE * sampleRate);
     const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
     const target = Math.round((segment.outStart + placedLength(segment)) * sampleRate);
@@ -90,12 +97,12 @@ export async function* renderPcm(
     const volume = (frame: number) => {
       const [since, left] = [frame - fadeFrom, fadeTo - 1 - frame];
       const edge = Math.min(since, left);
-      const gain = edge < fade ? edge / fade : 1;
+      const gain = (edge < fade ? edge / fade : 1) * (segment.gain ?? 1);
       return gain * (since < slowIn ? since / slowIn : 1) * (left < slowOut ? left / slowOut : 1);
     };
 
     if (!segment.muted && audio && segment.speed) {
-      const { speed, ...original } = segment;
+      const { speed, gain: _, ...original } = segment;
       for await (const block of stretch(renderPcm([{ ...original, outStart: 0 }], media, sampleRate), speed, sampleRate, target - written)) {
         for (const channel of block) for (let i = 0; i < channel.length; i++) channel[i] *= volume(written + i);
         written += block[0].length;

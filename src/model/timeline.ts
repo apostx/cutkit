@@ -13,6 +13,7 @@ export const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8];
 const FASTEST_SOUND = 2;
 
 export const speedOf = (c: { speed?: number }) => c.speed ?? 1;
+export const gainOf = (c: { gain?: number }) => c.gain ?? 1;
 export const isMuted = (c: Pick<Clip, 'muted' | 'speed'>) => c.muted || speedOf(c) > FASTEST_SOUND || speedOf(c) < 1;
 /** A darab hossza a kész videóban. */
 export const clipLength = (c: Pick<Clip, 'in' | 'out' | 'speed'>) => (c.out - c.in) / speedOf(c);
@@ -108,6 +109,34 @@ export function setSpeed(clips: readonly Clip[], index: number, speed: number): 
   });
 }
 
+/** Egy darab hangereje; `index` nélkül mindegyiké, az intró és az outró kivételével. */
+export const setGain = (clips: readonly Clip[], index: number | null, gain: number): Clip[] => clips.map((clip, i) => {
+  if (index === null ? clip.fixed : i !== index) return clip;
+  const { gain: _, ...rest } = clip;
+  return gain === 1 ? rest : { ...rest, gain };
+});
+
+/** Ennyi felvételt foglal el egy kimerevített kép: biztosan egyetlen kockán belül van. */
+const INSTANT = 0.004;
+export const FREEZE_LENGTHS = [1, 2, 3, 5];
+
+/** A lejátszófejnél megállítja a képet: a darab kettéválik, és közéjük kerül az álló kocka. */
+export function freeze(clips: readonly Clip[], time: number, length: number): Clip[] {
+  const position = locate(clips, time);
+  if (!position) return [...clips];
+  const { index, sourceTime } = position;
+  const clip = clips[index];
+  const at = Math.min(sourceTime, clip.out - INSTANT);
+  const { dissolve: _, gain: _g, ...rest } = clip;
+  const still: Clip = { ...rest, id: newId(), in: at, out: at + INSTANT, speed: INSTANT / length, freeze: true, muted: true };
+  const parts = canSplit(clips, time) ? split(clips, time) : [...clips];
+  const after = canSplit(clips, time) ? index + 1 : time > clipStart(clips, index) + clipLength(clip) / 2 ? index + 1 : index;
+  return [...parts.slice(0, after), still, ...parts.slice(after)];
+}
+
+export const setFreeze = (clips: readonly Clip[], index: number, length: number): Clip[] =>
+  clips.map((clip, i) => (i === index && clip.freeze ? { ...clip, speed: (clip.out - clip.in) / length } : clip));
+
 export const remove = (clips: readonly Clip[], index: number) => clips.filter((_, i) => i !== index);
 
 /** Kiveszi az idősáv megadott részeit; ami marad, összecsúszik. */
@@ -157,7 +186,7 @@ export function append(clips: readonly Clip[], added: readonly Clip[]): Clip[] {
 }
 
 /** Összeér-e a két darab a forrásban is, vagyis ugyanúgy folytatódik-e köztük a felvétel? */
-export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS && speedOf(a) === speedOf(b);
+export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS && speedOf(a) === speedOf(b) && gainOf(a) === gainOf(b) && a.view === b.view;
 
 /**
  * Az egymás után következő, a forrásban is összeérő darabokat egybeolvasztja.
@@ -169,7 +198,7 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
     const prev = out[out.length - 1];
     const muted = isMuted(c);
     if (prev && prev.muted === muted && !c.dissolve && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.dissolve && { dissolve: c.dissolve }) });
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(c.dissolve && { dissolve: c.dissolve }) });
   }
   return out;
 }

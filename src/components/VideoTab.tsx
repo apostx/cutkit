@@ -3,6 +3,7 @@ import { checkFast, type FastCheck } from '../export/check';
 import { formatBytes, resolutionLabel } from '../model/format';
 import { clipLength, mainSourceId, toSegments, totalDuration } from '../model/timeline';
 import type { Source } from '../model/types';
+import { isWhole } from '../model/view';
 import { countJumps } from '../model/zoom';
 import { PictureOptions } from './PictureOptions';
 import type { SaveProps, SaveSettings } from './SaveDialog';
@@ -32,7 +33,7 @@ export function bitrateFor(width: number, height: number, frameRate: number, sou
 }
 
 export function VideoTab({
-  clips, sources, time, zoom, onZoom, music, titles, inserts, covers, logo, sounds, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
+  clips, sources, time, zoom, onZoom, music, titles, inserts, covers, logo, sounds, look, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
 }: SaveProps & SaveSettings) {
   const [fast, setFast] = useState<FastCheck | null>(null);
   const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
@@ -54,7 +55,8 @@ export function VideoTab({
   const jumps = countJumps(segments);
   const zooming = zoom.on && jumps > 0 && canPicture && canEncode;
   /** Ezekhez minden képkockát át kell rajzolni. */
-  const redraw = picture || zooming || logo !== null;
+  const framed = clips.some((c) => !isWhole(c.view));
+  const redraw = picture || zooming || framed || look !== null || logo !== null;
   const fastOk = !redraw && fast?.ok === true && ((fast.audio !== 'encode' && !music && sounds.length === 0 && !inserts.some(({ insert }) => insert.sound)) || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
@@ -74,7 +76,7 @@ export function VideoTab({
   const save = () => start({
     segments, sources, estimate, enhance, picture, music, titles, inserts, covers, logo, sounds,
     fileName: `${main.name}-vagott.mp4`,
-    zoom: zooming ? zoom : null,
+    zoom: zooming ? zoom : null, look,
     precise: mode === 'precise' ? { ...size, bitrate } : null,
     smart: mode === 'fast' && fast?.ok === true && fast.smart,
   });
@@ -86,7 +88,7 @@ export function VideoTab({
           <input type="radio" name="mode" checked={mode === 'fast'} disabled={!fastOk} onChange={() => setChoice('fast')} />
           <span>
             <strong>Gyors</strong>
-            <span>{redraw ? `Most nem választható: ${logo ? 'a logóhoz' : zooming ? 'a vágások elrejtéséhez' : 'a képjavításhoz'} minden képkockát újra kell kódolni.` : fastText(fast, fastOk, enhance !== null || music !== null || sounds.length > 0)}</span>
+            <span>{redraw ? `Most nem választható: ${logo ? 'a logóhoz' : zooming ? 'a vágások elrejtéséhez' : picture ? 'a képjavításhoz' : look ? 'a színstílushoz' : 'a kép igazításához'} minden képkockát újra kell kódolni.` : fastText(fast, fastOk, enhance !== null || music !== null || sounds.length > 0)}</span>
           </span>
         </label>
         <label className={`option${mode === 'precise' ? ' on' : ''}${canEncode ? '' : ' off'}`}>

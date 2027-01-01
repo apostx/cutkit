@@ -44,3 +44,12 @@ export function frameTiming(
     return { offset, duration: until - offset };
   };
 }
+
+/** Kimerevítésnél a kocka ilyen sűrűn ismétlődik, hogy a rá kerülő cím is folyamatosan mozogjon. */
+const REPEAT = 1 / 30;
+
+/** Egy hosszan látszó kocka felosztása egymást követő, rövid kockákra. */
+export function repeats({ offset, duration }: FrameTiming): FrameTiming[] {
+  const count = Math.max(1, Math.round(duration / REPEAT));
+  return Array.from({ length: count }, (_, i) => ({ offset: offset + (duration * i) / count, duration: duration / count }));
+}

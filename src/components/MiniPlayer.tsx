@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { formatTime } from '../model/format';
 import { mainSourceId, totalDuration } from '../model/timeline';
 import type { PlacedCover } from '../model/covers';
@@ -8,6 +8,7 @@ import { CoverLayer } from '../player/CoverLayer';
 import { PreviewPlayer } from '../player/PreviewPlayer';
 import { SoundPlayer } from '../player/SoundPlayer';
 import { Icon } from './icons';
+import { LookContext } from './Looks';
 
 export interface MiniPlayerHandle {
   /** Odaugrik és megáll. */
@@ -30,12 +31,14 @@ interface Props {
   /** Kitakart részletek. */
   covers?: readonly PlacedCover[];
   silent?: boolean;
+  /** A felvétel eredeti képe, igazítás és színstílus nélkül: ahol a koppintás helye a felvételhez tartozik. */
+  raw?: boolean;
   /** A kép fölé kerülő jelölések. */
   children?: ReactNode;
 }
 
 /** Kis lejátszó a mentőlapon: ezzel lehet képkockát vagy szakaszt választani. */
-export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, children }: Props) {
+export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoint, covers, silent = false, raw = false, children }: Props) {
   const player = useRef<PreviewPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const callbacks = useRef({ onTime, onPlaying });
@@ -78,7 +81,7 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
     };
   }, []);
   useEffect(() => coverLayer.current?.set(covers ?? [], first.width / first.height), [covers, first]);
-  useEffect(() => coverLayer.current?.draw(time), [time]);
+  useEffect(() => coverLayer.current?.draw(time, player.current?.visible), [time]);
   useEffect(() => dubbing.current?.set({ clips, sources, sounds: [] }), [clips, sources]);
   useImperativeHandle(ref, () => ({
     play: () => player.current?.play(),
@@ -92,7 +95,9 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
       player.current?.seek(t);
     },
   }), []);
-  useEffect(() => player.current?.setTimeline(clips, sources, start.current, NO_ZOOM), [clips, sources]);
+  const look = useContext(LookContext);
+  const shown = useMemo(() => (raw ? clips.map(({ view: _, ...clip }) => clip) : clips), [clips, raw]);
+  useEffect(() => player.current?.setTimeline(shown, sources, start.current, NO_ZOOM, raw ? null : look), [shown, sources, look, raw]);
 
   return (
     <div className="mini">

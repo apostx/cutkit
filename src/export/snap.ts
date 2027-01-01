@@ -15,6 +15,7 @@ export async function snapSegments(segments: Segment[], media: Map<string, OpenM
     return !packet || time >= packet.timestamp + packet.duration - TOLERANCE ? time : packet.timestamp;
   };
   return Promise.all(segments.map(async (segment) => {
+    if (segment.freeze) return segment; // egyetlen kockán belüli pillanat, nincs mit igazítani
     const [start, end] = await Promise.all([snap(segment.sourceId, segment.in), snap(segment.sourceId, segment.out)]);
     return end > start ? { ...segment, in: start, out: end } : segment;
   }));

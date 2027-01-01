@@ -5,12 +5,13 @@ import { toSearch } from '../faces/search';
 import type { Range } from '../audio/silence';
 import { faceAt, followFaces } from '../model/faces';
 import { compilePath, pathAt, setPoint, shiftPath } from '../model/path';
-import { LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
+import { FORMATS, LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, placeTitles, sliceTitles } from '../model/titles';
 import { sliceRange } from '../model/inserts';
 import { StageLayer } from '../player/StageLayer';
 import { placeWords } from '../model/transcript';
+import { behindView } from '../model/view';
 import { toLines } from '../speech/lines';
 import { speechPossible } from '../speech/manager';
 import { toWrite } from '../speech/writer';
@@ -37,7 +38,7 @@ function outside(ranges: readonly Range[], total: number): Range[] {
   return out;
 }
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, faces, onSearch, follow, onFollow, shorts, onShorts, captions, onCaptions, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, transcript, onWrite, spokenColor, onSpokenColor, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -47,8 +48,9 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const part = removeRanges(clips, [{ from: 0, to: from }, { from: to, to: total }]);
   const length = Math.max(0, to - from);
   const first = sources.get(mainSourceId(part.length ? part : clips))!;
-  const window = cropWindow(first.width, first.height);
-  const path = useMemo(() => (follow ? followFaces(faces, clips, follow.picks, window.width) : compilePath(framePath, clips)), [follow, faces, framePath, clips, window.width]);
+  const shape = FORMATS.find(({ id }) => id === format)!;
+  const window = cropWindow(first.width, first.height, shape.ratio);
+  const path = useMemo(() => (follow ? followFaces(faces, clips, follow.picks, window.width, first.width / first.height) : compilePath(framePath, clips)), [follow, faces, framePath, clips, window.width]);
   const crop = { x, ...(path.length > 0 && { path }) };
   const position = cropAt(crop, now, window.width);
   const center = pathAt(path, now, true)?.x ?? x;
@@ -63,7 +65,8 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const tap = (tapX: number, tapY: number) => {
     const here = locate(clips, now);
     if (!follow || !here) return aim(tapX);
-    const person = faceAt(faces, clips[here.index].sourceId, here.sourceTime, tapX, tapY);
+    const spot = behindView(clips[here.index].view, tapX, tapY, first.width, first.height);
+    const person = faceAt(faces, clips[here.index].sourceId, here.sourceTime, spot.x, spot.y);
     setMissed(!person);
     if (person) onFollow({ picks: [person, ...follow.picks.filter((p) => p !== person)] });
   };
@@ -74,7 +77,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
     onFollow(next === 'face' ? { picks: follow?.picks ?? [] } : null);
     onFramePath(next === 'path' && here ? [{ sourceId: clips[here.index].sourceId, time: here.sourceTime, x, y: 0.5 }] : []);
   };
-  const size = shortSize(first);
+  const size = shortSize(first, shape.ratio);
   const used = [...new Set(part.map((c) => sources.get(c.sourceId)!))];
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
   const segments = toSegments(part);
@@ -96,12 +99,12 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       layer.current = null;
     };
   }, []);
-  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources, logo: logo && { ...logo.range, logo } }, 9 / 16), [onScreen, inserts, sources, logo]);
+  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources, logo: logo && { ...logo.range, logo } }, shape.ratio), [onScreen, inserts, sources, logo, shape.ratio]);
   useEffect(() => layer.current?.draw(now, playing), [now, playing]);
   const zooming = zoom.on && countJumps(segments) > 0;
   const estimate = ((bitrate + 192_000) * length) / 8;
   const problem = length < 1 ? 'A vége az eleje után legyen, legalább 1 másodperccel.'
-    : length > LONGEST_SHORT + 0.5 ? 'Egy Shorts legfeljebb 3 perc lehet. Válassz rövidebb részt.' : null;
+    : format === 'shorts' && length > LONGEST_SHORT + 0.5 ? 'Egy Shorts legfeljebb 3 perc lehet. Válassz rövidebb részt.' : null;
   const extras = [picture && 'képjavítás', enhance && 'hangjavítás', zooming && 'vágások elrejtése'].filter(Boolean);
 
   /** Egy részlet mentése. Minden, ami a teljes videó idejében van, a részlet elejéhez igazodik. */
@@ -109,20 +112,20 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
     const chosen = removeRanges(clips, [{ from: 0, to: range.from }, { from: range.to, to: total }]);
     const pieces = toSegments(chosen);
     const main = sources.get(mainSourceId(chosen))!;
-    const output = shortSize(main);
+    const output = shortSize(main, shape.ratio);
     const files = [...new Set(chosen.map((c) => sources.get(c.sourceId)!))];
     const rate = bitrateFor(output.width, output.height, Math.max(...files.map((s) => s.frameRate)), files);
     return {
       segments: pieces, sources, enhance, music, picture: picture && canPicture, smart: false,
       estimate: ((rate + 192_000) * (range.to - range.from)) / 8,
-      fileName: `${main.name}-shorts${suffix}.mp4`,
+      fileName: `${main.name}-${shape.suffix}${suffix}.mp4`,
       titles: sliceTitles(onScreen, range.from, range.to),
       inserts: sliceRange(inserts, range.from, range.to),
       covers: sliceRange(covers, range.from, range.to).map((c) => ({ ...c, path: shiftPath(c.path, range.from) })),
       sounds: sliceRange(sounds, range.from, range.to),
       logo: logo && { ...logo, range: { from: logo.range.from - range.from, to: logo.range.to - range.from } },
-      zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null,
-      precise: { ...output, bitrate: rate, crop: { x: range.x, ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
+      zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null, look,
+      precise: { ...output, bitrate: rate, crop: { x: range.x, ratio: shape.ratio, ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
     };
   };
 
@@ -131,6 +134,11 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} covers={covers} onPoint={window.width < 1 ? tap : undefined}>
         <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} /></span>
       </MiniPlayer>
+      <fieldset className="sizes">
+        <legend>Formátum</legend>
+        {FORMATS.map(({ id, name, about }) => <button type="button" key={id} aria-pressed={id === format} title={about} onClick={() => onFormat(id)}>{name}</button>)}
+      </fieldset>
+      <p className="note">{shape.about}.</p>
       {window.width < 1 && (
         <>
           <fieldset className="sizes">
@@ -214,7 +222,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
         {(error || problem) && <p className="error" role="alert">{error ?? problem}</p>}
         {!canEncode && <p className="error">Ez a böngésző nem tudja a videót újrakódolni. Frissítsd, vagy próbáld Chrome-mal.</p>}
         <p className="note">
-          Álló videó, {size.width}×{size.height}, kb. {formatBytes(estimate)}.
+          {size.width}×{size.height}, kb. {formatBytes(estimate)}.
           {extras.length > 0 && ` A Videó fülön bekapcsolt ${extras.join(' és ')} itt is érvényes.`}
         </p>
         {shorts.length > 0 && (
@@ -224,7 +232,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
         )}
         <button type="button" className={`btn big${shorts.length > 0 ? '' : ' primary'}`} disabled={!canEncode || problem !== null || segments.length === 0 || writing}
           onClick={() => start(request({ from, to, x }))}>
-          {shorts.length > 0 ? 'Csak a mostani részlet' : 'Shorts elkészítése'}
+          {shorts.length > 0 ? 'Csak a mostani részlet' : format === 'shorts' ? 'Shorts elkészítése' : 'Videó elkészítése'}
         </button>
       </div>
     </>

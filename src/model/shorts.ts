@@ -6,17 +6,27 @@ import type { Clip, Source } from './types';
 export const LONGEST_SHORT = 180;
 export const SHORT_RATIO = 9 / 16;
 
+export type ShortFormat = 'shorts' | 'portrait' | 'square';
+/** Hová készül: az arány a szélesség a magassághoz mérve, a `suffix` a fájl nevének vége. */
+export const FORMATS: { id: ShortFormat; name: string; about: string; ratio: number; suffix: string }[] = [
+  { id: 'shorts', name: '9:16', about: 'YouTube Shorts, TikTok, Reels', ratio: SHORT_RATIO, suffix: 'shorts' },
+  { id: 'portrait', name: '4:5', about: 'Instagram-poszt, álló', ratio: 4 / 5, suffix: '4x5' },
+  { id: 'square', name: '1:1', about: 'Négyzet: Instagram, Facebook', ratio: 1, suffix: 'negyzet' },
+];
+
 /** Álló kivágás: ezt a pontot követi a közepe, a kép szélességének arányában. */
 export interface Crop {
   x: number;
   /** Ha a keret mozog, ez az útja. */
   path?: PathRun[];
+  /** A kivágott kép szélessége a magasságához mérve; ha nincs megadva, 9:16. */
+  ratio?: number;
 }
 
 /** Ekkora részt vágunk ki a képből, a szélesség és magasság arányában. */
-export function cropWindow(width: number, height: number): { width: number; height: number } {
+export function cropWindow(width: number, height: number, wanted = SHORT_RATIO): { width: number; height: number } {
   const ratio = width / height;
-  return ratio > SHORT_RATIO ? { width: SHORT_RATIO / ratio, height: 1 } : { width: 1, height: ratio / SHORT_RATIO };
+  return ratio > wanted ? { width: wanted / ratio, height: 1 } : { width: 1, height: ratio / wanted };
 }
 
 /** Hová kerüljön az ablak, ha a közepe a kép `center` pontjára esik? */
@@ -59,5 +69,7 @@ export function placeShorts(marks: readonly ShortMark[], clips: readonly Clip[])
 export const cropAt = ({ x, path }: Crop, time: number, windowWidth: number) =>
   cropAround((path && pathAt(path, time, true)?.x) ?? x, windowWidth);
 
-export const shortSize = (source: Source) =>
-  Math.min(source.width, source.height) >= 1080 ? { width: 1080, height: 1920 } : { width: 720, height: 1280 };
+export function shortSize(source: Source, ratio = SHORT_RATIO) {
+  const width = Math.min(source.width, source.height) >= 1080 ? 1080 : 720;
+  return { width, height: Math.round(width / ratio / 2) * 2 };
+}

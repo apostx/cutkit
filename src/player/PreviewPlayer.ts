@@ -1,5 +1,7 @@
-import { clipStart, isMuted, locate, speedOf, totalDuration } from '../model/timeline';
+import { isPhone } from '../device';
+import { clipStart, gainOf, isMuted, locate, speedOf, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
+import { WHOLE_VIEW, combine, isWhole, viewMatrix, type View } from '../model/view';
 import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 
 interface Slot {
@@ -8,6 +10,8 @@ interface Slot {
   /** Ide kell még ugrani; amíg egy ugrás tart, csak a legutolsó kérés számít. */
   want: number | null;
   zoomed: boolean;
+  gain: number;
+  view: View | undefined;
 }
 
 /**
@@ -31,15 +35,23 @@ export class PreviewPlayer {
   private waiting = false;
   private unlocked = false;
   private raf = 0;
+  /** Kimerevített képnél a videó áll, az időt az óra méri. */
+  private still: { clock: number; time: number } | null = null;
+  /** A narráció miatti halkítás; a darab saját hangereje ezzel szorzódik. */
+  private level = 1;
+  /** Az eredetinél hangosabbhoz erősítő kell, a videóelem legfeljebb az eredetit tudja. */
+  private amp: { context: AudioContext; gains: GainNode[] } | null = null;
   /** Hang nélküli lejátszás, például narráció felvételekor. */
   silent = false;
   private zoom: Zoom = NO_ZOOM;
+  /** Színstílus; az intrót és az outrót nem érinti. */
+  private look: string | null = null;
   private plan: boolean[] = [];
   private readonly resize = new ResizeObserver(() => this.slots.forEach((slot) => this.frame(slot)));
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
     this.slots = [a, b].map((el) => {
-      const slot: Slot = { el, sourceId: null, want: null, zoomed: false };
+      const slot: Slot = { el, sourceId: null, want: null, zoomed: false, gain: 1, view: undefined };
       el.playsInline = true;
       el.preload = 'auto';
       el.addEventListener('loadedmetadata', () => {
@@ -61,6 +73,7 @@ export class PreviewPlayer {
     cancelAnimationFrame(this.raf);
     this.resize.disconnect();
     document.removeEventListener('visibilitychange', this.onHidden);
+    void this.amp?.context.close();
     for (const { el } of this.slots) {
       el.pause();
       el.removeAttribute('src');
@@ -85,7 +98,33 @@ export class PreviewPlayer {
 
   /** Narráció alatt a videó hangja lehalkul. (Az iPhone ezt nem engedi, ott csak a kész videóban halkul.) */
   set volume(value: number) {
-    for (const { el } of this.slots) if (Math.abs(el.volume - value) > 0.01) el.volume = value;
+    this.level = value;
+    this.slots.forEach((slot, i) => this.loudness(slot, i));
+  }
+
+  private loudness(slot: Slot, i: number) {
+    const wanted = this.level * slot.gain;
+    const own = Math.min(1, wanted);
+    if (Math.abs(slot.el.volume - own) > 0.01) slot.el.volume = own;
+    if (this.amp) this.amp.gains[i].gain.value = Math.max(1, wanted);
+  }
+
+  /** Csak akkor kapcsoljuk be az erősítőt, ha tényleg kell: onnantól a videó hangja végleg azon megy át. */
+  private amplify() {
+    if (!this.amp && !isPhone() && this.clips.some((c) => gainOf(c) > 1)) {
+      try {
+        const context = new AudioContext();
+        this.amp = { context, gains: this.slots.map(({ el }) => {
+          const gain = context.createGain();
+          context.createMediaElementSource(el).connect(gain).connect(context.destination);
+          return gain;
+        }) };
+        this.slots.forEach((slot, i) => this.loudness(slot, i));
+      } catch {
+        // Erősítő nélkül az eredeti hangerővel szól; a kész videóban hangosabb lesz.
+      }
+    }
+    void this.amp?.context.resume();
   }
 
   /** Az épp látszó videó; a fölé kerülő rétegek ehhez igazodnak. */
@@ -97,8 +136,9 @@ export class PreviewPlayer {
     return this.playing;
   }
 
-  setTimeline(clips: readonly Clip[], sources: Map<string, Source>, time: number, zoom: Zoom) {
+  setTimeline(clips: readonly Clip[], sources: Map<string, Source>, time: number, zoom: Zoom, look: string | null = null) {
     this.clips = clips;
+    this.look = look;
     this.zoom = zoom;
     this.plan = zoom.on ? zoomPlan(clips) : [];
     this.sources = sources;
@@ -133,6 +173,7 @@ export class PreviewPlayer {
     if (this.clips.length === 0) return;
     if (this.time >= totalDuration(this.clips) - 0.02) this.seek(0);
     this.playing = true;
+    this.amplify();
     if (!this.unlocked) {
       // Az iOS elemenként kér felhasználói érintést a hangos lejátszáshoz: most mindkettőt feloldjuk.
       const other = this.slots[1 - this.active].el;
@@ -156,6 +197,12 @@ export class PreviewPlayer {
   }
 
   private start(slot: Slot) {
+    if (this.clips[this.index]?.freeze) {
+      slot.el.pause();
+      this.still = { clock: performance.now(), time: this.time };
+      return;
+    }
+    this.still = null;
     slot.el.play().catch((error: DOMException) => {
       if (error.name === 'NotAllowedError') this.pause();
     });
@@ -176,9 +223,17 @@ export class PreviewPlayer {
       this.enter(this.index + 1);
       return;
     }
+    if (this.still) {
+      const time = this.still.time + (performance.now() - this.still.clock) / 1000;
+      if (time < clipStart(this.clips, this.index + 1) - 0.008) {
+        this.time = time;
+        this.onTime(time);
+        return;
+      }
+    }
     if (slot.want !== null || slot.el.seeking) return;
 
-    const local = slot.el.currentTime;
+    const local = this.still ? Infinity : slot.el.currentTime;
     const speed = speedOf(clip);
     if (local < clip.out - 0.008 * speed && !slot.el.ended) {
       this.time = clipStart(this.clips, this.index) + Math.max(0, local - clip.in) / speed;
@@ -204,7 +259,8 @@ export class PreviewPlayer {
     const slot = this.slots[this.active];
     this.dress(slot, index);
     this.reveal(slot);
-    if (slot.el.paused) this.start(slot);
+    if (slot.el.paused || this.clips[index].freeze) this.start(slot);
+    else this.still = null;
     this.prepareNext();
     this.onTime(this.time);
   }
@@ -258,16 +314,21 @@ export class PreviewPlayer {
     // A külön mikrofon hangját más szólaltatja meg, olyankor a videóé hallgat.
     slot.el.muted = this.silent || isMuted(clip) || this.sources.get(clip.sourceId)?.dub !== undefined;
     // Új videó betöltésekor a böngésző az alapértékre áll vissza, ezért azt is állítjuk.
-    slot.el.defaultPlaybackRate = speedOf(clip);
-    slot.el.playbackRate = speedOf(clip);
+    const rate = clip.freeze ? 1 : speedOf(clip);
+    slot.el.defaultPlaybackRate = rate;
+    slot.el.playbackRate = rate;
+    slot.gain = gainOf(clip);
+    this.loudness(slot, this.slots.indexOf(slot));
     slot.zoomed = this.plan[index] ?? false;
+    slot.view = clip.view;
+    slot.el.style.filter = this.look && !clip.fixed ? `url(#look-${this.look})` : '';
     this.frame(slot);
   }
 
-  /** Ráközelítés ugyanúgy, mint a mentésben: a kép kerete marad, csak a tartalma nagyobb. */
-  private frame({ el, zoomed }: Slot) {
+  /** Igazítás és ráközelítés ugyanúgy, mint a mentésben: a kép kerete marad, csak a tartalma más. */
+  private frame({ el, zoomed, view }: Slot) {
     const { clientWidth, clientHeight, videoWidth, videoHeight, style } = el;
-    if (!zoomed || !videoWidth || !clientWidth) {
+    if ((!zoomed && isWhole(view)) || !videoWidth || !clientWidth) {
       style.transform = '';
       style.clipPath = '';
       return;
@@ -276,11 +337,16 @@ export class PreviewPlayer {
     const fit = Math.min(clientWidth / videoWidth, clientHeight / videoHeight);
     const [width, height] = [videoWidth * fit, videoHeight * fit];
     const [left, top] = [(clientWidth - width) / 2, (clientHeight - height) / 2];
-    const hidden = 1 - 1 / ZOOM;
-    const { x, y } = this.zoom;
-    style.transformOrigin = `${left + x * width}px ${top + y * height}px`;
-    style.transform = `scale(${ZOOM})`;
-    style.clipPath = `inset(${top + y * height * hidden}px ${left + (1 - x) * width * hidden}px ${top + (1 - y) * height * hidden}px ${left + x * width * hidden}px)`;
+    const own = viewMatrix(view ?? WHOLE_VIEW, width, height);
+    const near = zoomed ? ZOOM : 1;
+    const { a, b, c, d, e, f } = combine({ a: near, b: 0, c: 0, d: near, e: this.zoom.x * width * (1 - near), f: this.zoom.y * height * (1 - near) }, own);
+    style.transformOrigin = '0 0';
+    style.transform = `matrix(${a}, ${b}, ${c}, ${d}, ${left + e - a * left - c * top}, ${top + f - b * left - d * top})`;
+    // A vágást a böngésző az átalakítás előtt végzi: a keret sarkait vissza kell számolni a képre.
+    const size = a * d - b * c;
+    const corners = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => (
+      `${left + (d * (x - e) - c * (y - f)) / size}px ${top + (a * (y - f) - b * (x - e)) / size}px`));
+    style.clipPath = `polygon(${corners.join(', ')})`;
   }
 
   /** Csak akkor váltunk képet, amikor az új már kész, így nem villan be fekete. */

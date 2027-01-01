@@ -4,6 +4,7 @@ import type { CoverFill, PlacedCover } from './covers';
 import type { PathRun, PathSpot } from './path';
 import { clipLength, speedOf } from './timeline';
 import type { Clip, Segment } from './types';
+import { throughView, type View } from './view';
 
 /** Egy arc útja a felvételen, a felvétel idejében. */
 export interface FaceTrack extends Range {
@@ -42,12 +43,12 @@ export function uncovered<T extends Segment>(segments: readonly T[], done: FaceM
 
 /** Vágatlan szakaszok a kész videóban, és hogy melyik pillanatuk a felvétel melyik pillanata. */
 function shots(clips: readonly Clip[]) {
-  const out: { sourceId: string; from: number; to: number; parts: { at: number; in: number; out: number; speed: number }[] }[] = [];
+  const out: { sourceId: string; from: number; to: number; parts: { at: number; in: number; out: number; speed: number; view: View | undefined }[] }[] = [];
   let start = 0;
   let previous: Clip | null = null;
   for (const clip of clips) {
     const end = start + clipLength(clip);
-    const part = { at: start, in: clip.in, out: clip.out, speed: speedOf(clip) };
+    const part = { at: start, in: clip.in, out: clip.out, speed: speedOf(clip), view: clip.view };
     if (previous && previous.sourceId === clip.sourceId && Math.abs(previous.out - clip.in) < 1e-3) {
       const last = out[out.length - 1];
       last.to = end;
@@ -95,7 +96,7 @@ function calm(wanted: readonly number[], slack: number): number[] {
 }
 
 /** A kamera útja, ami az arcot követi. `window` a kivágott rész szélessége a képéhez mérve; `picks` akiket előnyben részesít. */
-export function followFaces({ tracks }: FaceMap, clips: readonly Clip[], picks: readonly string[], window: number): PathRun[] {
+export function followFaces({ tracks }: FaceMap, clips: readonly Clip[], picks: readonly string[], window: number, ratio = 16 / 9): PathRun[] {
   const ranked = tracks.map((track) => ({ track, rank: (picks.includes(track.person) ? 1e3 * (picks.length - picks.indexOf(track.person)) : 0) + weight(track) })).sort((a, b) => b.rank - a.rank);
   const runs = shots(clips).map(({ sourceId, from, to, parts }): PathRun => {
     const own = ranked.filter(({ track }) => track.sourceId === sourceId).map(({ track }) => track);
@@ -105,7 +106,9 @@ export function followFaces({ tracks }: FaceMap, clips: readonly Clip[], picks: 
       const part = parts.filter((p) => p.at <= time + 1e-6).pop() ?? parts[0];
       const at = Math.min(part.out, part.in + (time - part.at) * part.speed);
       const track = own.find((t) => at >= t.from - STEP && at <= t.to + STEP);
-      return track ? pointAt(track.points, at).x : null;
+      if (!track) return null;
+      const { x, y } = pointAt(track.points, at);
+      return throughView(part.view, x, y, ratio, 1).x;
     });
     const first = seen.find((x) => x !== null);
     if (first === undefined || first === null) return { from, to, points: [] };

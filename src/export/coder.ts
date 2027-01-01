@@ -9,7 +9,7 @@ import type { PlacedCover } from '../model/covers';
 import type { GhostReel, InsertReel } from './reel';
 import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
-import { SAME, frameRateOf, frameTiming } from './retime';
+import { SAME, frameRateOf, frameTiming, repeats } from './retime';
 import type { CodedFrame, EncodePart, FrameCoder, SmartPlan } from './smart';
 
 const toBytes = (x: AllowSharedBufferSource) =>
@@ -213,18 +213,23 @@ export class BrowserCoder implements FrameCoder {
     }
   }
 
-  private async *plainFrames(track: InputVideoTrack, { from, to, convert, speed }: EncodePart): AsyncGenerator<VideoFrame, void, void> {
+  private async *plainFrames(track: InputVideoTrack, { from, to, convert, speed, freeze }: EncodePart): AsyncGenerator<VideoFrame, void, void> {
     const place = frameTiming({ start: from, end: to, speed }, speed === 1 ? 0 : await frameRateOf(track));
-    const timingOf = (time: number, length: number) => {
+    const timingsOf = (time: number, length: number) => {
       const timing = place(time, length);
-      return timing && { timestamp: Math.round((from + timing.offset) * 1e6), duration: Math.round(timing.duration * 1e6) };
+      return (!timing ? [] : freeze ? repeats(timing) : [timing])
+        .map(({ offset, duration }) => ({ timestamp: Math.round((from + offset) * 1e6), duration: Math.round(duration * 1e6) }));
     };
     if (!convert) {
       for await (const original of rawFrames(track, from, to)) {
-        const timing = timingOf(original.timestamp / 1e6, (original.duration ?? 0) / 1e6);
-        const frame = timing && new VideoFrame(original, timing);
-        original.close();
-        if (frame) yield this.incomplete ? await relabel(frame, this.colors) : frame;
+        try {
+          for (const timing of timingsOf(original.timestamp / 1e6, (original.duration ?? 0) / 1e6)) {
+            const frame = new VideoFrame(original, timing);
+            yield this.incomplete ? await relabel(frame, this.colors) : frame;
+          }
+        } finally {
+          original.close();
+        }
       }
       return;
     }
@@ -238,8 +243,8 @@ export class BrowserCoder implements FrameCoder {
     const [shownWidth, shownHeight] = sideways ? [height, width] : [width, height];
     for await (const sample of new VideoSampleSink(track).samples(from, to)) {
       try {
-        const timing = timingOf(sample.timestamp, sample.duration);
-        if (!timing) continue;
+        const timings = timingsOf(sample.timestamp, sample.duration);
+        if (timings.length === 0) continue;
         const scale = Math.min(shownWidth / sample.displayWidth, shownHeight / sample.displayHeight);
         const [w, h] = [sample.displayWidth * scale, sample.displayHeight * scale];
         context.resetTransform();
@@ -249,9 +254,10 @@ export class BrowserCoder implements FrameCoder {
         context.rotate((-this.rotation * Math.PI) / 180);
         sample.draw(context, -w / 2, -h / 2, w, h);
         const { data } = context.getImageData(0, 0, width, height);
-        yield new VideoFrame(toI420(data, width, height, this.colors), {
-          format: 'I420', codedWidth: width, codedHeight: height, colorSpace: this.colors, ...timing,
-        });
+        const planes = toI420(data, width, height, this.colors);
+        for (const timing of timings) {
+          yield new VideoFrame(planes, { format: 'I420', codedWidth: width, codedHeight: height, colorSpace: this.colors, ...timing });
+        }
       } finally {
         sample.close();
       }

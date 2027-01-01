@@ -18,6 +18,7 @@ export type SmartPart =
     /** Más formátumú felvétel (pl. intró): a méretét és a színeit is a többihez kell igazítani. */
     convert: boolean;
     speed: number;
+    freeze?: true;
   }
   | {
     kind: 'copy'; sourceId: string; outStart: number;
@@ -80,7 +81,7 @@ export async function planSmart(segments: PaintedSegment[], media: Map<string, O
     const sink = new EncodedPacketSink(media.get(sourceId)!.video);
     const convert = foreign.has(sourceId);
     const speed = speedOf(group[0]);
-    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert, speed });
+    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert, speed, ...(group[0].freeze && { freeze: true as const }) });
     const length = (to - from) / speed;
     if (convert || speed !== 1 || group[0].painted) {
       encode(from, to);

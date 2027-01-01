@@ -11,7 +11,7 @@ import type { PlacedLogo } from '../model/logo';
 import type { FaceMap } from '../model/faces';
 import type { PathPoint } from '../model/path';
 import type { Project } from '../model/project';
-import type { PlacedShort, ShortMark } from '../model/shorts';
+import type { PlacedShort, ShortFormat, ShortMark } from '../model/shorts';
 import type { PlacedSound } from '../model/sounds';
 import type { PlacedTitle, Title } from '../model/titles';
 import type { Clip, Segment, Source } from '../model/types';
@@ -50,6 +50,10 @@ export interface SaveProps {
   onSearch: (segments: Segment[]) => void;
   follow: Project['follow'];
   onFollow: (follow: Project['follow']) => void;
+  /** Színstílus. */
+  look: string | null;
+  format: ShortFormat;
+  onFormat: (format: ShortFormat) => void;
   /** Az arcok kitakarását kérte, de van át nem nézett rész. */
   uncheckedFaces: boolean;
   /** Összegyűjtött Shorts-részletek. */

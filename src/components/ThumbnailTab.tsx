@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { locate } from '../model/timeline';
 import { composeThumbnail, encodeThumbnail, thumbnailFrame, type ThumbnailStyle } from '../picture/thumbnail';
 import { coverCanvas, coversAt } from '../picture/covers';
+import { lookOf } from '../model/looks';
+import { isWhole } from '../model/view';
+import { NEUTRAL } from '../picture/correction';
+import { PictureRenderer, WHOLE } from '../picture/renderer';
+import { drawView } from '../picture/view';
 import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 
-export function ThumbnailTab({ clips, sources, time, covers, canPicture, onReady }: SaveProps & { canPicture: boolean; onReady: (file: File) => void }) {
+export function ThumbnailTab({ clips, sources, time, covers, look, canPicture, onReady }: SaveProps & { canPicture: boolean; onReady: (file: File) => void }) {
   const [now, setNow] = useState(time);
   const [playing, setPlaying] = useState(false);
   const [style, setStyle] = useState<ThumbnailStyle>({ text: '', position: 'bottom', vivid: false });
@@ -24,7 +29,17 @@ export function ThumbnailTab({ clips, sources, time, covers, canPicture, onReady
   const covered = async (width?: number) => {
     const frame = await thumbnailFrame(source, at, width);
     coverCanvas(frame.getContext('2d')!, coversAt(covers, now, frame.width, frame.height));
-    return frame;
+    const { view, fixed } = clips[position.index];
+    const style = fixed ? null : lookOf(look);
+    if (isWhole(view) && !style) return frame;
+    const shown = new OffscreenCanvas(frame.width, frame.height);
+    drawView(shown.getContext('2d')!, frame, view, frame.width, frame.height);
+    if (style) {
+      const renderer = new PictureRenderer(frame.width, frame.height);
+      shown.getContext('2d')!.drawImage(renderer.draw(shown, NEUTRAL, WHOLE, style), 0, 0);
+      renderer.close();
+    }
+    return shown;
   };
 
   useEffect(() => {
