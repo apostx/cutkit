@@ -38,6 +38,23 @@ export function insertBox(place: InsertPlace, picture: { width: number; height: 
   };
 }
 
+/** A logó a sarokban, a saját arányában; kicsi, hogy ne zavarjon. */
+export function logoBox(place: InsertPlace, size: number, picture: { width: number; height: number }, width: number, height: number): Box {
+  const unit = Math.min(width, height);
+  const scale = Math.min((unit * size) / picture.width, (unit * size) / picture.height);
+  const [w, h] = [picture.width * scale, picture.height * scale];
+  const margin = unit * 0.045;
+  const below = height > width ? height * 0.27 : margin;
+  return { x: place.endsWith('left') ? margin : width - margin - w, y: place.startsWith('top') ? margin : height - below - h, width: w, height: h };
+}
+
+/** Egy felvétel teljes kockája, arányosan, ahogy a videóban is áll. */
+export function paintWhole(context: Context, picture: Picture, width: number, height: number) {
+  const scale = Math.min(width / picture.width, height / picture.height);
+  const [w, h] = [picture.width * scale, picture.height * scale];
+  picture.draw(context, 0, 0, picture.width, picture.height, (width - w) / 2, (height - h) / 2, w, h);
+}
+
 /** Ennyit nő egy fotó, amíg látszik: mozgás nélkül megdermedne a videó. */
 const DRIFT = 0.08;
 /** Ha kitöltéskor ennél kevesebb maradna a képből, inkább egészben mutatjuk, elmosott háttéren. */

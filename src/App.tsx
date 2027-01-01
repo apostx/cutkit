@@ -3,6 +3,8 @@ import { AddDialog } from './components/AddDialog';
 import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
+import { DissolveDialog } from './components/DissolveDialog';
+import { LogoDialog } from './components/LogoDialog';
 import { CoverDialog } from './components/CoverDialog';
 import { InsertDialog } from './components/InsertDialog';
 import { TitleDialog } from './components/TitleDialog';
@@ -22,6 +24,8 @@ import { emptyHistory, historyReducer, type Change } from './model/history';
 import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
 import { placeCovers } from './model/covers';
+import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
+import { logoRange } from './model/logo';
 import { insertAt, placeInserts } from './model/inserts';
 import { placeTitles, titleAt } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
@@ -54,7 +58,7 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -84,7 +88,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo } = project;
   const projectRef = useRef(project);
   projectRef.current = project;
   const clipsRef = useRef(clips);
@@ -97,6 +101,8 @@ export function App() {
   const stageLayer = useRef<StageLayer | null>(null);
   const coverLayer = useRef<CoverLayer | null>(null);
   const [editedCover, setEditedCover] = useState<string | null>(null);
+  /** Annak a darabnak a sorszáma, aminek az elején az átúszást állítja. */
+  const [editedCut, setEditedCut] = useState(1);
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -378,10 +384,17 @@ export function App() {
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
   const placedCovers = useMemo(() => placeCovers(covers, clips), [covers, clips]);
+  const placedLogo = useMemo(() => {
+    const range = logoRange(clips);
+    return logo && range && sources.has(logo.mediaId) ? { ...logo, range } : null;
+  }, [logo, clips, sources]);
   const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
   useEffect(() => {
-    stageLayer.current?.set({ titles: placedTitles, inserts: placedInserts, sources }, mainSource ? mainSource.width / mainSource.height : 16 / 9);
-  }, [placedTitles, placedInserts, sources, mainSource]);
+    stageLayer.current?.set({
+      titles: placedTitles, inserts: placedInserts, sources, covers: placedCovers, ghosts: placeDissolves(toSegments(clips)),
+      logo: placedLogo && { ...placedLogo.range, logo: placedLogo },
+    }, mainSource ? mainSource.width / mainSource.height : 16 / 9);
+  }, [placedTitles, placedInserts, placedCovers, placedLogo, clips, sources, mainSource]);
   useEffect(() => coverLayer.current?.set(placedCovers, mainSource ? mainSource.width / mainSource.height : 16 / 9), [placedCovers, mainSource]);
 
   /** Videó vagy fotó kiválasztása, ami a kép fölé kerül. */
@@ -611,7 +624,7 @@ export function App() {
         <Tool icon="right" long="Hátrébb" title="A darab hátrébb kerül a sorban" onClick={() => actions.move(1)} disabled={current < 0 || current >= clips.length - 1} />
         <Tool icon={currentClip?.muted ? 'sound' : 'mute'} long={currentClip?.muted ? 'Hang vissza' : 'Némítás'} short={currentClip?.muted ? 'Hang' : 'Némít'}
           title="Az aktuális darab hangja" onClick={actions.mute} disabled={!currentClip || !sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false })} />
-        <Tool icon="speed" long="Gyorsítás" short="Gyorsít" title="Az aktuális darab sebessége" onClick={() => { pause(); setDialog('speed'); }} disabled={!currentClip || !!currentClip.fixed} />
+        <Tool icon="speed" long="Sebesség" short="Sebesség" title="Az aktuális darab sebessége" onClick={() => { pause(); setDialog('speed'); }} disabled={!currentClip || !!currentClip.fixed} />
         <Tool icon="silence" long="Csendek" title="Szünetek keresése és kivágása" onClick={() => { pause(); setDialog('silence'); }}
           disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
         <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
@@ -635,6 +648,7 @@ export function App() {
           })),
           { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
         ]}
+        onDissolve={(index) => { pause(); setEditedCut(index); setDialog('dissolve'); }}
         onMark={(id) => {
           pause();
           if (titles.some((t) => t.id === id)) {
@@ -659,7 +673,8 @@ export function App() {
       {notice}
       {dialog === 'add' && (
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
-          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('cover'); }} onAdd={addBookend} onClose={() => setDialog(null)} />
+          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onCover={() => { setEditedCover(null); setDialog('cover'); }}
+          onDissolve={() => { setEditedCut(nearestCut(clips, time)); setDialog('dissolve'); }} onLogo={() => setDialog('logo')} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
         <TitleDialog value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
@@ -689,6 +704,20 @@ export function App() {
           }}
           onRemove={() => change(({ inserts: old }) => ({ inserts: old.filter((i) => i.id !== editedInsert) }))} onClose={() => setDialog(null)} />
       )}
+      {dialog === 'dissolve' && clips[editedCut] && (
+        <DissolveDialog between={[editedCut - 1, editedCut].map((i) => `${i + 1}. ${sources.get(clips[i].sourceId)!.name}`) as [string, string]} many={clips.length > 2}
+          value={clips[editedCut].dissolve ?? null} onClose={() => setDialog(null)}
+          onSave={(dissolve, everywhere) => commit(setDissolve(clips, everywhere ? 'all' : editedCut, dissolve), Math.max(0, clipStart(clips, editedCut) - 1.5))} />
+      )}
+      {dialog === 'logo' && currentClip && mainSource && (
+        <LogoDialog value={logo} media={logo ? sources.get(logo.mediaId) ?? null : null} size={mainSource} onRead={probe}
+          frame={{ source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onSave={(next, media) => {
+            setSources((old) => new Map([...old, [media.id, media]]));
+            change({ logo: next });
+          }}
+          onRemove={() => change({ logo: null })} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'cover' && (
         <CoverDialog clips={clips} sources={sources} time={time} value={openedCover}
           onSave={(cover) => change(({ covers: old }) => ({ covers: openedCover ? old.map((c) => (c.id === cover.id ? cover : c)) : [...old, cover] }))}
@@ -706,7 +735,7 @@ export function App() {
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
-          music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers}
+          music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo}
           framePath={framePath} onFramePath={(next, merge) => change({ framePath: next }, merge)} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}

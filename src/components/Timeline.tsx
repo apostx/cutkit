@@ -31,6 +31,8 @@ interface Props {
   /** A darabok fölötti sávok: címek, bevágott képek. Az üres sáv nem foglal helyet. */
   lanes: readonly { icon: IconName; name: string; marks: readonly Mark[] }[];
   onMark: (id: string) => void;
+  /** Hányadik darab elején van átúszás. */
+  onDissolve: (index: number) => void;
 }
 
 export interface Mark {
@@ -52,7 +54,7 @@ interface TrimDrag {
 }
 
 export function Timeline(props: Props) {
-  const { ref, clips, sources, current, thumbs, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd, onMark } = props;
+  const { ref, clips, sources, current, thumbs, centered, onScrub, onScrubStart, onTrimPreview, onTrim, onAdd, onMark, onDissolve } = props;
   const lanes = props.lanes.filter(({ marks }) => marks.length > 0);
   const scroller = useRef<HTMLDivElement>(null);
   const playhead = useRef<HTMLDivElement>(null);
@@ -273,6 +275,10 @@ export function Timeline(props: Props) {
                   onTrimStart={(e, edge) => startTrim(e, i, edge)} />
               );
             })}
+            {clips.map((clip, i) => i > 0 && clip.dissolve && (
+              <button type="button" key={`d${clip.id}`} className="tl-dissolve" aria-label={`Átúszás módosítása a ${i + 1}. darab előtt`}
+                style={{ left: pad + clipStart(clips, i) * pps }} onPointerDown={(e) => e.stopPropagation()} onClick={() => onDissolve(i)}><Icon name="dissolve" size={16} /></button>
+            ))}
             {!centered && clips.length > 0 && (
               <button type="button" className="tl-add" aria-label="Hozzáadás a videóhoz" style={{ left: pad + total * pps + 10 }}
                 onPointerDown={(e) => e.stopPropagation()} onClick={onAdd}><Icon name="plus" size={26} /></button>

@@ -8,6 +8,8 @@ const paths = {
   clap: <path d="m13.5 8.5-3.7-3.7a1.4 1.4 0 0 0-2 2l5 5M11 9 7.3 5.3M9.5 10.5 6 7a1.4 1.4 0 0 0-2 2l6.5 6.5M8 13l-2-2a1.4 1.4 0 0 0-2 2l5 5a6 6 0 0 0 8.5 0 6 6 0 0 0 1.5-6l-1.2-4a1.4 1.4 0 0 0-2.7.8l.4 2.7M16 2.5v2M19.5 4l-1.3 1.5M21.5 7.5l-2 .5" />,
   captions: <><path d="M3 5h18v14H3z" /><path d="M7 11h4M13 11h4M7 15h7" /></>,
   cover: <><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path d="M8.5 9.5h2M13.5 9.5h2M8.5 14.5h7" /></>,
+  dissolve: <><circle cx="9" cy="12" r="6" /><circle cx="15" cy="12" r="6" /></>,
+  logo: <><path d="M3 5h18v14H3z" /><path d="m17.5 8 .8 1.6 1.7.2-1.2 1.2.3 1.7-1.6-.8-1.5.8.3-1.7L15 9.8l1.7-.2z" fill="currentColor" /></>,
   insert: <><path d="M3 5h18v14H3z" /><path d="M12 11h6v5h-6z" fill="currentColor" /></>,
   title: <path d="M5 8V5h14v3M12 5v14M9 19h6" />,
   music: <><path d="M9 18V6l11-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></>,

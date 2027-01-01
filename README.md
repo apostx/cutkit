@@ -10,7 +10,9 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Bakik kivágása:** felvétel közben dupla tapssal jelölhető az elrontott mondat. A program megkeresi, hol kezdődött ugyanaz a mondat először, és onnan az újrakezdésig vág
 - **Vágások elrejtése** (újrakódoláskor): a kivágott részek helyén váltakozó, 15%-os ráközelítés, így nem ugrik a kép; a helye koppintással állítható, és a lejátszóban is látszik
-- **Gyorsítás:** egy darab 1,5×, 2×, 4× vagy 8× sebességgel. 2×-ig a beszéd hangmagassága megmarad, fölötte a darab néma. Gyors mentésnél csak a felgyorsított rész kódolódik újra
+- **Sebesség:** egy darab 0,25×-től 8×-ig. Gyorsítva 2×-ig a beszéd hangmagassága megmarad, fölötte és lassítva a darab néma. Gyors mentésnél csak az érintett rész kódolódik újra
+- **Átúszás:** két jelenet egymásba vagy feketén át vált, a videó hossza nem változik
+- **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **Kép vagy videó a képre:** bevágókép teljes képen, vagy kép a képben valamelyik sarokban, miközben az eredeti hang megy tovább; a bevágott videó hangja is bekeverhető. A fotó lassan közelít
 - **Kitakarás:** arc, rendszám vagy más részlet elmosva vagy feketén. A helyét koppintással adod meg, a pontok között magától mozog. Automatikus felismerés nincs

@@ -27,6 +27,9 @@ export interface PlacedSegment {
   fixed?: boolean;
   /** Hányszoros sebességgel szól. */
   speed?: number;
+  /** Ennyi ideig erősödik fel az elején, és halkul el a végén, másodpercben. Alapból egy hajszálnyi, kattanás ellen. */
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 /** Ennyi ideig tart a kész videóban. */
@@ -43,8 +46,10 @@ export const soundDuration = (sound: PlacedSegment[]) => {
 /** A szakaszok egymás után rakva, pontosan ott vágva, ahol kérték. */
 export function placeSound(segments: readonly Segment[]): PlacedSegment[] {
   let outStart = 0;
-  return segments.map((s) => {
-    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }) };
+  const half = (a?: Segment, b?: Segment) => (a && b?.dissolve ? Math.min(b.dissolve.length, clipLength(a), clipLength(b)) / 2 : 0);
+  return segments.map((s, i) => {
+    const [fadeIn, fadeOut] = [half(segments[i - 1], s), half(s, segments[i + 1])];
+    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }) };
     outStart += clipLength(s);
     return placed;
   });
@@ -59,7 +64,9 @@ export function sliceSound(sound: PlacedSegment[], from: number, to: number, out
     const a = Math.max(from, s.outStart);
     const b = Math.min(to, s.outStart + placedLength(s));
     if (b - a < 1e-4) return [];
-    return [{ ...s, start: sourceTimeAt(s, a), end: sourceTimeAt(s, b), outStart: outStart + a - from }];
+    const { fadeIn, fadeOut, ...rest } = s;
+    const end = s.outStart + placedLength(s);
+    return [{ ...rest, ...(fadeIn && a === s.outStart && { fadeIn }), ...(fadeOut && b === end && { fadeOut }), start: sourceTimeAt(s, a), end: sourceTimeAt(s, b), outStart: outStart + a - from }];
   });
 }
 
@@ -73,15 +80,18 @@ export async function* renderPcm(
   for (const [index, segment] of segments.entries()) {
     // Ahol a hang megszakad, egy hajszálnyi átúsztatás kell, különben a vágás kattanna.
     const joins = (a?: PlacedSegment, b?: PlacedSegment) =>
-      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && a.speed === b.speed && Math.abs(a.end - b.start) < 1e-3;
+      !!a && !!b && a.sourceId === b.sourceId && a.muted === b.muted && a.speed === b.speed && !b.fadeIn && Math.abs(a.end - b.start) < 1e-3;
     const fade = Math.round(FADE * sampleRate);
     const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
     const target = Math.round((segment.outStart + placedLength(segment)) * sampleRate);
     const fadeTo = index < segments.length - 1 && !joins(segment, segments[index + 1]) ? target : Infinity;
     const audio = media.get(segment.sourceId)!.audio;
+    const [slowIn, slowOut] = [(segment.fadeIn ?? 0) * sampleRate, (segment.fadeOut ?? 0) * sampleRate];
     const volume = (frame: number) => {
-      const edge = Math.min(frame - fadeFrom, fadeTo - 1 - frame);
-      return edge < fade ? edge / fade : 1;
+      const [since, left] = [frame - fadeFrom, fadeTo - 1 - frame];
+      const edge = Math.min(since, left);
+      const gain = edge < fade ? edge / fade : 1;
+      return gain * (since < slowIn ? since / slowIn : 1) * (left < slowOut ? left / slowOut : 1);
     };
 
     if (!segment.muted && audio && segment.speed) {

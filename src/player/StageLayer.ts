@@ -1,19 +1,32 @@
+import type { PlacedCover } from '../model/covers';
+import { ghostAlpha, type Ghost } from '../model/dissolves';
 import type { PlacedInsert } from '../model/inserts';
+import type { Logo } from '../model/logo';
 import type { PlacedTitle } from '../model/titles';
 import type { Source } from '../model/types';
-import { asPicture, insertBox, paintInsert, readPhoto, type Picture } from '../picture/inserts';
+import { coverCanvas, coversAt } from '../picture/covers';
+import { asPicture, insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Picture } from '../picture/inserts';
 import { drawTitles, loadTitleFonts, paintTitle, type TitleImage } from '../picture/titles';
 
 /** Ennyivel a megjelenése előtt kezdjük betölteni a bevágott képet. */
 const AHEAD = 2;
 
 /** Egy bevágott videó vagy fotó a lejátszóban. Csak addig él, amíg a közelében járunk: telefonon kevés a dekódoló. */
+interface Playing {
+  from: number;
+  to: number;
+  /** A videónak ez a pontja látszik a `from` pillanatban. */
+  start: number;
+  speed: number;
+  sound: boolean;
+}
+
 class Insertion {
   private photo: (Picture & { close(): void }) | null = null;
   private readonly video: HTMLVideoElement | null = null;
   private closed = false;
 
-  constructor(readonly source: Source, readonly placed: PlacedInsert, onReady: () => void) {
+  constructor(readonly source: Source, readonly placed: Playing, onReady: () => void) {
     if (source.still) {
       void readPhoto(source.file).then((photo) => {
         if (this.closed) return photo.close();
@@ -23,7 +36,8 @@ class Insertion {
       return;
     }
     const video = document.createElement('video');
-    Object.assign(video, { muted: !placed.insert.sound, playsInline: true, preload: 'auto', src: source.url });
+    Object.assign(video, { muted: !placed.sound, playsInline: true, preload: 'auto', src: source.url });
+    video.defaultPlaybackRate = video.playbackRate = placed.speed;
     video.addEventListener('seeked', onReady);
     video.addEventListener('loadeddata', onReady);
     this.video = video;
@@ -34,7 +48,7 @@ class Insertion {
     const { video, placed } = this;
     if (!video || video.readyState < 1) return;
     const active = time >= placed.from && time < placed.to;
-    const wanted = placed.insert.start + Math.max(0, time - placed.from);
+    const wanted = Math.max(0, placed.start + Math.max(0, time - placed.from) * placed.speed);
     if (playing && active && wanted < video.duration) {
       if (video.paused) video.play().catch(() => {});
       if (!video.seeking && Math.abs(video.currentTime - wanted) > 0.25) video.currentTime = wanted;
@@ -64,6 +78,9 @@ class Insertion {
 export interface StageContent {
   titles: readonly PlacedTitle[];
   inserts: readonly PlacedInsert[];
+  ghosts?: readonly Ghost[];
+  covers?: readonly PlacedCover[];
+  logo?: { from: number; to: number; logo: Logo } | null;
   sources: ReadonlyMap<string, Source>;
 }
 
@@ -87,14 +104,25 @@ export class StageLayer {
   set(content: StageContent, ratio: number) {
     this.content = content;
     this.ratio = ratio;
-    for (const [id, item] of this.live) {
-      const now = content.inserts.find((p) => p.insert.id === id);
-      const same = now && now.from === item.placed.from && now.to === item.placed.to && now.insert === item.placed.insert;
+    const wanted = new Map(this.films().map((film) => [film.id, film]));
+    for (const [id, { placed }] of this.live) {
+      const now = wanted.get(id);
+      const same = now && (['from', 'to', 'start', 'speed', 'sound'] as const).every((key) => now[key] === placed[key]);
       if (!same) this.drop(id);
     }
     this.layout();
     // Első használatkor a betűk még tölthetnek.
     void loadTitleFonts(content.titles.map(({ title }) => title)).then(() => { if (this.content === content) this.layout(); });
+  }
+
+  /** Minden, aminek saját képe van: bevágások, átúszások és a logó. */
+  private films(): (Playing & { id: string; mediaId: string })[] {
+    const { inserts, ghosts = [], logo } = this.content;
+    return [
+      ...inserts.map(({ from, to, insert: { id, mediaId, start, sound } }) => ({ id, mediaId, from, to, start, sound, speed: 1 })),
+      ...ghosts.flatMap((g) => (g.sourceId ? [{ id: `átúszás ${g.from}`, mediaId: g.sourceId, from: g.from, to: g.to, start: g.start, speed: g.speed, sound: false }] : [])),
+      ...(logo ? [{ id: `logó ${logo.logo.mediaId}`, mediaId: logo.logo.mediaId, from: logo.from, to: logo.to, start: 0, speed: 1, sound: false }] : []),
+    ];
   }
 
   private drop(id: string) {
@@ -122,9 +150,8 @@ export class StageLayer {
   draw(time: number, playing = false) {
     this.time = time;
     this.playing = playing;
-    const { inserts, sources } = this.content;
-    for (const placed of inserts) {
-      const { id, mediaId } = placed.insert;
+    const { sources } = this.content;
+    for (const { id, mediaId, ...placed } of this.films()) {
       const near = time > placed.from - AHEAD && time < placed.to + 0.5;
       const source = sources.get(mediaId);
       if (near && source && !this.live.has(id)) this.live.set(id, new Insertion(source, placed, () => this.paint()));
@@ -136,14 +163,39 @@ export class StageLayer {
 
   private paint() {
     const { time, context, canvas: { width, height } } = this;
-    const shown = this.content.inserts.filter(({ from, to }) => time >= from && time < to);
-    const visible = shown.length > 0 || this.images.some(({ from, to }) => time >= from && time < to);
+    const active = (item: { from: number; to: number }) => time >= item.from && time < item.to;
+    const { inserts, ghosts = [], covers = [], logo } = this.content;
+    const shown = inserts.filter(active);
+    const ghost = ghosts.find(active);
+    const marked = logo && active(logo) ? logo.logo : null;
+    const visible = shown.length > 0 || ghost || marked || this.images.some(({ from, to }) => time >= from && time < to);
     if (!visible && this.empty) return;
     context.clearRect(0, 0, width, height);
+    if (ghost) {
+      const paper = new OffscreenCanvas(width, height).getContext('2d')!;
+      paper.fillRect(0, 0, width, height);
+      const picture = this.live.get(`átúszás ${ghost.from}`)?.picture;
+      if (picture) {
+        paintWhole(paper, picture, width, height);
+        coverCanvas(paper, coversAt(covers, ghost.coverAt, width, height));
+      }
+      if (picture || !ghost.sourceId) {
+        context.globalAlpha = ghostAlpha(ghost, time);
+        context.drawImage(paper.canvas, 0, 0);
+        context.globalAlpha = 1;
+      }
+    }
     for (const { from, to, insert } of shown) {
       const item = this.live.get(insert.id);
       const picture = item?.picture;
       if (picture) paintInsert(context, picture, insert.place, insertBox(insert.place, picture, width, height), item.source.still ? (time - from) / (to - from) : null);
+    }
+    const emblem = marked && this.live.get(`logó ${marked.mediaId}`)?.picture;
+    if (marked && emblem) {
+      const box = logoBox(marked.place, marked.size, emblem, width, height);
+      context.globalAlpha = marked.opacity;
+      emblem.draw(context, 0, 0, emblem.width, emblem.height, box.x, box.y, box.width, box.height);
+      context.globalAlpha = 1;
     }
     drawTitles(context, this.images, time, width, height);
     this.empty = !visible;

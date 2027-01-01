@@ -1111,6 +1111,79 @@ test('Shorts mozgó kerettel: a megadott pontok között úszik', async ({ page 
   }
 });
 
+test('átúszás és lassítás: kockánként a várt keverék, mindkét mentésben', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  await open(page);
+  await step(page, 40);
+  await page.keyboard.press('s');
+  await step(page, 20);
+  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.clip')).toHaveCount(2); // 0–40. és 60–100. kocka
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Átúszás' }).click();
+  await page.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.getByRole('button', { name: 'Átúszás módosítása a 2. darab előtt' })).toBeVisible();
+  await expect(page.locator('.time span')).toHaveText(/0:02,6/); // a hossz nem változott
+
+  // 0,5 mp-es átúszás a 40. kockánál: a két jelenet aránya kockánként.
+  const expected = range(0, 80).map((i) => {
+    const own = i < 40 ? i : i + 20;
+    const away = Math.abs(i / 30 - 40 / 30);
+    if (away >= 0.25) return own;
+    const other = i < 40 ? i + 20 : i;
+    const alpha = 0.5 * (1 - away / 0.25);
+    return own * (1 - alpha) + other * alpha;
+  });
+  const fast = info.outputPath('gyors.mp4');
+  writeFileSync(fast, readFileSync(await save(page, info, 'Gyors')));
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  for (const path of [fast, await save(page, info, 'Újrakódolás')]) {
+    const got = frames(path);
+    expect(got).toHaveLength(80);
+    got.forEach((f, i) => expect(Math.abs(f - expected[i])).toBeLessThanOrEqual(2));
+  }
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+
+  // A második darab lassítva: kétszer olyan hosszú, és minden kockája megvan.
+  await step(page, 5);
+  await page.getByTitle('Az aktuális darab sebessége').click();
+  await page.getByRole('button', { name: '0,5×' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Lassítva a darab néma');
+  await page.getByRole('button', { name: 'Lassítom' }).click();
+  await expect(page.locator('.time span')).toHaveText(/0:0[34],[09]/);
+  const slow = await inspect(await save(page, info, 'Gyors'));
+  expect(slow.duration).toBeCloseTo(4, 1);
+  expect(slow.audioDuration!).toBeCloseTo(4, 1);
+});
+
+test('logó: végig a sarokban van, és elmondja, miért lassabb a mentés', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  const logo = info.outputPath('logo.png');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0xe02020:s=200x200', '-frames:v', '1', logo]);
+  await open(page, [join(import.meta.dirname, '../fixtures/sotet.mp4')]);
+  await addButton(page).click();
+  await page.getByRole('button', { name: 'Logó' }).click();
+  await page.getByTestId('logo-input').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: readFileSync(logo) });
+  await page.getByRole('button', { name: 'Jobb lent' }).click();
+  await slide(page, 'Erősség', 1);
+  await page.getByRole('button', { name: 'Kész' }).click();
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Gyors' })).toBeDisabled();
+  await expect(page.getByRole('dialog')).toContainText('a logóhoz minden képkockát újra kell kódolni');
+  await page.keyboard.press('Escape');
+  const path = await save(page, info, 'Újrakódolás', 'sotet-vagott.mp4');
+  for (const frame of [0, 45, 89]) {
+    // 480×270-es kép, 43 képpontos logó a jobb alsó sarokban, 12 képpont margóval.
+    const [r, g, b] = colorAt(path, frame, '24:24:434:224');
+    expect(r).toBeGreaterThan(190);
+    expect(Math.max(g, b)).toBeLessThan(70);
+    expect(colorAt(path, frame, '24:24:380:224')[0]).toBeLessThan(120);
+  }
+});
+
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {
   test.skip(info.project.name !== 'telefon');
   await open(page);

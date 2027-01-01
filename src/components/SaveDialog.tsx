@@ -7,6 +7,7 @@ import { formatBytes, formatRemaining } from '../model/format';
 import { isMuted } from '../model/timeline';
 import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
+import type { PlacedLogo } from '../model/logo';
 import type { PathPoint } from '../model/path';
 import type { PlacedTitle, Title } from '../model/titles';
 import type { Clip, Source } from '../model/types';
@@ -30,6 +31,7 @@ export interface SaveProps {
   titles: PlacedTitle[];
   inserts: PlacedInsert[];
   covers: PlacedCover[];
+  logo: PlacedLogo | null;
   /** A Shorts mozgó keretének pontjai; üres, ha egy helyben áll. */
   framePath: PathPoint[];
   onFramePath: (points: PathPoint[], merge?: string) => void;

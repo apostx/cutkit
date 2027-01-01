@@ -8,6 +8,8 @@ import { formatBytes } from '../model/format';
 import { clipLength, mainSourceId } from '../model/timeline';
 import type { Segment, Source } from '../model/types';
 import type { PlacedCover } from '../model/covers';
+import { placeDissolves } from '../model/dissolves';
+import type { PlacedLogo } from '../model/logo';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
@@ -33,6 +35,7 @@ export interface ExportRequest {
   titles: PlacedTitle[];
   inserts: PlacedInsert[];
   covers: PlacedCover[];
+  logo: PlacedLogo | null;
 }
 
 interface SaveFilePicker {
@@ -107,10 +110,13 @@ export function useExport() {
       const job = startExport({
         ...request,
         titles,
-        inserts: request.inserts.map(({ from, to, insert: { mediaId, place, start } }) => {
+        inserts: [...request.inserts.map(({ from, to, insert: { mediaId, place, start } }) => {
           const { file, still = false } = request.sources.get(mediaId)!;
           return { from, to, place, start, file, still };
-        }),
+        }), ...(request.logo ? [{
+          ...request.logo.range, place: request.logo.place, start: 0, still: true, logo: request.logo, file: request.sources.get(request.logo.mediaId)!.file,
+        }] : [])],
+        ghosts: placeDissolves(segments).map((ghost) => ({ ...ghost, file: ghost.sourceId ? request.sources.get(ghost.sourceId)!.file : null })),
         sounds: request.inserts.filter(({ insert }) => insert.sound).map(({ from, to, insert: { mediaId, start } }) => (
           { from, to, start, file: request.sources.get(mediaId)!.file, gain: 1 })),
         destination,

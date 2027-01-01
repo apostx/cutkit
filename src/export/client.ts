@@ -9,7 +9,7 @@ import type { TitleRaster } from '../picture/titles';
 import type { MusicTrack } from './audio';
 import type { SoundJob } from '../audio/mix';
 import type { PlacedCover } from '../model/covers';
-import type { InsertJob } from './reel';
+import type { GhostJob, InsertJob } from './reel';
 import type { PreciseSettings } from './run';
 
 export type Destination =
@@ -32,6 +32,7 @@ export interface ExportJob {
   titles: TitleRaster[];
   inserts: InsertJob[];
   covers: PlacedCover[];
+  ghosts: GhostJob[];
   sounds: SoundJob[];
 }
 
@@ -98,12 +99,13 @@ export interface ExportSettings {
   titles: TitleRaster[];
   inserts: InsertJob[];
   covers: PlacedCover[];
+  ghosts: GhostJob[];
   sounds: SoundJob[];
   onProgress: (done: number, total: number) => void;
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, music, titles, inserts, covers, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, enhance, picture, zoom, music, titles, inserts, covers, ghosts, sounds, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -128,7 +130,7 @@ export function startExport({ segments, sources, destination, precise, smart, en
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom, music, titles, inserts, covers, sounds } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, enhance, picture, zoom, music, titles, inserts, covers, ghosts, sounds } satisfies ExportJob);
   return { result, cancel };
 }
 

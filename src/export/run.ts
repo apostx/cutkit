@@ -21,7 +21,7 @@ import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { frameRateOf, frameTiming } from './retime';
 import { BrowserCoder } from './coder';
-import { InsertReel, type InsertJob } from './reel';
+import { GhostReel, InsertReel, type GhostJob, type InsertJob } from './reel';
 import { planSmart, smartPackets } from './smart';
 import { snapSegments } from './snap';
 
@@ -47,6 +47,8 @@ export interface RunOptions {
   titles?: TitleRaster[];
   /** Videók és fotók a kép fölött. */
   inserts?: InsertJob[];
+  /** Átúszások. */
+  ghosts?: GhostJob[];
   /** Kitakart részletek a felvételen. */
   covers?: PlacedCover[];
   /** Hangok a videó hangja mellett. */
@@ -145,11 +147,13 @@ async function exportSmart(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;
   const titles = options.titles ?? [];
   const inserts = options.inserts ?? [];
+  const fades = options.ghosts ?? [];
   const covers = options.covers ?? [];
   // A hang az eredeti szakaszokkal megy: a címek határán nincs benne vágás.
-  const plan = await planSmart(await snapSegments(splitPainted(segments, [...titles, ...inserts, ...covers]), media), media);
+  const plan = await planSmart(await snapSegments(splitPainted(segments, [...titles, ...inserts, ...covers, ...fades]), media), media);
   const reel = inserts.length ? new InsertReel(inserts) : null;
-  const coder = await BrowserCoder.create(plan, media, titles, reel, covers);
+  const ghosts = fades.length ? new GhostReel(fades, covers) : null;
+  const coder = await BrowserCoder.create(plan, media, titles, { reel, ghosts, covers });
   try {
     const track = media.get(plan.main)!.video;
     const video = new EncodedVideoPacketSource(plan.codec);
@@ -180,6 +184,7 @@ async function exportSmart(output: Output, options: RunOptions) {
   } finally {
     coder?.close();
     await reel?.close();
+    await ghosts?.close();
   }
 }
 
@@ -219,14 +224,16 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const paper = titles.length || reel ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
   const covers = options.covers ?? [];
+  const ghosts = options.ghosts?.length ? new GhostReel(options.ghosts, covers) : null;
   let plain: OffscreenCanvasRenderingContext2D | null = null;
-  /** A kitakarás a felvételhez tartozik, ezért még a kivágás és a közelítés előtt kerül rá. Ha van ilyen, minden kocka ezen az úton megy. */
-  const cover = (sample: VideoSample): OffscreenCanvas | null => {
-    if (covers.length === 0) return null;
+  /** A kitakarás és az átúszás a felvételhez tartozik, ezért még a kivágás és a közelítés előtt kerül rá. Ha van ilyen, minden kocka ezen az úton megy. */
+  const cover = async (sample: VideoSample): Promise<OffscreenCanvas | null> => {
+    if (covers.length === 0 && !ghosts) return null;
     const { displayWidth: w, displayHeight: h } = sample;
     if (plain?.canvas.width !== w || plain.canvas.height !== h) plain = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
     sample.draw(plain, 0, 0, w, h);
     coverCanvas(plain, coversAt(covers, sample.timestamp, w, h));
+    await ghosts?.draw(plain, sample.timestamp, w, h);
     return plain.canvas;
   };
   const picturize = (sample: VideoSample, covered: OffscreenCanvas | null): OffscreenCanvas => {
@@ -252,7 +259,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   };
   /** A címek a kész képre kerülnek, hogy se a közelítés, se a képjavítás ne érje őket. */
   const process = async (sample: VideoSample) => {
-    const covered = cover(sample);
+    const covered = await cover(sample);
     const picture = renderer || portrait ? picturize(sample, covered) : covered;
     if (!paper) return picture!;
     if (picture) paper.drawImage(picture, 0, 0, width, height);
@@ -261,7 +268,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     drawTitles(paper, titles, sample.timestamp, width, height);
     return paper.canvas as OffscreenCanvas;
   };
-  const redraw = !!(renderer || portrait || paper || covers.length);
+  const redraw = !!(renderer || portrait || paper || covers.length || ghosts);
   const video = new VideoSampleSource({
     codec,
     quality,
@@ -301,4 +308,5 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   video.close();
   await follow(Infinity);
   await reel?.close();
+  await ghosts?.close();
 }

@@ -1,7 +1,11 @@
 import { VideoSampleSink, type Input, type VideoSample } from 'mediabunny';
 import { openMedia } from '../media/open';
+import type { PlacedCover } from '../model/covers';
+import { ghostAlpha, type Ghost } from '../model/dissolves';
 import type { InsertPlace } from '../model/inserts';
-import { insertBox, paintInsert, readPhoto, type Box, type Picture } from '../picture/inserts';
+import type { Logo } from '../model/logo';
+import { coverCanvas, coversAt } from '../picture/covers';
+import { insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Box, type Picture } from '../picture/inserts';
 import type { TitleRaster } from '../picture/titles';
 
 /** Bevágott videó vagy fotó a mentéshez. */
@@ -13,6 +17,13 @@ export interface InsertJob {
   still: boolean;
   /** A bevágott videó innen indul. */
   start: number;
+  /** Logóként: keret nélkül, kicsiben. */
+  logo?: Pick<Logo, 'size' | 'opacity'>;
+}
+
+/** Átúszás a mentéshez. */
+export interface GhostJob extends Ghost {
+  file: File | null;
 }
 
 /** Egy bevágott videó kockái, sorban előre olvasva. */
@@ -26,7 +37,8 @@ class Film {
 
   constructor(private readonly file: File) {}
 
-  async at(time: number): Promise<Picture | null> {
+  async at(wanted: number): Promise<Picture | null> {
+    const time = Math.max(0, wanted); // a felvétel eleje előtt az első kocka áll
     if (!this.sink) {
       const { input, video } = await openMedia(this.file);
       if (!(await video.canDecode())) throw new Error('Az egyik bevágott videót ez a böngésző nem tudja kicsomagolni.');
@@ -94,7 +106,14 @@ export class InsertReel {
   /** Közvetlenül a kész képre rajzol. */
   async draw(context: OffscreenCanvasRenderingContext2D, time: number, width: number, height: number) {
     for (const { item, picture, drift } of await this.shown(time)) {
-      paintInsert(context, picture, item.place, insertBox(item.place, picture, width, height), drift);
+      if (item.logo) {
+        const box = logoBox(item.place, item.logo.size, picture, width, height);
+        context.globalAlpha = item.logo.opacity;
+        picture.draw(context, 0, 0, picture.width, picture.height, box.x, box.y, box.width, box.height);
+        context.globalAlpha = 1;
+      } else {
+        paintInsert(context, picture, item.place, insertBox(item.place, picture, width, height), drift);
+      }
     }
   }
 
@@ -118,6 +137,62 @@ export class InsertReel {
     this.films.delete(item);
     this.photos.get(item)?.close();
     this.photos.delete(item);
+  }
+
+  async close() {
+    for (const item of this.items) await this.drop(item);
+  }
+}
+
+/** Az átúszások derengő képei. A felvételhez tartoznak, tehát a közelítés és a kivágás előtt kerülnek a képre. */
+export class GhostReel {
+  private readonly films = new Map<GhostJob, Film>();
+  private paper: OffscreenCanvasRenderingContext2D | null = null;
+
+  constructor(private readonly items: readonly GhostJob[], private readonly covers: readonly PlacedCover[]) {}
+
+  /** Az épp derengő kép teljes méretben; üres, ha most nincs átúszás. */
+  private async shown(time: number, width: number, height: number): Promise<{ canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D; alpha: number } | null> {
+    let found: GhostJob | null = null;
+    for (const item of this.items) {
+      if (time >= item.from && time < item.to) found = item;
+      else if (time >= item.to) await this.drop(item);
+    }
+    if (!found) return null;
+    if (!this.paper || this.paper.canvas.width !== width || this.paper.canvas.height !== height) {
+      this.paper = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
+    }
+    const { paper: context } = this;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, width, height);
+    if (found.file) {
+      let film = this.films.get(found);
+      if (!film) this.films.set(found, film = new Film(found.file));
+      const picture = await film.at(found.start + (time - found.from) * found.speed);
+      if (picture) paintWhole(context, picture, width, height);
+      coverCanvas(context, coversAt(this.covers, found.coverAt, width, height));
+    }
+    return { canvas: context.canvas, context, alpha: ghostAlpha(found, time) };
+  }
+
+  async draw(target: OffscreenCanvasRenderingContext2D, time: number, width: number, height: number) {
+    const ghost = await this.shown(time, width, height);
+    if (!ghost) return;
+    target.globalAlpha = ghost.alpha;
+    target.drawImage(ghost.canvas, 0, 0);
+    target.globalAlpha = 1;
+  }
+
+  async rasters(time: number, width: number, height: number): Promise<TitleRaster[]> {
+    const ghost = await this.shown(time, width, height);
+    if (!ghost) return [];
+    const { data } = ghost.context.getImageData(0, 0, width, height);
+    return [{ from: -Infinity, to: Infinity, still: true, opacity: ghost.alpha, x: 0, y: 0, width, height, data: data as Uint8ClampedArray<ArrayBuffer> }];
+  }
+
+  private async drop(item: GhostJob) {
+    await this.films.get(item)?.close();
+    this.films.delete(item);
   }
 
   async close() {

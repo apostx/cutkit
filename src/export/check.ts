@@ -1,6 +1,7 @@
 import type { OpenMedia } from '../media/open';
 import { openMedia } from '../media/open';
 import type { Range } from '../audio/silence';
+import { placeDissolves } from '../model/dissolves';
 import { splitPainted } from '../model/titles';
 import type { Segment, Source } from '../model/types';
 import { probeSmart } from './coder';
@@ -22,7 +23,8 @@ export type FastCheck =
 const canCode = () => typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 
 /** Hogyan menthető a videó teljes újrakódolás nélkül? Az okos mentést ki is próbálja ezen az eszközön. */
-export async function checkFast(requested: Segment[], sources: Map<string, Source>, painted: readonly Range[]): Promise<FastCheck> {
+export async function checkFast(requested: Segment[], sources: Map<string, Source>, overlays: readonly Range[]): Promise<FastCheck> {
+  const painted = [...overlays, ...placeDissolves(requested)];
   const media = new Map<string, OpenMedia>();
   try {
     for (const { sourceId } of requested) {

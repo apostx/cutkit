@@ -30,6 +30,14 @@ export interface Clip {
   fixed?: 'intro' | 'outro';
   /** Hányszoros sebességgel megy; ha nincs megadva, eredeti. */
   speed?: number;
+  /** Átmenet az előző darabból. */
+  dissolve?: Dissolve;
+}
+
+/** Egymásba úszás, vagy elsötétülés és kivilágosodás. */
+export interface Dissolve {
+  kind: 'cross' | 'black';
+  length: number;
 }
 
 /** Amit az export kap: ugyanaz, mint a Clip, UI-azonosító nélkül. */

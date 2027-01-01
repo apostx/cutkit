@@ -6,7 +6,7 @@ import type { OpenMedia } from '../media/open';
 import { TitleBurner, canBurn } from '../picture/burn';
 import type { TitleRaster } from '../picture/titles';
 import type { PlacedCover } from '../model/covers';
-import type { InsertReel } from './reel';
+import type { GhostReel, InsertReel } from './reel';
 import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
 import { SAME, frameRateOf, frameTiming } from './retime';
@@ -52,6 +52,13 @@ async function candidates(track: InputVideoTrack, codec: SmartPlan['codec']): Pr
   }) as Config));
 }
 
+/** Ami a felvétel fölé kerül, a címeken kívül. */
+export interface Overlays {
+  reel?: InsertReel | null;
+  ghosts?: GhostReel | null;
+  covers?: readonly PlacedCover[];
+}
+
 /** A vágások körüli kockák újrakódolása a böngésző kódolójával, az eredeti felvétel folyamába illesztve. */
 export class BrowserCoder implements FrameCoder {
   /** Az eredeti fejléc, kiegészítve; H.264-nél ezt kell a kész fájlba írni. */
@@ -69,6 +76,7 @@ export class BrowserCoder implements FrameCoder {
   private rotation: Rotation = 0;
   private burner: TitleBurner | null = null;
   private reel: InsertReel | null = null;
+  private ghosts: GhostReel | null = null;
   private visible = { width: 0, height: 0 };
   private canvas: OffscreenCanvasRenderingContext2D | null = null;
 
@@ -87,7 +95,7 @@ export class BrowserCoder implements FrameCoder {
   }
 
   /** Null, ha nincs mit újrakódolni. Kipróbálja a szóba jövő beállításokat, és az első jót adja. */
-  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = [], reel: InsertReel | null = null, covers: readonly PlacedCover[] = []): Promise<BrowserCoder | null> {
+  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = [], { reel = null, ghosts = null, covers = [] }: Overlays = {}): Promise<BrowserCoder | null> {
     if (!plan.parts.some((p) => p.kind === 'encode')) return null;
     const track = media.get(plan.main)!.video;
     if (!(await track.canDecode())) throw new Unsupported('A böngésző nem tudja kicsomagolni a videót.');
@@ -119,7 +127,8 @@ export class BrowserCoder implements FrameCoder {
         }
         coder.rotation = await track.getRotation();
         coder.reel = reel;
-        if (titles.length || reel || covers.length) {
+        coder.ghosts = ghosts;
+        if (titles.length || reel || ghosts || covers.length) {
           coder.burner = new TitleBurner(titles, coder.colors, coder.visible.width, coder.visible.height, coder.rotation);
           coder.burner.covers = covers;
         }
@@ -199,7 +208,8 @@ export class BrowserCoder implements FrameCoder {
       }
       const time = part.outStart + frame.timestamp / 1e6 - part.from;
       const [width, height] = this.rotation % 180 === 0 ? [this.visible.width, this.visible.height] : [this.visible.height, this.visible.width];
-      yield await this.burner.apply(frame, time, await this.reel?.rasters(time, width, height));
+      const under = [...(await this.ghosts?.rasters(time, width, height)) ?? [], ...(await this.reel?.rasters(time, width, height)) ?? []];
+      yield await this.burner.apply(frame, time, under);
     }
   }
 

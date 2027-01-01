@@ -11,6 +11,8 @@ export interface TitleRaster {
   to: number;
   /** Nem úszik be, hanem egyszerre jelenik meg. */
   still: boolean;
+  /** Az egész réteg átlátszósága, 0–1. */
+  opacity?: number;
   x: number;
   y: number;
   width: number;

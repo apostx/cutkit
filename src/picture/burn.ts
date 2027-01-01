@@ -10,6 +10,7 @@ interface Layer {
   from: number;
   to: number;
   still: boolean;
+  opacity: number;
   x: number;
   y: number;
   width: number;
@@ -63,7 +64,7 @@ export class TitleBurner {
         softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
       }
     }
-    return { from, to, still: raster.still, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
+    return { from, to, still: raster.still, opacity: raster.opacity ?? 1, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
   }
 
   /** Rárajzolja az épp látszó címeket, alájuk pedig az `under` képeit. Az eredeti kockát lezárja, ha újat ad helyette. */
@@ -80,7 +81,7 @@ export class TitleBurner {
       const layout = await frame.copyTo(data);
       coverPlanes(data, layout, frame.format!, hidden, { width: this.width, height: this.height, turn: this.turn, fullRange: this.colors.fullRange === true });
       const drop = (amount: number) => dropPixels(amount, this.width, this.height);
-      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha, drop(motion.drop));
+      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha * layer.opacity, drop(motion.drop));
       const { width, height } = frame.visibleRect!;
       return new VideoFrame(data, {
         format: frame.format!, codedWidth: width, codedHeight: height, layout, colorSpace: this.colors,

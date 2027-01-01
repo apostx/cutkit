@@ -20,16 +20,17 @@ export function SpeedDialog({ clip, name, hasAudio, onSpeed, onClose }: Props) {
 
   const sound = !hasAudio || clip.muted ? null
     : speed === 1 ? 'A hang is az eredeti lesz.'
-      : isMuted({ muted: false, speed }) ? 'Ennél a sebességnél a hang már nem érthető, ezért a darab néma lesz.'
-        : 'A beszéd is gyorsabb lesz, de a hangmagassága megmarad.';
+      : speed < 1 ? 'Lassítva a darab néma. Szép, folyamatos lassításhoz 60 vagy 120 képkockás felvétel kell, különben kicsit darabos.'
+        : isMuted({ muted: false, speed }) ? 'Ennél a sebességnél a hang már nem érthető, ezért a darab néma lesz.'
+          : 'A beszéd is gyorsabb lesz, de a hangmagassága megmarad.';
 
   return (
     <dialog ref={dialog} className="sheet" aria-labelledby="speed-title" onClose={onClose}>
       <div className="sheet-head">
-        <h2 id="speed-title">Gyorsítás</h2>
+        <h2 id="speed-title">Sebesség</h2>
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
-      <fieldset className="sizes">
+      <fieldset className="sizes speeds">
         <legend>{name} sebessége</legend>
         {SPEEDS.map((s) => (
           <button type="button" key={s} aria-pressed={s === speed} disabled={!canSpeed(clip, s)} onClick={() => setSpeed(s)}>{formatSpeed(s)}</button>
@@ -39,9 +40,9 @@ export function SpeedDialog({ clip, name, hasAudio, onSpeed, onClose }: Props) {
         <p><strong>{formatTime(clipLength(clip))}</strong><Icon name="right" size={26} /><strong>{formatTime(clipLength({ ...clip, speed }))}</strong></p>
         {sound && <p className="note">{sound}</p>}
       </div>
-      <p className="note">Az egész darabra érvényes. Ha csak egy részét gyorsítanád, előbb vágd ketté az elejénél és a végénél.</p>
+      <p className="note">Az egész darabra érvényes. Ha csak egy részét állítanád át, előbb vágd ketté az elejénél és a végénél.</p>
       <button type="button" className="btn accent big" disabled={speed === before} onClick={() => { onSpeed(speed); dialog.current?.close(); }}>
-        <Icon name="speed" />{speed === 1 ? 'Eredeti sebesség' : 'Gyorsítom'}
+        <Icon name="speed" />{speed === 1 ? 'Eredeti sebesség' : speed < 1 ? 'Lassítom' : 'Gyorsítom'}
       </button>
     </dialog>
   );

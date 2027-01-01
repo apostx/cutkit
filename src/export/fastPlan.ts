@@ -127,7 +127,7 @@ async function videoMismatch(segments: Segment[], media: Map<string, OpenMedia>)
 export async function planFast(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastResult> {
   const mismatch = await videoMismatch(segments, media);
   if (mismatch) return { ok: false, reason: mismatch };
-  if (segments.some((s) => speedOf(s) !== 1)) return { ok: false, reason: 'A felgyorsított részt újra kell kódolni.' };
+  if (segments.some((s) => speedOf(s) !== 1)) return { ok: false, reason: 'Az átállított sebességű részt újra kell kódolni.' };
 
   const groups = groupRuns(segments);
   const runs: FastRun[] = [];

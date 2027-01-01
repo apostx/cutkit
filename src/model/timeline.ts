@@ -8,12 +8,12 @@ let counter = 0;
 export const newId = () => `c${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 /** Választható sebességek. */
-export const SPEEDS = [1, 1.5, 2, 4, 8];
-/** Eddig érthető a felgyorsított beszéd; e fölött a darab néma. */
+export const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8];
+/** Eddig érthető a felgyorsított beszéd; e fölött, és lassítva is, néma a darab. */
 const FASTEST_SOUND = 2;
 
 export const speedOf = (c: { speed?: number }) => c.speed ?? 1;
-export const isMuted = (c: Pick<Clip, 'muted' | 'speed'>) => c.muted || speedOf(c) > FASTEST_SOUND;
+export const isMuted = (c: Pick<Clip, 'muted' | 'speed'>) => c.muted || speedOf(c) > FASTEST_SOUND || speedOf(c) < 1;
 /** A darab hossza a kész videóban. */
 export const clipLength = (c: Pick<Clip, 'in' | 'out' | 'speed'>) => (c.out - c.in) / speedOf(c);
 export const totalDuration = (clips: readonly Clip[]) => clips.reduce((sum, c) => sum + clipLength(c), 0);
@@ -79,10 +79,11 @@ export function split(clips: readonly Clip[], time: number): Clip[] {
   if (!canSplit(clips, time)) return [...clips];
   const { index, sourceTime } = locate(clips, time)!;
   const c = clips[index];
+  const { dissolve: _, ...rest } = c; // az átúszás az eredeti elején marad
   return [
     ...clips.slice(0, index),
     { ...c, out: sourceTime },
-    { ...c, id: newId(), in: sourceTime },
+    { ...rest, id: newId(), in: sourceTime },
     ...clips.slice(index + 1),
   ];
 }
@@ -119,7 +120,8 @@ export function removeRanges(clips: readonly Clip[], ranges: readonly { from: nu
     let first = true;
     const keep = (to: number) => {
       if (to - at < MIN_CLIP) return;
-      out.push({ ...clip, id: first ? clip.id : newId(), in: clip.in + (at - start) * speedOf(clip), out: clip.in + (to - start) * speedOf(clip) });
+      const { dissolve, ...rest } = clip;
+      out.push({ ...rest, ...(first && dissolve && { dissolve }), id: first ? clip.id : newId(), in: clip.in + (at - start) * speedOf(clip), out: clip.in + (to - start) * speedOf(clip) });
       first = false;
     };
     for (const { from, to } of ranges) {
@@ -166,8 +168,8 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
   for (const c of clips) {
     const prev = out[out.length - 1];
     const muted = isMuted(c);
-    if (prev && prev.muted === muted && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }) });
+    if (prev && prev.muted === muted && !c.dissolve && continues(prev, c)) prev.out = c.out;
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.dissolve && { dissolve: c.dissolve }) });
   }
   return out;
 }
