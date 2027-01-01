@@ -27,6 +27,9 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Bakik kivágása:** felvétel közben dupla tapssal jelölhető az elrontott mondat. A program megkeresi, hol kezdődött ugyanaz a mondat először, és onnan az újrakezdésig vág
 - **Ismételt mondatok (gépen):** a leírt szövegből megkeresi, mit mondtál el többször, és mondatonként kiválasztható, melyik maradjon. Próbán, két különböző beszélő felismert szövegéből összerakva 19 ismétlésből 17–18-at talált meg, 131 különböző mondaton téves riasztás nem volt
+- **Célhossz:** a kért időhöz megmutatja, mi maradhat ki: szünetek, „ööö”-k, ismételt mondatok, egy kis gyorsítás, végül (gépen) a legkevésbé fontos mondatok. A mondatokat a visszatérő témaszavakból becsüli; 50 magyar lexikoncikken próbálva a szöveg ötödét kihagyva a téma szavainak 12,5%-a veszett el, találomra választva 20,9%
+- **Mondatok átrendezése (gépen):** a leírt mondatokat húzással vagy koppintással lehet máshová tenni, és a videó követi
+- **Ízelítő az elejére:** egy jó pillanat másolata a videó legelejére, átmenettel; leírt szövegnél ajánl is részleteket
 - **Keresés és kisípolás (gépen):** a leírt szövegben kereshető bármi, ékezet nélkül is; a megjelölt szó helyén sípszó szól, a feliratban csillag áll
 - **Tempóellenőrzés:** megmutatja, hol nem történik sokáig semmi a képen (vágás, cím, bevágás, ráközelítés vagy nagyobb mozgás)
 - **Vágás szövegből (gépen):** a program leírja, mi hangzik el, és amit a szövegben áthúzol, az a videóból is kikerül. Egész mondatnál a szünetben vág; folyó beszédből kivett egyetlen szónál próbán (61 vágás) kétharmada volt teljesen tiszta. A hezitálást („ööö”) a hangból ismeri fel, a „hát”, „ugye” és társaik egy gombbal jelölhetők
@@ -38,6 +41,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Ráközelítés egy részletre:** a kép lágyan odaúszik, ahová koppintasz, majd vissza; újrakódolással
 - **Kép alakja és szélei:** álló videóból fekvő 16:9-es, a fekete sávok helyén a kép elmosott mása; Shortsnál a teljes kép is megtartható ugyanígy
 - **Színstílusok:** hat kész stílus; a lejátszó és a mentés ugyanazt a számítást használja
+- **Finom gyorsítás:** 5–20%, változatlan hangmagassággal, akár az egész videóra. Gyors mentésnél a kép kockái érintetlenek, csak sűrűbben követik egymást
 - **Sebesség:** egy darab 0,25×-től 8×-ig. Gyorsítva 2×-ig a beszéd hangmagassága megmarad, fölötte és lassítva a darab néma. Gyors mentésnél csak az érintett rész kódolódik újra
 - **Fokozatos tempó:** a darab lágyan gyorsul vagy lassul (négyféle ív), hang nélkül, új másolatként
 - **Átmenetek:** két jelenet egymásba úszik, feketén át vált, oldalra csúszik, közelítve lép át vagy gyorsan elrántja a képet; a videó hossza nem változik, és gyors mentéssel is megy
@@ -54,7 +58,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Zöld háttér cseréje:** a zöld vagy kék vászon helyére szín vagy saját kép kerül, a beszélőre vetülő zöldet is kiveszi
 - **Háttér elmosása vagy cseréje zöld vászon nélkül:** a beszélő éles marad, mögé elmosott háttér, kép vagy szín kerül. A gépen fut (kb. 10 MB, első használatkor töltődik le). A kamerának beszélő, közeli embernél jó; távoli vagy több embernél, zsúfolt képen téved. Videókártya nélküli próbagépen 6 mp 1080p 23 mp alatt készült el
 - **Szöveg az ember mögött:** nagy felirat, amit a beszélő feje és válla eltakar; ugyanaz a kivágó modell készíti, mint a háttér elmosását
-- **Felvétel súgógéppel:** kamerafelvétel a programban, közben a szöveg a kép tetején gördül; telefonon is megy, ha a böngésző tud a saját tárhelyére írni
+- **Felvétel súgógéppel:** kamerafelvétel a programban, közben a szöveg a kép tetején gördül. A „Rontottam” gombra a szöveg visszaáll a mondat elejére, és a rossz rész magától kimarad; telefonon is megy, ha a böngésző tud a saját tárhelyére írni
 - **Két kamera:** a két, egyszerre készült felvételt a hangjuk alapján összeigazítja; lejátszás közben a képre koppintva váltható. Végig az első felvétel hangja szól, megszakítás nélkül
 - **Képernyőfelvétel (gépen):** képernyő, mikrofon és a gép hangja, mellette külön a kamera képe a sarokban. A kamera a vágásokat is követi, utólag áthelyezhető vagy kivehető
 - **Nyíl, karika, keret:** ujjal vagy egérrel rajzolt jel a képre, magyarázáshoz

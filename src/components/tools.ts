@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'pace' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
@@ -44,8 +44,11 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'silence', icon: 'silence', name: 'Csendek', about: 'Megkeresi és kiveszi a beszéd szüneteit.' },
       { id: 'bloopers', icon: 'clap', name: 'Bakik', about: 'Kivágja, amit felvétel közben dupla tapssal elrontottnak jelöltél.' },
       { id: 'retakes', icon: 'retakes', name: 'Ismételt mondatok', short: 'Ismételt', about: 'Megkeresi, mit mondtál el többször, és te választod ki, melyik maradjon.' },
+      { id: 'target', icon: 'goal', name: 'Célhossz', about: 'Megadod, milyen hosszú legyen, és megmutatja, mi maradhat ki.' },
+      { id: 'reorder', icon: 'reorder', name: 'Mondatok átrendezése', short: 'Rendez', about: 'A leírt mondatokat máshová húzod, és a videó követi.' },
+      { id: 'teaser', icon: 'teaser', name: 'Ízelítő az elejére', short: 'Ízelítő', about: 'Egy jó pillanat a videó legelejére, hogy a néző maradjon.' },
       { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz: kereshetsz benne, és amit áthúzol, azt kivágja vagy kisípolja.' },
-      { id: 'speed', icon: 'speed', name: 'Sebesség', about: 'Gyorsítja vagy lassítja a kijelölt darabot.' },
+      { id: 'speed', icon: 'speed', name: 'Sebesség', about: 'Gyorsítja vagy lassítja a kijelölt darabot, vagy finoman az egész videót.' },
       { id: 'warp', icon: 'warp', name: 'Fokozatos tempó', short: 'Tempó', about: 'A darab lágyan gyorsul vagy lassul, nem hirtelen.' },
       { id: 'freeze', icon: 'freeze', name: 'Kimerevítés', short: 'Állókép', about: 'Megállítja a képet pár másodpercre, aztán megy tovább.' },
       { id: 'reverse', icon: 'reverse', name: 'Visszafelé', about: 'A kijelölt darab hátulról előre megy, hang nélkül.' },

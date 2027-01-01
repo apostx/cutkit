@@ -36,7 +36,7 @@ import { WaveStore } from './media/waves';
 import { commandOf, fasterPace, type Command } from './model/keys';
 import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer, type Change } from './model/history';
-import { MIN_CLIP, append, canSplit, clipLength, clipStart, stillClip, freeze, gainOf, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setFreeze, setGain, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
+import { MIN_CLIP, append, canSplit, clipLength, clipStart, stillClip, freeze, gainOf, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setFreeze, gentlePace, setGain, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
 import type { Clip, Source, Segment } from './model/types';
 import { placeCovers } from './model/covers';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
@@ -79,6 +79,9 @@ const GradeDialog = lazily(() => import('./components/GradeDialog').then((m) => 
 const GrainDialog = lazily(() => import('./components/GrainDialog').then((m) => m.GrainDialog));
 const SplitDialog = lazily(() => import('./components/SplitDialog').then((m) => m.SplitDialog));
 const RetakesDialog = lazily(() => import('./components/RetakesDialog').then((m) => m.RetakesDialog));
+const TargetDialog = lazily(() => import('./components/TargetDialog').then((m) => m.TargetDialog));
+const ReorderDialog = lazily(() => import('./components/ReorderDialog').then((m) => m.ReorderDialog));
+const TeaserDialog = lazily(() => import('./components/TeaserDialog').then((m) => m.TeaserDialog));
 const PaceDialog = lazily(() => import('./components/PaceDialog').then((m) => m.PaceDialog));
 const StepsDialog = lazily(() => import('./components/StepsDialog').then((m) => m.StepsDialog));
 const StorageDialog = lazily(() => import('./components/StorageDialog').then((m) => m.StorageDialog));
@@ -163,7 +166,7 @@ export function App() {
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
   /** A javaslatok közül jött: a képjavítás már bekapcsolva várja. */
   const [savePicture, setSavePicture] = useState(false);
-  const [dialog, setDialog] = useState<'tools' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -338,12 +341,14 @@ export function App() {
     refreshRecent();
   };
 
-  /** Új felvételek a videó végére. Visszaadja, amit az állandó részekből nem sikerült betölteni. */
-  const addSources = useCallback(async (added: readonly Source[]): Promise<string[]> => {
+  /** Új felvételek a videó végére. Visszaadja, amit az állandó részekből nem sikerült betölteni. `drop`: az új rész elejétől mérve ezek kimaradnak. */
+  const addSources = useCallback(async (added: readonly Source[], drop: readonly { from: number; to: number }[] = []): Promise<string[]> => {
     const media: Source[] = added.map((s) => ({ ...s, footage: true }));
     const failed: string[] = [];
     const before = clipsRef.current;
-    const fresh = added.map((s): Clip => ({ id: newId(), sourceId: s.id, in: 0, out: s.duration, muted: false }));
+    const whole = added.map((s): Clip => ({ id: newId(), sourceId: s.id, in: 0, out: s.duration, muted: false }));
+    const trimmed = drop.length ? removeRanges(whole, drop) : whole;
+    const fresh = trimmed.length ? trimmed : whole;
     let next = append(before, fresh);
     let styled: Awaited<ReturnType<typeof applyStyle>> | null = null;
     if (!projectId.current) {
@@ -745,9 +750,11 @@ export function App() {
         const { clips, pos, time } = now();
         if (pos) commit(clips.map((c, i) => (i === pos.index ? { ...c, muted: !c.muted } : c)), time);
       },
-      speed(value: number) {
+      speed(value: number, everywhere: boolean) {
         const { clips, pos } = now();
-        if (pos) commit(setSpeed(clips, pos.index, value), pos.start);
+        if (!pos) return;
+        const next = everywhere ? gentlePace(clips, value) : setSpeed(clips, pos.index, value);
+        commit(next, clipStart(next, pos.index));
       },
       move(delta: -1 | 1) {
         const { clips, pos } = now();
@@ -873,9 +880,11 @@ export function App() {
       }} />
   );
   const prompter = dialog === 'prompter' && (
-    <PrompterDialog onClose={() => setDialog(null)} onDone={(source) => {
+    <PrompterDialog onClose={() => setDialog(null)} onDone={(source, mistakes) => {
       setDialog(null); // a kezdőlapról indítva a szerkesztő már új ablakot nyitna
-      void addSources([source]);
+      void addSources([source], mistakes).then(() => {
+        if (mistakes.length > 0) setMessage(`${mistakes.length === 1 ? 'Az elrontott rész' : `${mistakes.length} elrontott rész`} kimaradt. A Több eszköz, Kivágott részek alatt visszateheted, ha mégis kell.`);
+      });
     }} />
   );
 
@@ -974,7 +983,10 @@ export function App() {
     scenes: { run: () => openTool('scenes'), blocked: noClip ?? (typeof VideoDecoder === 'undefined' ? 'Ez a böngésző nem tudja kockánként végignézni a videót.' : undefined) },
     silence: { run: () => openTool('silence'), blocked: quiet },
     bloopers: { run: () => openTool('bloopers'), blocked: quiet },
+    target: { run: () => openTool('target'), blocked: noClip },
+    teaser: { run: () => openTool('teaser'), blocked: noClip, used: clips.some((c) => c.teaser) },
     ...((speechPossible() || transcript.words.length > 0) && {
+      reorder: { run: () => openTool('reorder'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
       retakes: { run: () => openTool('retakes'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
       text: { run: () => openTool('text'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
     }),
@@ -1030,7 +1042,7 @@ export function App() {
   });
   const addMedia = (media: Source) => setSources((old) => new Map([...old, [media.id, media]]));
   const openedSound = placedSounds.find(({ item }) => item.id === editedSound);
-  const openedPlace = placedCovers.find(({ id }) => id === editedCover);
+  const openedPlace = placedCovers.find(({ id, copy }) => id === editedCover && !copy);
   const openedCover = openedPlace ? { cover: covers.find(({ id }) => id === editedCover)!, from: openedPlace.from, to: openedPlace.to } : null;
   const openedInsert = placedInserts.find(({ insert }) => insert.id === editedInsert);
   const insertMedia = openedInsert ? sources.get(openedInsert.insert.mediaId) : typeof editedInsert === 'object' ? editedInsert : null;
@@ -1132,7 +1144,7 @@ export function App() {
             marks: placedSounds.filter(({ item }) => item.kind === kind).map(({ from, to, item }) => ({ id: item.id, from, to, label: item.name })),
           })),
           ...(songs.length > 0 ? [{ icon: 'music' as const, name: 'Zene', marks: placedSongs.map(({ from, to, name }) => ({ id: MUSIC, from, to: Math.min(to, total), label: name })) }] : []),
-          { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.filter(({ id }) => id !== FACES_ID).map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
+          { icon: 'cover' as const, name: 'Kitakarás', marks: placedCovers.filter(({ id, copy }) => id !== FACES_ID && !copy).map(({ id, from, to }) => ({ id, from, to, label: 'Kitakarás' })) },
           { icon: 'face' as const, name: 'Arcok', marks: merged(faceCovers).map(({ from, to }) => ({ id: FACES_ID, from, to, label: 'Arcok kitakarva' })) },
         ]}
         onDissolve={(index) => { pause(); setEditedCut(index); setDialog('dissolve'); }}
@@ -1551,7 +1563,7 @@ export function App() {
           onClose={() => { pause(); setDialog(null); }} />
       )}
       {dialog === 'speed' && currentClip && (
-        <SpeedDialog clip={currentClip} name={`${current + 1}. ${sources.get(currentClip.sourceId)!.name}`} hasAudio={sources.get(currentClip.sourceId)!.hasAudio}
+        <SpeedDialog clips={clips} clip={currentClip} name={`${current + 1}. ${sources.get(currentClip.sourceId)!.name}`} hasAudio={sources.get(currentClip.sourceId)!.hasAudio}
           onSpeed={actions.speed} onClose={() => setDialog(null)} />
       )}
       {dialog === 'export' && (
@@ -1579,6 +1591,24 @@ export function App() {
         <FacesDialog clips={clips} sources={sources} time={time} faces={faces} value={hideFaces} inserts={inserts.length > 0} onSearch={search}
           onSave={(value) => change({ hideFaces: value })} onRemove={() => change({ hideFaces: null })}
           onManual={() => { setEditedCover(null); setDialog('cover'); }} onClose={() => setDialog((open) => (open === 'faces' ? null : open))} />
+      )}
+      {dialog === 'target' && (
+        <TargetDialog clips={clips} sources={sources} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
+          onApply={(ranges, speed, length) => {
+            const cut = ranges.length ? removeRanges(clips, ranges) : clips;
+            commit(speed === 1 ? [...cut] : gentlePace(cut, speed), 0);
+            setMessage(`A videó ${formatTime(length, false)} hosszú lett. A visszavonás gomb egy lépésben visszahozza, ami kimaradt.`);
+          }} />
+      )}
+      {dialog === 'reorder' && (
+        <ReorderDialog clips={clips} sources={sources} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
+          onSave={(next) => {
+            commit(next, 0);
+            setMessage('Átrendeztem a videót a mondatok szerint. Hallgasd meg az új illesztéseket.');
+          }} />
+      )}
+      {dialog === 'teaser' && currentClip && (
+        <TeaserDialog clips={clips} sources={sources} time={time} transcript={transcript} onSave={(next) => commit(next, 0)} onClose={() => setDialog(null)} />
       )}
       {dialog === 'retakes' && (
         <RetakesDialog clips={clips} sources={sources} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}

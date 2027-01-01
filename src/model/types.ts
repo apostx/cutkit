@@ -50,6 +50,8 @@ export interface Clip {
   view?: View;
   /** Kimerevített kép: a [in, out) egyetlen kocka, a `speed` nyújtja a kívánt hosszra. */
   freeze?: true;
+  /** Ízelítő a videó elején: ugyanaz a rész később is elhangzik, ezért a címek, hangok és jegyzetek csak ott jelennek meg. */
+  teaser?: true;
   /** Átmenet az előző darabból. */
   dissolve?: Dissolve;
   /** Kameraváltás: a kép vált, de a hang megszakítás nélkül folytatódik az előző darabból, ha az még ott végződik, ahol a váltáskor. */

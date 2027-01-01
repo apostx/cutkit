@@ -682,3 +682,27 @@ kbd { padding: 2px 8px; border-radius: 6px; background: var(--sunken); font: 600
 .choice.danger { background: var(--cut); color: #fff; }
 /* Keresés közben ne ugráljon az ablak. */
 .sheet.tall { align-content: start; min-height: min(92dvh, 820px); }
+
+/* Célhossz */
+.goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.goal > span:first-child { flex: 1 1 100%; font-weight: 600; }
+.goal input { width: 84px; min-height: 48px; padding: 0 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); font: inherit; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.spare { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.spare li, .reorder li > div { display: flex; align-items: flex-start; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 12px; background: var(--sunken); }
+.spare label, .reorder label { flex: 1; min-width: 0; display: flex; gap: 10px; padding: 10px 0; }
+.spare input, .reorder input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--primary); }
+.spare .line-time { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px 0 10px; border: 0; background: none; color: var(--primary); font-variant-numeric: tabular-nums; }
+.spare li:has(:checked) label span { color: var(--muted); text-decoration: line-through; }
+/* Mondatok átrendezése */
+.reorder { list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 4px; }
+.reorder .line-time { min-height: 44px; padding: 0 6px 0 10px; border: 0; background: none; color: var(--primary); font-variant-numeric: tabular-nums; }
+.reorder .chosen > div { background: var(--ink); color: #fff; }
+.reorder .chosen .line-time { color: #fff; }
+.reorder .grip { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -6px; color: var(--muted); cursor: grab; touch-action: none; }
+.reorder .chosen .grip { color: #fff; }
+.reorder .here { width: 100%; min-height: 34px; margin-bottom: 4px; border: 2px dashed var(--line); border-radius: 10px; background: none; color: var(--primary); font-weight: 600; font-size: 0.875rem; }
+.reorder .here:hover { border-color: var(--primary); background: var(--primary-soft); }
+.reorder .gap { box-shadow: 0 -4px 0 -1px var(--cut); }
+.reorder .gap-after { box-shadow: 0 4px 0 -1px var(--cut); }
+.sizes button small { display: block; font-size: 0.8125rem; font-weight: 500; opacity: 0.75; }
+.sheet:has(.spare) .sheet-foot { z-index: 3; }

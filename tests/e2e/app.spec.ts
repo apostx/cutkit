@@ -3683,3 +3683,126 @@ test('feltöltőcsomag: videó, Shorts, bélyegkép, felirat és leírás egy me
   writeFileSync(path, await read('minta-shorts-1.mp4'));
   expect((await inspect(path)).duration).toBeCloseTo(2, 1);
 });
+
+test('finom gyorsítás: gyors mentéssel minden kocka megmarad, csak sűrűbben követik egymást', async ({ page }, info) => {
+  await open(page);
+  await step(page, 40);
+  await page.keyboard.press('s');
+  await useTool(page, 'Sebesség');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '+10%' }).click();
+  await expect(dialog.locator('.outcome')).toContainText(/0:01,9.*0:01,8/);
+  await dialog.getByRole('checkbox', { name: /Az egész videóra/ }).check();
+  await expect(dialog.locator('.outcome')).toContainText(/0:03,3.*0:03,0/);
+  await dialog.getByRole('button', { name: 'Gyorsítom' }).click();
+  await expect(page.locator('.time span')).toHaveText(/0:03,0/);
+  const path = await save(page, info, 'Gyors');
+  const result = await inspect(path);
+  expect(result.count).toBe(100);
+  expect(result.duration).toBeCloseTo(100 / 30 / 1.1, 1);
+  expect(result.audioDuration!).toBeCloseTo(result.duration, 1);
+  const sorted = [...result.times].sort((a, b) => a - b);
+  sorted.slice(1).forEach((t, i) => expect(t - sorted[i]).toBeCloseTo(1 / 33, 2));
+  if (hasFfmpeg) expect(frames(path)).toEqual(range(0, 100));
+});
+
+test('célhossz: a szünetekből és egy kis gyorsításból jön ki a kért idő', async ({ page }) => {
+  await open(page, [fixture('beszed-zajos.mp4')]);
+  await useTool(page, 'Célhossz');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Másodperc').fill('14');
+  await expect(dialog.getByText('Belefér.')).toBeVisible({ timeout: 20_000 });
+  await dialog.getByLabel('Másodperc').fill('9');
+  await expect(dialog.getByRole('button', { name: '15%' })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'Nem kell' }).click();
+  await expect(dialog.getByText(/hiányzik a célhoz/)).toBeVisible();
+  const wanted = (await dialog.locator('.outcome strong').last().innerText());
+  await dialog.getByRole('button', { name: 'Kivágom' }).click();
+  await expect(page.locator('.time span')).toContainText(wanted);
+  await expect(page.getByRole('alert')).toContainText(`A videó ${wanted} hosszú lett.`);
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('mondatok átrendezése: a videó követi a szöveget', async ({ page }, info) => {
+  test.skip(info.project.name !== 'gep'); // telefonon nincs felismerő
+  await fakeSpeech(page, spoken('Sziasztok, üdv nálam! | Kezdjük a liszttel. | Ma kenyeret sütünk. | Kész is van.', 1));
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await useTool(page, 'Mondatok átrendezése');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await dialog.getByRole('button', { name: 'Leírom a videót' }).click();
+  const rows = dialog.locator('.reorder label');
+  await expect(rows).toHaveCount(4);
+  await dialog.getByRole('checkbox', { name: 'Ma kenyeret sütünk.' }).check();
+  await dialog.getByRole('button', { name: 'Ide teszem, ez elé: Kezdjük a liszttel.' }).click();
+  await expect(rows).toHaveText(['Sziasztok, üdv nálam!', 'Ma kenyeret sütünk.', 'Kezdjük a liszttel.', 'Kész is van.']);
+  // Húzással az utolsó a legelejére.
+  const grip = (await dialog.locator('.reorder .grip').last().boundingBox())!;
+  const top = (await dialog.locator('.reorder li').first().boundingBox())!;
+  await page.mouse.move(grip.x + 10, grip.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 10, top.y + 4, { steps: 8 });
+  await page.mouse.up();
+  await expect(rows.first()).toHaveText('Kész is van.');
+  await dialog.getByRole('button', { name: 'Így maradjon' }).click();
+  await expect(page.locator('.clip')).toHaveCount(6);
+  await expect(page.locator('.time span')).toHaveText(/0:12,0/);
+  await useTool(page, 'Mondatok átrendezése');
+  await expect(rows).toHaveText(['Kész is van.', 'Sziasztok, üdv nálam!', 'Ma kenyeret sütünk.', 'Kezdjük a liszttel.']);
+});
+
+test('ízelítő: a kiválasztott rész a videó elejére is odakerül, a címek a helyükön maradnak', async ({ page }, info) => {
+  await open(page);
+  await step(page, 60);
+  await useTool(page, 'Jegyzet');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('itt');
+  await dialog.getByRole('button', { name: /^Felírom ide/ }).click();
+  await useTool(page, 'Ízelítő az elejére');
+  await slide(page, 'Hely a videóban', 2);
+  await dialog.getByRole('button', { name: 'Innen induljon' }).click();
+  await slide(page, 'Hely a videóban', 3);
+  await dialog.getByRole('button', { name: 'Eddig tartson' }).click();
+  await dialog.getByRole('button', { name: 'Semmi' }).click();
+  await dialog.getByRole('button', { name: 'Az elejére teszem' }).click();
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await expect(page.locator('.time span')).toHaveText(/0:04,3/);
+  const note = (await page.getByRole('button', { name: /^Jegyzet módosítása/ }).boundingBox())!;
+  const clip = (await page.locator('.clip').nth(1).boundingBox())!;
+  expect(note.x).toBeGreaterThan(clip.x + clip.width * 0.5);
+  const path = await save(page, info, 'Gyors');
+  expect((await inspect(path)).count).toBe(130);
+  if (hasFfmpeg) expect(frames(path)).toEqual([...range(60, 90), ...range(0, 100)]);
+  await page.keyboard.press('Escape');
+  await useTool(page, 'Ízelítő az elejére');
+  await dialog.getByRole('button', { name: 'Kiveszem' }).click();
+  await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('súgógép: a „Rontottam” visszaállítja a szöveget, és az elrontott rész kimarad', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Felvétel súgógéppel' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('A szöveged').fill(Array.from({ length: 12 }, (_, i) => `Ez itt a ${i + 1}. hosszabb mondat, hogy legyen mit gördíteni.`).join('\n\n'));
+  await dialog.getByRole('button', { name: 'Gyors' }).click();
+  await dialog.getByRole('button', { name: 'Tovább a kamerához' }).click();
+  await dialog.getByRole('button', { name: 'Felvétel indítása' }).click({ timeout: 10_000 });
+  const roll = dialog.getByLabel('A szöveged', { exact: true });
+  const at = () => roll.evaluate((el) => el.scrollTop);
+  await expect(dialog.getByRole('button', { name: 'Kész' })).toBeVisible({ timeout: 8_000 });
+  await page.waitForTimeout(3500);
+  const before = await at();
+  await dialog.getByRole('button', { name: 'Rontottam' }).click();
+  await expect(dialog.getByRole('button', { name: 'Rontottam (1)' })).toBeVisible();
+  expect(await at()).toBeLessThan(before - 5);
+  await page.waitForTimeout(3000);
+  const length = Number((await dialog.getByRole('status').innerText()).split(':')[1]);
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.locator('.clip').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('alert')).toContainText('Az elrontott rész kimaradt.');
+  const [, seconds] = /0:0(\d)/.exec(await page.locator('.time span').innerText())!;
+  expect(Number(seconds)).toBeLessThan(length);
+  expect(Number(seconds)).toBeGreaterThan(1);
+});

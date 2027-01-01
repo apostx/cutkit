@@ -20,7 +20,7 @@ közben aztán azután először végül végén elején amúgy egyébként visz
 fogom fogod fogja fogunk fogjuk fog szeretném szeretnék akarok akarom nézzük nézzétek látjátok látható megnézzük csinál csinálni csináljuk dolog dolgot dolgok
 jó jól el ki be le fel föl át rá ide oda össze vissza egyszer újra mindkét saját sajnos volna éppen inkább benne legnagyobb különböző összesen rövid sokkal szia sziasztok mai videóban videó`.split(/\s+/));
 
-const topical = (words: readonly string[]) => words.filter((w) => w.length > 3 && !COMMON.has(w)).map(stem);
+export const topical = (words: readonly string[]) => words.filter((w) => w.length > 3 && !COMMON.has(w)).map(stem);
 
 function sentences(placed: readonly PlacedWord[]): Sentence[] {
   return toSentences(placed.filter(({ word }) => !word.hum)).map((list) => ({
@@ -129,7 +129,7 @@ export interface ShortIdea extends Range {
 
 /** Ezzel kezdve az előző mondat nélkül nem érthető. */
 const LEANING = /^(?:és|de|mert|hogy|ezért|azért|tehát|így|úgy|ez|az|ezt|azt|ennek|annak|ezzel|azzal|ott|itt|akkor|aztán|viszont|illetve|vagyis|pedig|vagy|hanem|ami|amit|aki)[ ,]/i;
-const HOOK = /(?:\?|!)|\b(?:soha|senki|titok|titk|legjobb|legrosszabb|legnagyobb|hiba|hibát|trükk|tipp|ingyen|azonnal|meglep|hihetetlen|képzeld|figyelj|tudtad|miért|hogyan)/i;
+export const HOOK = /(?:\?|!)|\b(?:soha|senki|titok|titk|legjobb|legrosszabb|legnagyobb|hiba|hibát|trükk|tipp|ingyen|azonnal|meglep|hihetetlen|képzeld|figyelj|tudtad|miért|hogyan)/i;
 const [SHORTEST, BEST, LONGEST] = [15, 35, 58];
 
 /** Önmagában is érthető, pörgős részek: mondat elején indulnak, mondat végén érnek véget. */
@@ -161,6 +161,35 @@ export function suggestShorts(placed: readonly PlacedWord[], count = 5): ShortId
           + 0.3 * Math.min(1, before) + 0.4 * Math.min(1, after) + 0.1 * Math.min(2, numbers) - silence / length - Math.abs(length - BEST) / 60,
       });
     }
+  });
+  const chosen: typeof ideas = [];
+  for (const idea of ideas.sort((a, b) => b.score - a.score)) {
+    if (chosen.every((c) => idea.to <= c.from || idea.from >= c.to)) chosen.push(idea);
+    if (chosen.length === count) break;
+  }
+  return chosen.map(({ score: _, ...idea }) => idea);
+}
+
+const [TEASER_SHORTEST, TEASER_LONGEST] = [3, 12];
+
+/** Ízelítőnek való pár másodperc: egy-három mondat, ami kíváncsivá tesz. A videó elejéről nem választ: az úgyis ott van. */
+export function suggestTeasers(placed: readonly PlacedWord[], count = 4): ShortIdea[] {
+  const list = sentences(placed);
+  const end = list[list.length - 1]?.to ?? 0;
+  const ideas = list.flatMap((first, i): (ShortIdea & { score: number })[] => {
+    if (first.from < end * 0.15 || LEANING.test(`${first.text} `)) return [];
+    const out: (ShortIdea & { score: number })[] = [];
+    for (let k = i; k < Math.min(list.length, i + 3); k++) {
+      const length = list[k].to - first.from;
+      if (length > TEASER_LONGEST) break;
+      if (length < TEASER_SHORTEST) continue;
+      const text = list.slice(i, k + 1).map((s) => s.text).join(' ');
+      const [question, hook, number] = [text.includes('?'), HOOK.test(text), /\d/.test(text)];
+      if (!question && !hook && !number) continue;
+      const words = list.slice(i, k + 1).reduce((sum, s) => sum + s.words.length, 0);
+      out.push({ from: first.from, to: list[k].to, text, why: question ? 'kérdés' : hook ? 'figyelemfelkeltő' : 'konkrét szám', score: (question ? 1 : 0) + (hook ? 1 : 0) + (number ? 0.4 : 0) + Math.min(0.5, words / length / 8) - Math.abs(length - 6) / 12 });
+    }
+    return out;
   });
   const chosen: typeof ideas = [];
   for (const idea of ideas.sort((a, b) => b.score - a.score)) {

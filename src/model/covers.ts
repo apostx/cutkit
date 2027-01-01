@@ -1,5 +1,5 @@
 import { compilePath, type PathPoint, type PathRun } from './path';
-import { anchor, clipLength } from './timeline';
+import { anchor, clipLength, clipStart, speedOf } from './timeline';
 import type { Clip } from './types';
 
 export type CoverShape = 'round' | 'square';
@@ -25,15 +25,26 @@ export interface PlacedCover extends CoverLook {
   from: number;
   to: number;
   path: PathRun[];
+  /** Ugyanez az ízelítőben; módosítani az eredetit kell. */
+  copy?: true;
 }
 
 export function placeCovers(covers: readonly Cover[], clips: readonly Clip[]): PlacedCover[] {
   const total = clips.reduce((sum, c) => sum + clipLength(c), 0);
+  const teasers = clips.flatMap((clip, i) => (clip.teaser ? [{ clip, from: clipStart(clips, i) }] : []));
   return covers.flatMap(({ id, shape, fill, size, points, length, ...start }): PlacedCover[] => {
     const found = anchor(clips, start);
     const path = compilePath(points, clips, size);
-    if (!found || found.missed >= length || path.length === 0) return [];
-    return [{ id, shape, fill, size, from: found.at, to: Math.min(total, found.at + length), path }];
+    if (path.length === 0) return [];
+    const look = { id, shape, fill, size, path };
+    return [
+      ...(found && found.missed < length ? [{ ...look, from: found.at, to: Math.min(total, found.at + length) }] : []),
+      // Amit el kellett takarni, az az ízelítőben se látsszon.
+      ...teasers.flatMap(({ clip, from }) => {
+        const [a, b] = [Math.max(clip.in, start.time), Math.min(clip.out, start.time + length * speedOf(clip))];
+        return clip.sourceId === start.sourceId && b > a ? [{ ...look, copy: true as const, from: from + (a - clip.in) / speedOf(clip), to: from + (b - clip.in) / speedOf(clip) }] : [];
+      }),
+    ];
   });
 }
 

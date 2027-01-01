@@ -3,13 +3,15 @@ import { Unsupported, isIdr } from '../bitstream/avc';
 import { hevcRestart, isHevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { PaintedSegment } from '../model/titles';
-import { clipLength, mainSourceId, speedOf } from '../model/timeline';
-import { SAME } from './retime';
+import { clipLength, isGentle, mainSourceId, speedOf } from '../model/timeline';
+import { SAME, frameRateOf } from './retime';
 import { groupRuns, sameVideo, unsupportedVideo } from './fastPlan';
 
 const META = { metadataOnly: true } as const;
 /** Ennyi eltérő formátumú anyagot igazítunk hozzá, másodpercben. Efölött a teljes újrakódolás a gyorsabb. */
 const LONGEST_CONVERSION = 60;
+/** Ennél több képkockát másodpercenként a YouTube sem tart meg. */
+const MOST_FRAMES = 61;
 
 /** A kész videó egy darabja: a kép újrakódolandó, vagy csomagonként átmásolható. */
 export type SmartPart =
@@ -26,6 +28,8 @@ export type SmartPart =
     from: number;
     /** Az első már nem kellő csomag sorszáma. */
     stop: number;
+    /** Finom gyorsításnál minden kocka megmarad, csak sűrűbben követik egymást. */
+    speed: number;
   };
 
 export type EncodePart = Extract<SmartPart, { kind: 'encode' }>;
@@ -81,9 +85,10 @@ export async function planSmart(segments: PaintedSegment[], media: Map<string, O
     const sink = new EncodedPacketSink(media.get(sourceId)!.video);
     const convert = foreign.has(sourceId);
     const speed = speedOf(group[0]);
-    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + a - from, convert, speed, ...(group[0].freeze && { freeze: true as const }) });
+    const encode = (a: number, b: number) => parts.push({ kind: 'encode', sourceId, from: a, to: b, outStart: outStart + (a - from) / speed, convert, speed, ...(group[0].freeze && { freeze: true as const }) });
     const length = (to - from) / speed;
-    if (convert || speed !== 1 || group[0].painted) {
+    const dense = speed !== 1 && (!isGentle(speed) || (await frameRateOf(media.get(sourceId)!.video)) * speed > MOST_FRAMES);
+    if (convert || dense || group[0].painted) {
       encode(from, to);
       outStart += length;
       continue;
@@ -129,7 +134,7 @@ export async function planSmart(segments: PaintedSegment[], media: Map<string, O
     } else {
       // Ha a felvétel képe eleve később kezdődik (telefonnál gyakori), nincs mit kódolni előtte.
       if (before && first.timestamp > from + SAME) encode(from, first.timestamp);
-      parts.push({ kind: 'copy', sourceId, from: first.timestamp, stop, outStart: outStart + Math.max(0, first.timestamp - from) });
+      parts.push({ kind: 'copy', sourceId, from: first.timestamp, stop, speed, outStart: outStart + Math.max(0, first.timestamp - from) / speed });
       // Nyílt GOP-nál az utolsó kulcskocka elé eső kockák is ide tartoznak, mert utána vannak tárolva.
       if (!clean) encode(Math.min(...gop.map((p) => p.timestamp)), to);
     }
@@ -155,7 +160,8 @@ export async function* smartPackets(
 ): AsyncGenerator<EncodedPacket, void, void> {
   for (const part of plan.parts) {
     const track = media.get(part.sourceId)!.video;
-    const at = (time: number) => part.outStart + Math.max(0, time - part.from);
+    const pace = part.kind === 'copy' ? part.speed : 1;
+    const at = (time: number) => part.outStart + Math.max(0, time - part.from) / pace;
     if (part.kind === 'encode') {
       if (!coder) throw new Error('Nincs kódoló.');
       for await (const { data, type, timestamp, duration } of coder.encode(track, part)) {
@@ -170,7 +176,7 @@ export async function* smartPackets(
       if (packet.sequenceNumber >= part.stop) break;
       if (packet.timestamp < start.timestamp) continue; // nyílt GOP: ezek a kivágott részre épülnének
       const restart = plan.codec === 'hevc' && packet.sequenceNumber === start.sequenceNumber;
-      yield packet.clone({ timestamp: at(packet.timestamp), ...(restart && { data: hevcRestart(packet.data, 4) }) });
+      yield packet.clone({ timestamp: at(packet.timestamp), ...(pace !== 1 && { duration: packet.duration / pace }), ...(restart && { data: hevcRestart(packet.data, 4) }) });
     }
   }
 }

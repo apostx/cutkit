@@ -1,4 +1,4 @@
-import type { Clip, Segment } from './types';
+import type { Clip, Dissolve, Segment } from './types';
 
 /** Ennél rövidebb darab nem jöhet létre. */
 export const MIN_CLIP = 0.1;
@@ -57,7 +57,7 @@ export function anchor(clips: readonly Clip[], point: { sourceId: string; time: 
   let start = 0;
   let next: { at: number; missed: number } | null = null;
   for (const clip of clips) {
-    if (clip.sourceId === point.sourceId) {
+    if (clip.sourceId === point.sourceId && !clip.teaser) {
       if (point.time >= clip.in - 1e-3 && point.time < clip.out) return { at: start + Math.max(0, point.time - clip.in) / speedOf(clip), missed: 0 };
       const missed = clip.in - point.time;
       if (missed > 0 && (!next || missed < next.missed)) next = { at: start, missed };
@@ -98,6 +98,18 @@ export function trim(clips: readonly Clip[], index: number, edge: 'in' | 'out', 
       : { ...c, out: Math.max(Math.min(value, sourceDuration), c.in + shortest) };
   });
 }
+
+/** Eddig a gyorsítás alig észrevehető: a beszéd természetes marad. */
+const GENTLE = 1.25;
+export const isGentle = (speed: number) => speed >= 1 && speed <= GENTLE;
+export const GENTLE_SPEEDS = [1.05, 1.1, 1.15, 1.2];
+
+/** Finom gyorsítás az egész videón. Amit külön állítottak be (lassítás, 4×), az intró és az álló kép marad, ahogy volt. */
+export const gentlePace = (clips: readonly Clip[], speed: number): Clip[] => clips.map((clip) => {
+  if (clip.fixed || clip.freeze || !isGentle(speedOf(clip)) || !canSpeed(clip, speed)) return clip;
+  const { speed: _, ...rest } = clip;
+  return speed === 1 ? rest : { ...rest, speed };
+});
 
 export const canSpeed = (clip: Clip, speed: number) => (clip.out - clip.in) / speed >= MIN_CLIP - EPS;
 
@@ -173,6 +185,40 @@ export function move(clips: readonly Clip[], index: number, delta: -1 | 1): Clip
   const next = [...clips];
   [next[index], next[to]] = [next[to], next[index]];
   return next;
+}
+
+/** Az idősáv [from, to) része önálló darabokként. */
+export const sliceClips = (clips: readonly Clip[], from: number, to: number): Clip[] => removeRanges(clips, [{ from: -1, to: from }, { from: to, to: totalDuration(clips) + 1 }]);
+
+/**
+ * Az idősáv felvágása a `bounds` pontoknál, és a részek más sorrendben. Ami a felvételben így is összeér, az egy darab marad.
+ */
+export function reorder(clips: readonly Clip[], bounds: readonly number[], order: readonly number[]): Clip[] {
+  const edges = [0, ...bounds, totalDuration(clips)];
+  const out: Clip[] = [];
+  const used = new Set<string>();
+  for (const part of order) {
+    for (const clip of sliceClips(clips, edges[part], edges[part + 1])) {
+      const last = out[out.length - 1];
+      // Ugyanannak a darabnak két szomszédos része: nem kell köztük vágás.
+      if (last && !clip.dissolve && !clip.fixed && Math.abs(last.out - clip.in) < 1e-6 && JSON.stringify({ ...last, id: '', in: 0, out: 0, dissolve: 0 }) === JSON.stringify({ ...clip, id: '', in: 0, out: 0, dissolve: 0 })) {
+        last.out = clip.out;
+        continue;
+      }
+      out.push({ ...clip, id: used.has(clip.id) ? newId() : clip.id });
+      used.add(clip.id);
+    }
+  }
+  return out;
+}
+
+/** Egy rész másolata a videó legelejére. A korábbi ízelítő helyére kerül. */
+export function addTeaser(clips: readonly Clip[], from: number, to: number, dissolve: Dissolve | null): Clip[] {
+  const main = clips.filter((c) => !c.teaser);
+  const teaser = sliceClips(clips, from, to).filter((c) => !c.teaser).map(({ dissolve: _, ...c }): Clip => ({ ...c, id: newId(), teaser: true }));
+  if (teaser.length === 0 || main.length === 0) return [...clips];
+  const { dissolve: _, ...first } = main[0];
+  return [...teaser, { ...first, ...(dissolve && { dissolve }) }, ...main.slice(1)];
 }
 
 /** Egy darab máshová húzása; az intró az elején, az outró a végén marad. */

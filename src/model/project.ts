@@ -124,6 +124,8 @@ export function swapClip(project: Project, clipId: string, made: { id: string; d
   const clip = project.clips.find((c) => c.id === clipId);
   if (!clip) return project;
   const { sourceId: from, in: start, out: end } = clip;
+  // Az ízelítőhöz nem kötődik semmi: a címek az eredeti helyükön maradnak.
+  if (clip.teaser) return { ...project, clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: Math.min(made.duration, end - start) } : c)) };
   const own = ({ sourceId, time }: Spot) => sourceId === from && time >= start - 1e-3 && time <= end + 1e-3;
   const to = (spot: Spot) => (own(spot) ? { sourceId: made.id, time: Math.max(0, spot.time - start) } : null);
   const points = (path: PathPoint[]): PathPoint[] => {

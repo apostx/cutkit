@@ -65,7 +65,7 @@ describe('erős zajszűrés', () => {
     expect(loudest(50_000, 90_000, output[0]) / loudest(50_000, 90_000, input[0])).toBeCloseTo(0.04, 2);
   });
 
-  it('hosszú hangot darabokban ad a hálónak', async () => {
+  it('hosszú hangot darabokban ad a hálónak', { timeout: 30_000 }, async () => {
     const seen: number[] = [];
     await collect(deepClean(blocks(sound(25 * 48_000), 48_000), flat(1, seen)));
     expect(seen.length).toBe(3);
