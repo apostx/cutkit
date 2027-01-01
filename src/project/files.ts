@@ -16,11 +16,14 @@ const picker = () => (window as unknown as { showOpenFilePicker?: OpenPicker }).
 export const canPickHandles = () => picker() !== undefined;
 
 /** A rendszer fájlválasztója. Mégse esetén üres lista. */
-export async function pickWithHandles(): Promise<PickedFile[]> {
+export async function pickWithHandles({ photos = false, multiple = true } = {}): Promise<PickedFile[]> {
   try {
     const handles = await picker()!.call(window, {
-      multiple: true,
-      types: [{ description: 'Videók', accept: { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.mkv'] } }],
+      multiple,
+      types: [{
+        description: photos ? 'Videók és képek' : 'Videók',
+        accept: { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.mkv'], ...(photos && { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'] }) },
+      }],
     });
     return await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })));
   } catch (error) {

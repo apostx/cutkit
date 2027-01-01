@@ -171,7 +171,7 @@ export async function findSong({ music }: SavedProject): Promise<Music | null> {
 export function matchSource(missing: SavedSource[], file: { name: string; size: number }, duration: number): SavedSource | undefined {
   return missing.find((s) => s.fileName === file.name && s.size === file.size)
     ?? missing.find((s) => s.size === file.size)
-    ?? missing.find((s) => Math.abs(s.duration - duration) < 0.05);
+    ?? missing.find((s) => duration > 0 && Math.abs(s.duration - duration) < 0.05);
 }
 
 export async function loadLibrary(): Promise<LibraryItem[]> {

@@ -3,6 +3,7 @@ import { AddDialog } from './components/AddDialog';
 import { BlooperDialog } from './components/BlooperDialog';
 import { SaveDialog } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
+import { InsertDialog } from './components/InsertDialog';
 import { TitleDialog } from './components/TitleDialog';
 import { SpeedDialog } from './components/SpeedDialog';
 import { SilenceDialog } from './components/SilenceDialog';
@@ -19,10 +20,11 @@ import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer, type Change } from './model/history';
 import { MIN_CLIP, append, canSplit, clipStart, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
 import type { Clip, Source } from './model/types';
+import { insertAt, placeInserts } from './model/inserts';
 import { placeTitles, titleAt } from './model/titles';
 import { MusicPlayer } from './player/MusicPlayer';
 import { PreviewPlayer } from './player/PreviewPlayer';
-import { TitleLayer } from './player/TitleLayer';
+import { StageLayer } from './player/StageLayer';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
 import { OldTabOpen, deleteProject, findFiles, findSong, listProjects, loadLibrary, matchSource, restoreProject, saveProject, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
 
@@ -49,12 +51,14 @@ export function App() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'silence' | 'bloopers' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'silence' | 'bloopers' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
   /** A megnyitott cím azonosítója; null, ha újat ír. */
   const [editedTitle, setEditedTitle] = useState<string | null>(null);
+  /** A megnyitott bevágás azonosítója, vagy az épp kiválasztott, még be nem tett videó vagy fotó. */
+  const [editedInsert, setEditedInsert] = useState<string | Source | null>(null);
   /** Felvételenként: mikor beszélnek benne. Csak háttérzenéhez kell, ezért csak akkor keressük meg. */
   const [speech, setSpeech] = useState<ReadonlyMap<string, Speech>>(() => new Map());
   const [progress, setProgress] = useState(0);
@@ -77,7 +81,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts } = project;
   const projectRef = useRef(project);
   projectRef.current = project;
   const clipsRef = useRef(clips);
@@ -87,7 +91,7 @@ export function App() {
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
   const musicPlayer = useRef<MusicPlayer | null>(null);
-  const titleLayer = useRef<TitleLayer | null>(null);
+  const stageLayer = useRef<StageLayer | null>(null);
 
   const phone = useMedia('(max-width: 720px), (max-height: 520px) and (pointer: coarse)');
   const total = totalDuration(clips);
@@ -188,9 +192,15 @@ export function App() {
     const added: Source[] = [];
     const failed: string[] = [];
     const strangers: string[] = [];
+    let photos = 0;
     for (const { file, handle } of picked) {
       try {
         const source: Source = { ...(await probe(file)), ...(handle && { handle }) };
+        if (!resume && source.still) {
+          URL.revokeObjectURL(source.url);
+          photos++;
+          continue;
+        }
         if (!resume) {
           added.push(source);
           continue;
@@ -234,6 +244,8 @@ export function App() {
     }
     if (failed.length > 0) {
       setMessage(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
+    } else if (photos > 0) {
+      setMessage('Fotót előbb egy videóra lehet tenni: nyisd meg a videót, aztán Hozzáad, Kép vagy videó a képre.');
     } else if (strangers.length > 0) {
       setMessage(`Ez nem ugyanaz a videó: ${strangers.join(', ')}.`);
     }
@@ -305,7 +317,7 @@ export function App() {
     const p = new PreviewPlayer(a, b);
     p.onTime = (t) => {
       musicPlayer.current?.sync(t);
-      titleLayer.current?.draw(t);
+      stageLayer.current?.draw(t, p.isPlaying);
       timeline.current?.setTime(t);
       // Tizedmásodpercnél sűrűbben nem kell újrarajzolni a felületet.
       if (!p.isPlaying || Math.floor(t * 10) !== Math.floor(timeRef.current * 10)) setTime(t);
@@ -316,9 +328,10 @@ export function App() {
       setPlaying(value);
       if (value) m.play(timeRef.current);
       else m.pause();
+      stageLayer.current?.draw(timeRef.current, value);
     };
-    const layer = new TitleLayer(node.querySelector('canvas')!);
-    titleLayer.current = layer;
+    const layer = new StageLayer(node.querySelector('canvas')!);
+    stageLayer.current = layer;
     p.onSourceError = (id) => setNoPreview((old) => new Set(old).add(id));
     player.current = p;
     return () => {
@@ -326,7 +339,7 @@ export function App() {
       m.destroy();
       musicPlayer.current = null;
       layer.destroy();
-      titleLayer.current = null;
+      stageLayer.current = null;
       player.current = null;
     };
   }, []);
@@ -353,10 +366,27 @@ export function App() {
   }, [music, clips, speech]);
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
+  const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
   const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
   useEffect(() => {
-    titleLayer.current?.set(placedTitles, mainSource ? mainSource.width / mainSource.height : 16 / 9);
-  }, [placedTitles, mainSource]);
+    stageLayer.current?.set({ titles: placedTitles, inserts: placedInserts, sources }, mainSource ? mainSource.width / mainSource.height : 16 / 9);
+  }, [placedTitles, placedInserts, sources, mainSource]);
+
+  /** Videó vagy fotó kiválasztása, ami a kép fölé kerül. */
+  const openInsert = async ({ file, handle }: PickedFile) => {
+    try {
+      setEditedInsert({ ...(await probe(file)), ...(handle && { handle }) });
+      setDialog('insert');
+    } catch (error) {
+      setMessage((error as Error).message);
+    }
+  };
+  const insertInput = useRef<HTMLInputElement>(null);
+  const pickInsert = () => {
+    setDialog(null);
+    if (!canPickHandles() || isPhone()) return insertInput.current?.click();
+    pickWithHandles({ photos: true, multiple: false }).then(([picked]) => picked && openInsert(picked)).catch((error) => setMessage((error as Error).message));
+  };
 
   const pickMusic = async (file: File) => {
     pause();
@@ -473,16 +503,24 @@ export function App() {
     // Gépen olyan választót nyitunk, ami hivatkozást is ad a fájlra, így legközelebb magától megnyílik.
     // Telefonon a galéria a kényelmesebb.
     if (canPickHandles() && !isPhone()) {
-      pickWithHandles().then(addFiles).catch((error) => setMessage(`Nem sikerült megnyitni: ${(error as Error).message}`));
+      pickWithHandles({ photos: missing?.some((s) => s.duration === 0) }).then(addFiles).catch((error) => setMessage(`Nem sikerült megnyitni: ${(error as Error).message}`));
     } else {
       fileInput.current?.click();
     }
   };
   const picker = (
-    <input ref={fileInput} type="file" accept="video/*,.mkv" multiple hidden data-testid="file-input"
+    <input ref={fileInput} type="file" accept={missing?.some((s) => s.duration === 0) ? 'image/*,video/*,.mkv' : 'video/*,.mkv'} multiple hidden data-testid="file-input"
       onChange={(event) => {
         void addFiles([...(event.target.files ?? [])].map((file) => ({ file })));
         event.target.value = '';
+      }} />
+  );
+  const insertPicker = (
+    <input ref={insertInput} type="file" accept="image/*,video/*,.mkv" hidden data-testid="insert-input"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (file) void openInsert({ file });
       }} />
   );
   const notice = message && (
@@ -500,6 +538,8 @@ export function App() {
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
   const atEnd = !position || currentClip!.out - position.sourceTime < 0.001;
+  const openedInsert = placedInserts.find(({ insert }) => insert.id === editedInsert);
+  const insertMedia = openedInsert ? sources.get(openedInsert.insert.mediaId) : typeof editedInsert === 'object' ? editedInsert : null;
   const edited = placedTitles.find(({ title }) => title.id === editedTitle);
   const track = music && { file: music.file, duration: music.duration, loudness: music.loudness, volume: music.volume, speech: new Map(speech) };
   const mainId = clips.length ? mainSourceId(clips) : null;
@@ -508,6 +548,7 @@ export function App() {
   return (
     <div className="editor">
       {picker}
+      {insertPicker}
       <header className="bar">
         <h1><button type="button" className="home" aria-label="CutKit, vissza a kezdőlapra" title="Vissza a kezdőlapra" onClick={goHome}><Logo /></button></h1>
         <p className="summary">
@@ -561,13 +602,33 @@ export function App() {
         <Tool icon="clap" long="Bakik" title="Tapssal megjelölt bakik keresése és kivágása" onClick={() => { pause(); setDialog('bloopers'); }}
           disabled={!clips.some((c) => !isMuted(c) && !c.speed && sources.get(c.sourceId)!.hasAudio)} />
         <Tool icon="title" long="Cím" title="Szöveg a képen a lejátszófejtől" onClick={() => { pause(); setEditedTitle(null); setDialog('title'); }} disabled={!currentClip} />
-        {!phone && <Tool icon="music" long="Zene" title="Háttérzene, ami beszéd alatt lehalkul" onClick={() => { pause(); setDialog('music'); }} disabled={clips.length === 0} />}
-        {phone && <Tool icon="plus" long="Hozzáad" title="Videó, zene, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />}
+        <Tool icon="plus" long="Hozzáadás" short="Hozzáad" title="Videó, kép, zene, intró vagy outró hozzáadása" onClick={() => { pause(); setDialog('add'); }} disabled={busy} />
       </div>
 
       <Timeline ref={timeline} clips={clips} sources={sources} current={current} thumbs={thumbs} centered={phone}
         onScrub={seek} onScrubStart={pause} onAdd={() => { pause(); setDialog('add'); }}
-        titles={placedTitles} onTitle={(id) => { pause(); setEditedTitle(id); setDialog('title'); }}
+        lanes={[
+          // Ami egyszerre is látszhat, külön sávot kap, különben eltakarnák egymást.
+          ...(['name', 'big'] as const).map((style) => ({
+            icon: 'title' as const, name: 'Cím',
+            marks: placedTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.text })),
+          })),
+          ...[true, false].map((full) => ({
+            icon: 'insert' as const, name: 'Bevágás',
+            marks: placedInserts.filter(({ insert }) => (insert.place === 'full') === full)
+              .map(({ from, to, insert }) => ({ id: insert.id, from, to, label: sources.get(insert.mediaId)?.name ?? '' })),
+          })),
+        ]}
+        onMark={(id) => {
+          pause();
+          if (titles.some((t) => t.id === id)) {
+            setEditedTitle(id);
+            setDialog('title');
+          } else {
+            setEditedInsert(id);
+            setDialog('insert');
+          }
+        }}
         onTrimPreview={(i, edge, value) => player.current?.peek(clips[i].sourceId, edge === 'in' ? value : value - 0.01)}
         onTrim={(i, edge, value) => {
           const next = trim(clips, i, edge, value, sources.get(clips[i].sourceId)!.duration);
@@ -579,7 +640,7 @@ export function App() {
       {notice}
       {dialog === 'add' && (
         <AddDialog clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
-          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onAdd={addBookend} onClose={() => setDialog(null)} />
+          onPick={() => { setDialog(null); pick(); }} onMusic={() => setDialog('music')} onInsert={pickInsert} onAdd={addBookend} onClose={() => setDialog(null)} />
       )}
       {dialog === 'title' && currentClip && mainSource && (
         <TitleDialog value={edited?.title ?? null} at={edited?.from ?? time} size={mainSource}
@@ -594,6 +655,21 @@ export function App() {
           }}
           onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} onClose={() => setDialog(null)} />
       )}
+      {dialog === 'insert' && insertMedia && currentClip && mainSource && (
+        <InsertDialog value={openedInsert?.insert ?? null} media={insertMedia} at={openedInsert?.from ?? time} total={total} size={mainSource}
+          frame={openedInsert ? { source: sources.get(openedInsert.insert.sourceId)!, time: openedInsert.insert.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onSave={(draft) => {
+            if (openedInsert) {
+              change(({ inserts: old }) => ({ inserts: old.map((i) => (i.id === openedInsert.insert.id ? { ...i, ...draft } : i)) }));
+              return;
+            }
+            const insert = insertAt(clips, time, insertMedia.id, draft);
+            if (!insert) return;
+            setSources((old) => new Map([...old, [insertMedia.id, insertMedia]]));
+            change(({ inserts: old }) => ({ inserts: [...old, insert] }));
+          }}
+          onRemove={() => change(({ inserts: old }) => ({ inserts: old.filter((i) => i.id !== editedInsert) }))} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'music' && (
         <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={pickMusic} onToggle={toggle}
           onVolume={(volume) => change(({ music: old }) => ({ music: old && { ...old, volume } }))} onRemove={() => { pause(); change({ music: null }); }}
@@ -606,7 +682,7 @@ export function App() {
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
-          music={track} titles={placedTitles} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
+          music={track} titles={placedTitles} inserts={placedInserts} captions={captions} onCaptions={(next, merge) => change(({ captions: old }) => ({ captions: next(old) }), merge)}
           onClose={() => setDialog(null)} />
       )}
       {dialog === 'bloopers' && (

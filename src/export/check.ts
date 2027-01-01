@@ -22,18 +22,18 @@ export type FastCheck =
 const canCode = () => typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 
 /** Hogyan menthető a videó teljes újrakódolás nélkül? Az okos mentést ki is próbálja ezen az eszközön. */
-export async function checkFast(requested: Segment[], sources: Map<string, Source>, titles: readonly Range[]): Promise<FastCheck> {
+export async function checkFast(requested: Segment[], sources: Map<string, Source>, painted: readonly Range[]): Promise<FastCheck> {
   const media = new Map<string, OpenMedia>();
   try {
     for (const { sourceId } of requested) {
       if (!media.has(sourceId)) media.set(sourceId, await openMedia(sources.get(sourceId)!.file));
     }
     const segments = await snapSegments(requested, media);
-    const fast: FastResult = titles.length ? { ok: false, reason: 'Ezen az eszközön a címek miatt a teljes videót újra kell kódolni.' } : await planFast(segments, media);
+    const fast: FastResult = painted.length ? { ok: false, reason: 'Ezen az eszközön a képre tett elemek miatt a teljes videót újra kell kódolni.' } : await planFast(segments, media);
     if (fast.ok && fast.plan.maxDrift < 0.003) return { ok: true, smart: false, drift: 0, audio: fast.plan.audio };
     if (canCode()) {
       try {
-        await probeSmart(await planSmart(await snapSegments(splitPainted(segments, titles), media), media), media);
+        await probeSmart(await planSmart(await snapSegments(splitPainted(segments, painted), media), media), media);
         return { ok: true, smart: true, drift: 0, audio: await planAudio(segments, media) };
       } catch (error) {
         console.info('Az okos mentés itt nem használható:', error);

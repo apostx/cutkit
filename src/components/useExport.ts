@@ -7,6 +7,7 @@ import type { PreciseSettings } from '../export/run';
 import { formatBytes } from '../model/format';
 import { clipLength, mainSourceId } from '../model/timeline';
 import type { Segment, Source } from '../model/types';
+import type { PlacedInsert } from '../model/inserts';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
 import { renderTitles } from '../picture/titles';
@@ -29,6 +30,7 @@ export interface ExportRequest {
   zoom: Zoom | null;
   music: MusicTrack | null;
   titles: PlacedTitle[];
+  inserts: PlacedInsert[];
 }
 
 interface SaveFilePicker {
@@ -103,6 +105,12 @@ export function useExport() {
       const job = startExport({
         ...request,
         titles,
+        inserts: request.inserts.map(({ from, to, insert: { mediaId, place, start } }) => {
+          const { file, still = false } = request.sources.get(mediaId)!;
+          return { from, to, place, start, file, still };
+        }),
+        sounds: request.inserts.filter(({ insert }) => insert.sound).map(({ from, to, insert: { mediaId, start } }) => (
+          { from, to, start, file: request.sources.get(mediaId)!.file, gain: 1 })),
         destination,
         onAnalysis: (step, ratio) => setStage({ name: 'running', step, done: ratio, total: 1, startedAt }),
         onProgress: (done, all) => {

@@ -45,23 +45,26 @@ export class TitleBurner {
 
   /** A méret a tárolt képé, forgatás előtt. */
   constructor(rasters: readonly TitleRaster[], private readonly colors: VideoColorSpaceInit, private readonly width: number, private readonly height: number, private readonly turn: number) {
-    this.layers = rasters.map((raster) => {
-      const { from, to, x, y, width: w, height: h, data } = turnRaster(raster, turn, width, height);
-      const alpha = Uint8Array.from({ length: w * h }, (_, i) => data[i * 4 + 3]);
-      const softAlpha = new Uint8Array((w * h) / 4);
-      for (let v = 0; v < h; v += 2) {
-        for (let u = 0; u < w; u += 2) {
-          const at = v * w + u;
-          softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
-        }
-      }
-      return { from, to, still: raster.still, x, y, width: w, height: h, yuv: toI420(data, w, h, colors), alpha, softAlpha };
-    });
+    this.layers = rasters.map((raster) => this.prepare(raster));
   }
 
-  /** Rárajzolja az épp látszó címeket. Az eredeti kockát lezárja, ha újat ad helyette. */
-  async apply(frame: VideoFrame, time: number): Promise<VideoFrame> {
-    const shown = this.layers.flatMap((layer) => {
+  private prepare(raster: TitleRaster): Layer {
+    const { from, to, x, y, width: w, height: h, data } = turnRaster(raster, this.turn, this.width, this.height);
+    const alpha = new Uint8Array(w * h);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
+    const softAlpha = new Uint8Array((w * h) / 4);
+    for (let v = 0; v < h; v += 2) {
+      for (let u = 0; u < w; u += 2) {
+        const at = v * w + u;
+        softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
+      }
+    }
+    return { from, to, still: raster.still, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
+  }
+
+  /** Rárajzolja az épp látszó címeket, alájuk pedig az `under` képeit. Az eredeti kockát lezárja, ha újat ad helyette. */
+  async apply(frame: VideoFrame, time: number, under: readonly TitleRaster[] = []): Promise<VideoFrame> {
+    const shown = [...under.map((raster) => this.prepare(raster)), ...this.layers].flatMap((layer) => {
       const motion = titleMotion(layer, time);
       return motion ? [{ layer, motion }] : [];
     });

@@ -5,6 +5,7 @@ import { rawFrames } from '../media/frames';
 import type { OpenMedia } from '../media/open';
 import { TitleBurner, canBurn } from '../picture/burn';
 import type { TitleRaster } from '../picture/titles';
+import type { InsertReel } from './reel';
 import { completeColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
 import { SAME, frameRateOf, frameTiming } from './retime';
@@ -66,6 +67,7 @@ export class BrowserCoder implements FrameCoder {
   private incomplete = false;
   private rotation: Rotation = 0;
   private burner: TitleBurner | null = null;
+  private reel: InsertReel | null = null;
   private visible = { width: 0, height: 0 };
   private canvas: OffscreenCanvasRenderingContext2D | null = null;
 
@@ -84,7 +86,7 @@ export class BrowserCoder implements FrameCoder {
   }
 
   /** Null, ha nincs mit újrakódolni. Kipróbálja a szóba jövő beállításokat, és az első jót adja. */
-  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = []): Promise<BrowserCoder | null> {
+  static async create(plan: SmartPlan, media: Map<string, OpenMedia>, titles: TitleRaster[] = [], reel: InsertReel | null = null): Promise<BrowserCoder | null> {
     if (!plan.parts.some((p) => p.kind === 'encode')) return null;
     const track = media.get(plan.main)!.video;
     if (!(await track.canDecode())) throw new Unsupported('A böngésző nem tudja kicsomagolni a videót.');
@@ -115,7 +117,8 @@ export class BrowserCoder implements FrameCoder {
           coder.submit(coder.incomplete ? await relabel(frame, coder.colors) : frame, true);
         }
         coder.rotation = await track.getRotation();
-        if (titles.length) coder.burner = new TitleBurner(titles, coder.colors, coder.visible.width, coder.visible.height, coder.rotation);
+        coder.reel = reel;
+        if (titles.length || reel) coder.burner = new TitleBurner(titles, coder.colors, coder.visible.width, coder.visible.height, coder.rotation);
         await coder.encoder.flush();
         coder.check();
         if (coder.ready.length === 0) throw new Unsupported('A vágási pont nem olvasható.');
@@ -186,7 +189,13 @@ export class BrowserCoder implements FrameCoder {
   /** A szakasz kockái, a széleken pontosan levágva, kódolásra készen. A hívónak kell lezárnia őket. */
   async *frames(track: InputVideoTrack, part: EncodePart): AsyncGenerator<VideoFrame, void, void> {
     for await (const frame of this.plainFrames(track, part)) {
-      yield this.burner ? await this.burner.apply(frame, part.outStart + frame.timestamp / 1e6 - part.from) : frame;
+      if (!this.burner) {
+        yield frame;
+        continue;
+      }
+      const time = part.outStart + frame.timestamp / 1e6 - part.from;
+      const [width, height] = this.rotation % 180 === 0 ? [this.visible.width, this.visible.height] : [this.visible.height, this.visible.width];
+      yield await this.burner.apply(frame, time, await this.reel?.rasters(time, width, height));
     }
   }
 

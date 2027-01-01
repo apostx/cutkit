@@ -13,6 +13,7 @@ interface Props {
   current: { clip: Clip; source: Source } | null;
   onPick: () => void;
   onMusic: () => void;
+  onInsert: () => void;
   onAdd: (item: LibraryItem) => Promise<void>;
   onClose: () => void;
 }
@@ -22,7 +23,7 @@ const KINDS = [
   { kind: 'outro', name: 'Outró' },
 ] as const;
 
-export function AddDialog({ clips, current, onPick, onMusic, onAdd, onClose }: Props) {
+export function AddDialog({ clips, current, onPick, onMusic, onInsert, onAdd, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +54,10 @@ export function AddDialog({ clips, current, onPick, onMusic, onAdd, onClose }: P
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
       <button type="button" className="btn primary big" onClick={onPick}><Icon name="plus" />Videó az eszközről</button>
-      <button type="button" className="choice" onClick={onMusic}><Icon name="music" size={20} />Háttérzene</button>
+      <div className="add-more">
+        <button type="button" className="choice" onClick={onInsert}><Icon name="insert" size={20} />Kép vagy videó a képre</button>
+        <button type="button" className="choice" onClick={onMusic}><Icon name="music" size={20} />Háttérzene</button>
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       {items && KINDS.map(({ kind, name }) => {
         const item = items.find((i) => i.kind === kind);

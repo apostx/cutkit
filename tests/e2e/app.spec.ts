@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { EncodedPacketSink } from 'mediabunny';
 import { openMedia } from '../../src/media/open';
@@ -577,7 +577,7 @@ test('fejezetek: hozzáadás, elnevezés, ellenőrzés, és újratöltés után 
 });
 
 const intro = join(import.meta.dirname, '../fixtures/intro.mp4');
-const addButton = (page: Page) => page.getByRole('button', { name: 'Videó, zene, intró vagy outró hozzáadása' }).or(page.getByTitle('Videó, zene, intró vagy outró hozzáadása')).filter({ visible: true }).first();
+const addButton = (page: Page) => page.getByTitle('Videó, kép, zene, intró vagy outró hozzáadása');
 
 test('állandó intró és outró: más formátummal is gyorsan menthető, a felvétel érintetlen marad', async ({ page }, info) => {
   test.skip(!hasFfmpeg);
@@ -725,10 +725,7 @@ test('gyorsítás 2×: a lejátszó is gyorsít, és a beszéd a képpel együtt
 });
 
 const tune = join(import.meta.dirname, '../fixtures/zene.mp3');
-/** Gépen külön gomb, telefonon a Hozzáad ablakban van. */
 const openMusic = async (page: Page) => {
-  const button = page.getByTitle('Háttérzene, ami beszéd alatt lehalkul');
-  if (await button.count()) return button.click();
   await addButton(page).click();
   await page.getByRole('button', { name: 'Háttérzene' }).click();
 };
@@ -938,6 +935,91 @@ test('Shorts felirata: javítás után a képre kerül, és megmarad a projektte
   await expect(box.getByRole('textbox').last()).toHaveValue('mindenkinek');
   await box.getByRole('button', { name: 'Felirat törlése' }).click();
   await expect(box.getByRole('button', { name: 'Felirat készítése' })).toBeVisible();
+});
+
+/** Egy kocka átlagszíne egy téglalapban. */
+const colorAt = (path: string, frame: number, crop: string) =>
+  [...execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', `select=eq(n\\,${frame}),crop=${crop},scale=1:1:flags=area`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])].slice(0, 3);
+
+test('bevágókép: videó teljes képen és fotó a sarokban, mindkét mentésben a helyén', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  const film = join(import.meta.dirname, '../../public/minta.mp4');
+  const photo = info.outputPath('zold.png');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x20c040:s=400x400', '-frames:v', '1', photo]);
+  await open(page, [film]);
+  const add = async (file: string) => {
+    await addButton(page).click();
+    // Gépen a rendszer fájlválasztója nyílna meg; a fájlt mindkét nézetben a rejtett mezőn adjuk át.
+    await page.getByRole('button', { name: 'Bezárás' }).click();
+    await page.getByTestId('insert-input').setInputFiles({ name: basename(file), mimeType: file.endsWith('png') ? 'image/png' : 'video/mp4', buffer: readFileSync(file) });
+  };
+  await step(page, 60);
+  await add(intro);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Videó a videón');
+  await page.getByRole('checkbox', { name: /A hangja is szóljon/ }).check();
+  await page.getByRole('button', { name: 'Beteszem ide: 0:02,0' }).click();
+  await expect(page.getByRole('button', { name: 'Bevágás módosítása: intro' })).toBeVisible();
+  await step(page, 75); // 4,5 mp
+  await add(photo);
+  await page.getByRole('button', { name: 'Sarokban' }).click();
+  await page.getByRole('button', { name: 'Bal fent' }).click();
+  await page.getByRole('button', { name: '3 mp' }).click();
+  await page.getByRole('button', { name: /Beteszem ide/ }).click();
+
+  // A lejátszóban is ott van a zöld kép.
+  await step(page, 5);
+  const shown = () => page.locator('.stage .titles').evaluate((el: HTMLCanvasElement) => [...el.getContext('2d')!.getImageData(el.width * 0.08, el.height * 0.15, 1, 1).data]);
+  await expect.poll(async () => { const [r, g, b] = await shown(); return g - Math.max(r, b); }).toBeGreaterThan(80);
+
+  const fast = info.outputPath('gyors.mp4');
+  writeFileSync(fast, readFileSync(await save(page, info, 'Gyors', 'minta-vagott.mp4')));
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  const precise = await save(page, info, 'Újrakódolás', 'minta-vagott.mp4');
+
+  const [original, got] = [md5s(film), md5s(fast)];
+  expect(got).toHaveLength(original.length);
+  expect(got.slice(0, 58)).toEqual(original.slice(0, 58));
+  expect(got.slice(300)).toEqual(original.slice(300));
+
+  // A bevágott videó kitölti a képet: ugyanaz, mint amit az ffmpeg vág ki belőle.
+  const reference = info.outputPath('minta-kep.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', intro, '-an', '-vf', 'scale=1280:960:in_color_matrix=bt709:out_color_matrix=bt601,crop=1280:720', '-c:v', 'libx264', '-crf', '8', reference]);
+  for (const path of [fast, precise]) {
+    expect(alike(path, 75, reference, 12, '1280:720:0:0')).toBeGreaterThan(path === fast ? 27 : 20);
+    expect(alike(path, 50, film, 50, '1280:720:0:0')).toBeGreaterThan(30);
+    expect(alike(path, 110, film, 110, '1280:720:0:0')).toBeGreaterThan(30); // 1,2 mp után vége
+    const [r, g, b] = colorAt(path, 170, '100:100:120:120');
+    expect(Math.abs(r - 32) + Math.abs(g - 192) + Math.abs(b - 64)).toBeLessThan(30);
+  }
+  expect(alike(fast, 170, film, 170, '700:600:560:100')).toBeGreaterThan(40); // a fotó mellett érintetlen
+
+  // A bevágott videó 440 Hz-es hangja csak alatta szól.
+  const samples = sound(fast);
+  const tone = (at: number) => {
+    let [re, im] = [0, 0];
+    for (let i = 0; i < 9600; i++) {
+      re += samples[Math.round(at * 48000) + i] * Math.cos((2 * Math.PI * 440 * i) / 48000);
+      im += samples[Math.round(at * 48000) + i] * Math.sin((2 * Math.PI * 440 * i) / 48000);
+    }
+    return Math.hypot(re, im) / 4800;
+  };
+  expect(tone(2.5)).toBeGreaterThan(0.05);
+  expect(tone(2.5)).toBeGreaterThan(8 * Math.max(tone(1.2), tone(3.6)));
+
+  // Újratöltés után is megvan, és a törlés visszavonható.
+  await page.getByRole('button', { name: 'Bezárás' }).click();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await recent(page).click();
+  const mark = page.getByRole('button', { name: 'Bevágás módosítása: zold' });
+  await mark.click();
+  await expect(page.getByRole('button', { name: 'Bal fent' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Törlés' }).last().click();
+  await expect(mark).toHaveCount(0);
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(mark).toBeVisible();
 });
 
 test('kis telefonon sem lóg ki semmi, hosszú videó idejével sem', async ({ page }, info) => {

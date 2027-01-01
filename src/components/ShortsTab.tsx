@@ -5,14 +5,15 @@ import { formatBytes, formatTime } from '../model/format';
 import { LONGEST_SHORT, cropAround, cropWindow, shortSize } from '../model/shorts';
 import { mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, placeTitles, sliceTitles } from '../model/titles';
-import { TitleLayer } from '../player/TitleLayer';
+import { sliceRange } from '../model/inserts';
+import { StageLayer } from '../player/StageLayer';
 import { CaptionPanel } from './CaptionPanel';
 import { countJumps } from '../model/zoom';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import { bitrateFor } from './VideoTab';
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, captions, onCaptions, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -32,19 +33,20 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, captions,
   const onScreen = useMemo(() => [...titles, ...placeTitles(captions, clips)], [titles, captions, clips]);
   const shownTitles = sliceTitles(onScreen, from, to);
   const [writing, setWriting] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const player = useRef<MiniPlayerHandle>(null);
-  const layer = useRef<TitleLayer | null>(null);
+  const layer = useRef<StageLayer | null>(null);
   const overlay = useCallback((canvas: HTMLCanvasElement | null) => {
     if (!canvas) return;
-    const created = new TitleLayer(canvas);
+    const created = new StageLayer(canvas);
     layer.current = created;
     return () => {
       created.destroy();
       layer.current = null;
     };
   }, []);
-  useEffect(() => layer.current?.set(onScreen, 9 / 16), [onScreen]);
-  useEffect(() => layer.current?.draw(now), [now]);
+  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources }, 9 / 16), [onScreen, inserts, sources]);
+  useEffect(() => layer.current?.draw(now, playing), [now, playing]);
   const zooming = zoom.on && countJumps(segments) > 0;
   const estimate = ((bitrate + 192_000) * length) / 8;
   const problem = length < 1 ? 'A vége az eleje után legyen, legalább 1 másodperccel.'
@@ -53,7 +55,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, captions,
 
   return (
     <>
-      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPoint={window.width < 1 ? setX : undefined}>
+      <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} onPlaying={setPlaying} onPoint={window.width < 1 ? setX : undefined}>
         <span className="crop" style={{ width: `${window.width * 100}%`, height: `${window.height * 100}%`, left: `${position * (1 - window.width) * 100}%`, top: `${(1 - window.height) * 50}%` }}><canvas ref={overlay} /></span>
       </MiniPlayer>
       {window.width < 1 && (
@@ -85,7 +87,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, captions,
         </p>
         <button type="button" className="btn primary big" disabled={!canEncode || problem !== null || segments.length === 0 || writing}
           onClick={() => start({
-            segments, sources, estimate, enhance, music, titles: shownTitles, picture: picture && canPicture, smart: false,
+            segments, sources, estimate, enhance, music, titles: shownTitles, inserts: sliceRange(inserts, from, to), picture: picture && canPicture, smart: false,
             fileName: `${first.name}-shorts.mp4`,
             zoom: zooming ? zoom : null,
             precise: { ...size, bitrate, crop: { x: position } },

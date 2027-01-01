@@ -15,6 +15,8 @@ export interface Source {
   height: number;
   frameRate: number;
   hasAudio: boolean;
+  /** Fotó; csak a videó fölé tehető, darab nem lehet belőle. */
+  still?: boolean;
 }
 
 /** Egy darab az idősávon: a forrás [in, out) szakasza, másodpercben. */

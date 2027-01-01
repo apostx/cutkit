@@ -32,7 +32,7 @@ export function bitrateFor(width: number, height: number, frameRate: number, sou
 }
 
 export function VideoTab({
-  clips, sources, time, zoom, onZoom, music, titles, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
+  clips, sources, time, zoom, onZoom, music, titles, inserts, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start,
 }: SaveProps & SaveSettings) {
   const [fast, setFast] = useState<FastCheck | null>(null);
   const [choice, setChoice] = useState<'fast' | 'precise' | null>(null);
@@ -47,15 +47,15 @@ export function VideoTab({
   useEffect(() => {
     let stale = false;
     setFast(null);
-    checkFast(segments, sources, titles).then((result) => { if (!stale) setFast(result); });
+    checkFast(segments, sources, [...titles, ...inserts]).then((result) => { if (!stale) setFast(result); });
     return () => { stale = true; };
-  }, [segments, sources, titles]);
+  }, [segments, sources, titles, inserts]);
 
   const jumps = countJumps(segments);
   const zooming = zoom.on && jumps > 0 && canPicture && canEncode;
   /** Ezekhez minden képkockát át kell rajzolni. */
   const redraw = picture || zooming;
-  const fastOk = !redraw && fast?.ok === true && ((fast.audio !== 'encode' && !music) || canSound);
+  const fastOk = !redraw && fast?.ok === true && ((fast.audio !== 'encode' && !music && !inserts.some(({ insert }) => insert.sound)) || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
@@ -72,7 +72,7 @@ export function VideoTab({
     : ((bitrate + 192_000) * duration) / 8;
 
   const save = () => start({
-    segments, sources, estimate, enhance, picture, music, titles,
+    segments, sources, estimate, enhance, picture, music, titles, inserts,
     fileName: `${main.name}-vagott.mp4`,
     zoom: zooming ? zoom : null,
     precise: mode === 'precise' ? { ...size, bitrate } : null,

@@ -3,6 +3,7 @@ import {
   getFirstEncodableVideoCodec, type Target, type VideoSample,
 } from 'mediabunny';
 import { isEnhancing, type Enhance } from '../audio/enhance';
+import type { SoundJob } from '../audio/mix';
 import { placeSound, soundDuration, type PlacedSegment } from '../audio/pcm';
 import { hevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
@@ -18,6 +19,7 @@ import { ZOOM, zoomPlan, zoomWindow, type Zoom } from '../model/zoom';
 import { planAudio, planFast } from './fastPlan';
 import { frameRateOf, frameTiming } from './retime';
 import { BrowserCoder } from './coder';
+import { InsertReel, type InsertJob } from './reel';
 import { planSmart, smartPackets } from './smart';
 import { snapSegments } from './snap';
 
@@ -41,6 +43,10 @@ export interface RunOptions {
   music?: MusicTrack | null;
   /** Címek képei a kimenet méretében. */
   titles?: TitleRaster[];
+  /** Videók és fotók a kép fölött. */
+  inserts?: InsertJob[];
+  /** Hangok a videó hangja mellett. */
+  sounds?: SoundJob[];
   /** Automatikus képjavítás; csak újrakódoláskor lehetséges. */
   picture?: boolean;
   /** Vágások elrejtése váltakozó ráközelítéssel; ez is újrakódolással jár. */
@@ -87,8 +93,11 @@ function audioFollower(audio: AudioOutput | null) {
 }
 
 /** A hang újrakódolva, a kért javításokkal és háttérzenével. */
-const renderAudio = (sound: PlacedSegment[], { media, enhance, music, onAnalysis, signal }: RunOptions) =>
-  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music);
+const renderAudio = (sound: PlacedSegment[], { media, enhance, music, sounds, onAnalysis, signal }: RunOptions) =>
+  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds);
+
+/** Van-e a videóén kívül más hang is. */
+const hasExtraSound = ({ music, sounds }: RunOptions) => !!music || !!sounds?.length;
 
 async function exportFast(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;
@@ -99,8 +108,8 @@ async function exportFast(output: Output, options: RunOptions) {
   const first = media.get(segments[0].sourceId)!.video;
   const video = new EncodedVideoPacketSource((await first.getCodec())!);
   output.addVideoTrack(video, { rotation: await first.getRotation() });
-  const audio = plan.audio === 'none' && !options.music ? null
-    : plan.audio === 'copy' && !isEnhancing(options.enhance) && !options.music ? await copyAudio(plan.sound, media)
+  const audio = plan.audio === 'none' && !hasExtraSound(options) ? null
+    : plan.audio === 'copy' && !isEnhancing(options.enhance) && !hasExtraSound(options) ? await copyAudio(plan.sound, media)
       : await renderAudio(plan.sound, options);
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
@@ -131,9 +140,11 @@ async function exportFast(output: Output, options: RunOptions) {
 async function exportSmart(output: Output, options: RunOptions) {
   const { segments, media, onProgress, signal } = options;
   const titles = options.titles ?? [];
+  const inserts = options.inserts ?? [];
   // A hang az eredeti szakaszokkal megy: a címek határán nincs benne vágás.
-  const plan = await planSmart(await snapSegments(splitPainted(segments, titles), media), media);
-  const coder = await BrowserCoder.create(plan, media, titles);
+  const plan = await planSmart(await snapSegments(splitPainted(segments, [...titles, ...inserts]), media), media);
+  const reel = inserts.length ? new InsertReel(inserts) : null;
+  const coder = await BrowserCoder.create(plan, media, titles, reel);
   try {
     const track = media.get(plan.main)!.video;
     const video = new EncodedVideoPacketSource(plan.codec);
@@ -142,9 +153,9 @@ async function exportSmart(output: Output, options: RunOptions) {
     const sound = placeSound(segments);
     const planned = await planAudio(segments, media);
     // Az illesztéseknél a másolt hang kattanhat, ezért ha lehet, újrakódoljuk, átúsztatással.
-    const copy = planned === 'copy' && !isEnhancing(options.enhance) && !options.music
+    const copy = planned === 'copy' && !isEnhancing(options.enhance) && !hasExtraSound(options)
       && (sound.length === 1 || typeof AudioDecoder === 'undefined');
-    const audio = planned === 'none' && !options.music ? null : copy ? await copyAudio(sound, media) : await renderAudio(sound, options);
+    const audio = planned === 'none' && !hasExtraSound(options) ? null : copy ? await copyAudio(sound, media) : await renderAudio(sound, options);
     if (audio) output.addAudioTrack(audio.source);
     await output.start();
 
@@ -163,6 +174,7 @@ async function exportSmart(output: Output, options: RunOptions) {
     await follow(Infinity);
   } finally {
     coder?.close();
+    await reel?.close();
   }
 }
 
@@ -198,7 +210,8 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   if (portrait) portrait.imageSmoothingQuality = 'high';
   const renderer = correction || (view && !portrait) ? new PictureRenderer(width, height) : null;
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, image: toImage(raster) }));
-  const paper = titles.length ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
+  const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
+  const paper = titles.length || reel ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
   const picturize = (sample: VideoSample): OffscreenCanvas => {
     while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
@@ -221,10 +234,11 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     }
   };
   /** A címek a kész képre kerülnek, hogy se a közelítés, se a képjavítás ne érje őket. */
-  const process = (sample: VideoSample) => {
+  const process = async (sample: VideoSample) => {
     if (!paper) return picturize(sample);
     if (renderer || portrait) paper.drawImage(picturize(sample), 0, 0);
     else sample.draw(paper, 0, 0, width, height);
+    await reel?.draw(paper, sample.timestamp, width, height);
     drawTitles(paper, titles, sample.timestamp, width, height);
     return paper.canvas as OffscreenCanvas;
   };
@@ -240,7 +254,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   output.addVideoTrack(video);
 
   const audible = placed.some((s) => !s.muted && media.get(s.sourceId)!.audio);
-  const audio = audible || options.music ? await renderAudio(placed, options) : null;
+  const audio = audible || hasExtraSound(options) ? await renderAudio(placed, options) : null;
   if (audio) output.addAudioTrack(audio.source);
   await output.start();
 
@@ -267,4 +281,5 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   }
   video.close();
   await follow(Infinity);
+  await reel?.close();
 }

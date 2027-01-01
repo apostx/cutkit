@@ -5,6 +5,7 @@ import {
 import { isEnhancing, prepareEnhancer, through, type AnalysisOptions, type Enhance } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
 import { loopSong, measureSpeech, mixMusic, planMusic, type MusicVolume, type Song, type Speech } from '../audio/music';
+import { limited, mixSounds, type SoundJob } from '../audio/mix';
 import { renderPcm, type PlacedSegment } from '../audio/pcm';
 import { openSong, type OpenMedia } from '../media/open';
 
@@ -56,7 +57,7 @@ export async function copyAudio(segments: PlacedSegment[], media: Map<string, Op
 /** Dekódolás, közös formátumra hozás (sztereó), csend a néma részekre, igény szerint javítás, majd újrakódolás. */
 export async function encodeAudio(
   segments: PlacedSegment[], media: Map<string, OpenMedia>, enhance: Enhance | null = null, analysis: AnalysisOptions = {},
-  music: MusicTrack | null = null,
+  music: MusicTrack | null = null, sounds: SoundJob[] = [],
 ): Promise<AudioOutput> {
   const rates = new Set<number>();
   for (const s of segments) {
@@ -67,7 +68,7 @@ export async function encodeAudio(
     }
   }
   const only = [...rates][0];
-  const sampleRate = !music && !isEnhancing(enhance) && rates.size === 1 && only === 44100 ? only : RATE;
+  const sampleRate = !music && sounds.length === 0 && !isEnhancing(enhance) && rates.size === 1 && only === 44100 ? only : RATE;
   const enhancer = isEnhancing(enhance) ? await prepareEnhancer(segments, media, enhance, analysis) : null;
 
   const speech = new Map(music?.speech);
@@ -91,8 +92,10 @@ export async function encodeAudio(
 
   async function* pump(): AudioPump {
     let written = 0; // ennyi minta ment ki eddig
-    const voice = through(renderPcm(segments, media, sampleRate), enhancer?.stages() ?? []);
-    for await (const [left, right] of song && plan ? mixMusic(voice, loopSong(song.audio, sampleRate), plan, sampleRate) : voice) {
+    const own = through(renderPcm(segments, media, sampleRate), enhancer?.stages() ?? []);
+    const voice = sounds.length ? mixSounds(own, sounds, sampleRate) : own;
+    const mixed = song && plan ? mixMusic(voice, loopSong(song.audio, sampleRate), plan, sampleRate) : sounds.length ? limited(voice) : voice;
+    for await (const [left, right] of mixed) {
       const data = new Float32Array(left.length * 2);
       data.set(left);
       data.set(right, left.length);
