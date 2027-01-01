@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { historyReducer, emptyHistory } from '../src/model/history';
 import { suggestChapters, suggestShorts } from '../src/model/suggest';
 import { removeRanges, totalDuration } from '../src/model/timeline';
+import { balance, toSrt } from '../src/model/srt';
 import { spokenWords, type PlacedTitle } from '../src/model/titles';
 import { NO_TRANSCRIPT, addHeard, findFillers, placeWords, toSentences, unheard, wordCuts, type Transcript } from '../src/model/transcript';
 import type { Clip } from '../src/model/types';
 import { addHums } from '../src/speech/hums';
+import { LONG_LINES, toLines } from '../src/speech/lines';
 
 const clip = (from: number, to: number, more: Partial<Clip> = {}): Clip => ({ id: `${from}`, sourceId: 'a', in: from, out: to, muted: false, ...more });
 const word = (text: string, from: number, to: number, more = {}) => ({ text, from, to, sure: 1, ...more });
@@ -165,4 +167,25 @@ it('a kiemelt szó a beszédet követi, átírt sornál is végigér', () => {
   expect(edited[1].from).toBeGreaterThan(10.3);
   expect(edited[1].to).toBe(12);
   expect(spokenWords(placed(' '))).toEqual([]);
+});
+
+describe('feliratfájl', () => {
+  const line = (text: string, from: number, to: number): PlacedTitle => ({ from, to, title: { id: text, sourceId: 'a', time: from, length: to - from, style: 'subtitle', text, sub: '', color: '#fff' } });
+
+  it('SRT: számozás, idő, két sorba tördelve, üres sorok nélkül', () => {
+    const long = 'Sziasztok, ma megmutatom, hogyan tisztítsd meg az objektívet.';
+    expect(toSrt([line('Jó napot!', 0.5, 2), line('  ', 2, 3), line(long, 3661.25, 3665)])).toBe(
+      '1\r\n00:00:00,500 --> 00:00:02,000\r\nJó napot!\r\n\r\n2\r\n01:01:01,250 --> 01:01:05,000\r\nSziasztok, ma megmutatom,\r\nhogyan tisztítsd meg az objektívet.\r\n');
+    expect(balance('Megszentségteleníthetetlenségeskedéseitekértmegint')).toHaveLength(1);
+  });
+  it('rendes videón hosszabb sorok, de olvasható ideig', () => {
+    const words = 'ez egy jó hosszú mondat amiben nincs semmilyen írásjel és csak megy tovább és tovább amíg el nem fogy a levegő'.split(' ').map((text, i) => word(text, i * 0.3, i * 0.3 + 0.3));
+    const lines = toLines(words, 10, LONG_LINES);
+    expect(lines.length).toBeLessThan(toLines(words, 10).length);
+    for (const l of lines) {
+      expect(l.text.length).toBeLessThanOrEqual(76);
+      expect(l.to - l.from).toBeLessThanOrEqual(7);
+    }
+    expect(lines.map((l) => l.text).join(' ')).toBe(words.map((w) => w.text).join(' '));
+  });
 });

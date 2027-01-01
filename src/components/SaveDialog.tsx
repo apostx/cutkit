@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
 import type { MusicTrack } from '../export/audio';
@@ -24,6 +24,7 @@ import { VideoTab } from './VideoTab';
 import { Icon } from './icons';
 import { useExport, type ExportRequest, type SavedItem, type Stage } from './useExport';
 import type { Transcript } from '../model/transcript';
+import { saveEnhance, savedEnhance } from '../project/settings';
 import { BUNDLE_TYPE, isFootage } from '../project/bundle';
 
 export interface SaveProps {
@@ -35,6 +36,8 @@ export interface SaveProps {
   onZoom: (zoom: Zoom) => void;
   music: MusicTrack | null;
   titles: PlacedTitle[];
+  /** A teljes videó képre írt felirata; a Shorts a sajátját használja. */
+  subtitles: PlacedTitle[];
   inserts: PlacedInsert[];
   covers: PlacedCover[];
   logo: PlacedLogo | null;
@@ -84,19 +87,11 @@ export interface SaveSettings {
 const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
 const canSound = typeof AudioDecoder !== 'undefined';
 
-const SOUND_KEY = 'cutkit-hang';
-function savedEnhance(): Enhance {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SOUND_KEY) ?? '{}') as Partial<Enhance>;
-    return { level: saved.level === true, denoise: saved.denoise === true };
-  } catch {
-    return { level: false, denoise: false };
-  }
-}
-
 const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegkép'], ['chapters', 'Fejezetek']] as const;
 
 interface Props extends SaveProps {
+  /** Ezzel a füllel nyílik. */
+  firstTab: SaveTab;
   chapters: Chapters;
   onChapters: (chapters: Chapters, merge?: string) => void;
   /** A félkész projekt egy fájlban; `withFootage`: a videókkal együtt. */
@@ -104,11 +99,13 @@ interface Props extends SaveProps {
   onClose: () => void;
 }
 
-export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: Props) {
+export type SaveTab = (typeof TABS)[number][0];
+
+export function SaveDialog({ firstTab, chapters, onChapters, onPack, onClose, ...props }: Props) {
   const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport();
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('video');
+  const [tab, setTab] = useState<SaveTab>(firstTab);
   const [wanted, setWanted] = useState(savedEnhance);
   const [wantsPicture, setWantsPicture] = useState(false);
   const [canPicture] = useState(() => canVideo && PictureRenderer.supported());
@@ -121,11 +118,7 @@ export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: 
     audible, canVideo, canSound, canEncode, canPicture, wanted,
     onWanted: (next) => {
       setWanted(next);
-      try {
-        localStorage.setItem(SOUND_KEY, JSON.stringify(next)); // legközelebb is ez legyen
-      } catch {
-        // Privát ablakban nem baj, ha nem jegyzi meg.
-      }
+      saveEnhance(next);
     },
     enhance: audible && canSound && isEnhancing(wanted) ? wanted : null,
     picture: wantsPicture && canPicture && canEncode,
@@ -134,6 +127,7 @@ export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: 
     start,
   };
 
+  const allTitles = useMemo(() => [...props.titles, ...props.subtitles], [props.titles, props.subtitles]);
   const running = stage.name === 'running';
   return (
     <dialog ref={dialog} className="sheet" aria-labelledby="export-title" onClose={onClose}
@@ -153,7 +147,7 @@ export function SaveDialog({ chapters, onChapters, onPack, onClose, ...props }: 
             ))}
           </div>
           {props.uncheckedFaces && tab !== 'chapters' && <p className="error" role="alert">Az arcok kitakarását kérted, de van a videóban rész, amit még nem néztem át: ott minden arc látszik. A Több eszköz, Kitakarás alatt indíthatod el.</p>}
-          {tab === 'video' && <><VideoTab {...props} {...settings} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
+          {tab === 'video' && <><VideoTab {...props} {...settings} titles={allTitles} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
           {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} onReady={finish} />}
           {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} />}

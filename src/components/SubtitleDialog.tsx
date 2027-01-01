@@ -1,0 +1,94 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toSrt } from '../model/srt';
+import { toSegments, totalDuration } from '../model/timeline';
+import { captionsFrom, placeDrafts, placeTitles, type Title } from '../model/titles';
+import { placeWords, type Transcript } from '../model/transcript';
+import type { Clip, Segment, Source } from '../model/types';
+import { LONG_LINES, toLines } from '../speech/lines';
+import { toWrite } from '../speech/writer';
+import { CaptionLines } from './CaptionLines';
+import { Icon } from './icons';
+import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
+import { SpeechInfo } from './SpeechModule';
+import { WritingGate } from './Writing';
+
+interface Props {
+  clips: readonly Clip[];
+  sources: Map<string, Source>;
+  time: number;
+  /** A letöltött fájl neve, kiterjesztés nélkül. */
+  name: string;
+  transcript: Transcript;
+  onWrite: (segments: Segment[]) => void;
+  lines: readonly Title[];
+  onLines: (change: (old: Title[]) => Title[], merge?: string) => void;
+  /** Rákerül a képre is. */
+  shown: boolean;
+  onShown: (shown: boolean) => void;
+  onClose: () => void;
+}
+
+/** Felirat a teljes videóhoz: fájlként a YouTube-hoz, vagy a képre írva. */
+export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, shown, onShown, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const player = useRef<MiniPlayerHandle>(null);
+  const [now, setNow] = useState(time);
+  useEffect(() => dialog.current?.showModal(), []);
+
+  const complete = useMemo(() => toWrite(toSegments(clips), sources, transcript).length === 0, [clips, sources, transcript]);
+  const drafts = useMemo(() => placeDrafts(lines, clips), [lines, clips]);
+  const doubtful = drafts.filter(({ title }) => title.unsure).length;
+  const words = useMemo(() => placeWords(transcript, clips).filter(({ word }) => !word.hum), [transcript, clips]);
+
+  const make = () => {
+    const found = toLines(words.map(({ at, word }) => ({ ...word, ...at })), totalDuration(clips), LONG_LINES);
+    onLines(() => captionsFrom(found, clips, 0, 'subtitle'));
+  };
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([toSrt(placeTitles(lines, clips))], { type: 'application/x-subrip' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: `${name}.srt` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  return (
+    <dialog ref={dialog} className="sheet" aria-labelledby="subtitle-title" onClose={onClose}>
+      <div className="sheet-head">
+        <h2 id="subtitle-title">Felirat</h2>
+        <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+      </div>
+      {drafts.length > 0 && (
+        <>
+          <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} />
+          <p className="note">
+            {doubtful > 0 ? `Javítsd ki, ami hibás. ${doubtful} sort sárgával megjelöltem, ott a legvalószínűbb a hiba, de a többit is olvasd el.` : 'Javítsd ki, ami hibás. Az üresen hagyott sor nem jelenik meg.'}
+          </p>
+          <CaptionLines lines={drafts} time={now} onSeek={(at) => player.current?.seek(at)}
+            onText={(id, text) => onLines((old) => old.map((line) => (line.id === id ? { ...line, text, unsure: false } : line)), `felirat ${id}`)} />
+        </>
+      )}
+      <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="A felirathoz" />
+      {drafts.length === 0 && complete && (words.length === 0 ? <p className="note">Nem hallottam beszédet a videóban.</p> : (
+        <>
+          <p className="note">A szöveg megvan. Sorokra tördelem, utána át kell nézned: nagyjából minden hatodik szó hibás lehet.</p>
+          <button type="button" className="btn primary big" onClick={make}><Icon name="captions" size={20} />Felirat készítése</button>
+        </>
+      ))}
+      <SpeechInfo />
+      {drafts.length > 0 && (
+        <div className="sheet-foot">
+          <label className="check">
+            <input type="checkbox" checked={shown} onChange={(e) => onShown(e.target.checked)} />
+            <span><strong>A képre is kerüljön rá</strong><span>Ettől a mentés tovább tart. YouTube-ra elég a feliratfájl, azt ki is lehet kapcsolni.</span></span>
+          </label>
+          <button type="button" className="btn primary big" onClick={download}><Icon name="save" />Feliratfájl letöltése (SRT)</button>
+          <p className="note">A YouTube Studióban a videó Feliratok menüjében töltheted fel.</p>
+          <div className="caption-tools">
+            <button type="button" className="choice" disabled={!complete} onClick={make}>Újrakezdem</button>
+            <button type="button" className="choice" onClick={() => { onLines(() => []); onShown(false); }}><Icon name="trash" size={18} />Felirat törlése</button>
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}

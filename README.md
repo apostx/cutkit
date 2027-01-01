@@ -8,6 +8,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Újrakódolás:** képkockára pontos, választható felbontással, a gép saját (hardveres) kódolójával
 - **Hangjavítás** (mindkét mentéssel): egyenletes hangerő a YouTube-on megszokott −14 LUFS szinten, és az állandó háttérzaj csökkentése. Mentés előtt meghallgatható, gyors mentésnél a kép érintetlen marad
 - **Képjavítás** (újrakódoláskor): fényerő, kontraszt, fehéregyensúly és színek automatikusan, felvételenként elemezve és időben simítva; mentés előtt előtte-utána csúszkával megnézhető
+- **Rendbetétel egy gombbal:** hosszú szünetek, „ööö”-k, hangerő és zaj; előbb megmutatja, mit talált
+- **Vezetett mód és bemutató:** a kezdőlapról indítva lépésenként végigvezet egy YouTube-videón vagy egy Shortson, a mintavideón pedig ki is próbálható a vágás
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Bakik kivágása:** felvétel közben dupla tapssal jelölhető az elrontott mondat. A program megkeresi, hol kezdődött ugyanaz a mondat először, és onnan az újrakezdésig vág
 - **Vágás szövegből (gépen):** a program leírja, mi hangzik el, és amit a szövegben áthúzol, az a videóból is kikerül. Egész mondatnál a szünetben vág; folyó beszédből kivett egyetlen szónál próbán (61 vágás) kétharmada volt teljesen tiszta. A hezitálást („ööö”) a hangból ismeri fel, a „hát”, „ugye” és társaik egy gombbal jelölhetők
@@ -16,6 +18,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Átúszás:** két jelenet egymásba vagy feketén át vált, a videó hossza nem változik
 - **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
+- **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
 - **Kép vagy videó a képre:** bevágókép teljes képen, vagy kép a képben valamelyik sarokban, miközben az eredeti hang megy tovább; a bevágott videó hangja is bekeverhető. A fotó lassan közelít
 - **Arcok kitakarása:** a program megkeresi az arcokat, emberenként egy bélyegképpel mutatja, és mindenkit kitakar, kivéve akit meghagysz. Amit még nem nézett át, arra mentés előtt figyelmeztet. Próbán (négy videó, 3961 arcos képkocka) szemből és félig oldalról minden arcot fedett; tarkót, teljes profilt és nagyon kicsi arcot nem keres, ezért mentés előtt érdemes végignézni
 - **Kitakarás kézzel:** rendszám vagy más részlet elmosva vagy feketén. A helyét koppintással adod meg, a pontok között magától mozog

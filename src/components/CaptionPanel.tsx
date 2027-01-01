@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatTime } from '../model/format';
 import { TITLE_COLORS, type PlacedTitle } from '../model/titles';
 import type { Segment } from '../model/types';
 import { SpeechGate, SpeechInfo, useSpeech } from './SpeechModule';
 import { WritingProgress, useWriting } from './Writing';
+import { CaptionLines } from './CaptionLines';
 import { Icon } from './icons';
 
 interface Props {
@@ -71,15 +71,7 @@ export function CaptionPanel({ missing, onWrite, lines, time, onLines, onText, o
           <p className="note">
             {doubtful > 0 ? `Javítsd ki, ami hibás. ${doubtful} sort sárgával megjelöltem, ott a legvalószínűbb a hiba, de a többit is olvasd el.` : 'Javítsd ki, ami hibás. Az üresen hagyott sor nem jelenik meg.'}
           </p>
-          <ol className="caption-lines" ref={list}>
-            {lines.map(({ from, to, title }) => (
-              <li key={title.id} className={`${title.unsure ? 'unsure' : ''}${time >= from && time < to ? ' now' : ''}`}>
-                <button type="button" aria-label={`Ugrás ide: ${formatTime(from)}`} onClick={() => onSeek(from + 0.02)}>{formatTime(from)}</button>
-                <input type="text" value={title.text} maxLength={80} aria-label={`Felirat ${formatTime(from)}${title.unsure ? ', ellenőrizd' : ''}`}
-                  onFocus={() => onSeek(from + 0.02)} onChange={(e) => onText(title.id, e.target.value)} />
-              </li>
-            ))}
-          </ol>
+          <CaptionLines ref={list} lines={lines} time={time} onSeek={onSeek} onText={onText} />
           <label className="check">
             <input type="checkbox" checked={spokenColor !== null} onChange={(e) => onSpokenColor(e.target.checked ? SPOKEN_COLORS[0][0] : null)} />
             <span>Az épp kimondott szó kiemelése</span>

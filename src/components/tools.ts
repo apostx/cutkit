@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'silence' | 'bloopers' | 'text' | 'speed' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'insert' | 'cover' | 'logo'
+  | 'tidy' | 'silence' | 'bloopers' | 'text' | 'speed' | 'left' | 'right' | 'dissolve'
+  | 'title' | 'subtitles' | 'insert' | 'cover' | 'logo'
   | 'music' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'bookends' | 'style';
 
@@ -22,6 +22,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
   {
     name: 'Gyorsabb vágás',
     tools: [
+      { id: 'tidy', icon: 'wand', name: 'Rendbetétel', short: 'Rendbe', about: 'Egy gombbal: szünetek, „ööö”, hangerő és zaj.' },
       { id: 'silence', icon: 'silence', name: 'Csendek', about: 'Megkeresi és kiveszi a beszéd szüneteit.' },
       { id: 'bloopers', icon: 'clap', name: 'Bakik', about: 'Kivágja, amit felvétel közben dupla tapssal elrontottnak jelöltél.' },
       { id: 'text', icon: 'text', name: 'Szöveg', about: 'Leírja, mit mondasz, és amit áthúzol, az a videóból is kikerül.' },
@@ -34,7 +35,8 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
   {
     name: 'A képre',
     tools: [
-      { id: 'title', icon: 'title', name: 'Cím', about: 'Név vagy felirat jelenik meg a képen.' },
+      { id: 'title', icon: 'title', name: 'Cím', about: 'Név vagy rövid szöveg jelenik meg a képen.' },
+      { id: 'subtitles', icon: 'captions', name: 'Felirat', about: 'Leírja, mit mondasz; fájlba a YouTube-hoz, vagy a képre.' },
       { id: 'insert', icon: 'insert', name: 'Kép vagy videó a képre', short: 'Bevágás', about: 'Fotót vagy másik videót mutat, miközben a hangod megy tovább.' },
       { id: 'cover', icon: 'cover', name: 'Kitakarás', about: 'Elmossa az arcokat, a rendszámot vagy amit nem akarsz mutatni.' },
       { id: 'logo', icon: 'logo', name: 'Logó', about: 'A logód végig ott van a kép sarkában.' },

@@ -39,8 +39,15 @@ export function snapWords<T extends Word>(words: readonly T[], silences: readonl
   return out;
 }
 
-const LETTERS = 28;
-const LONGEST = 2.8;
+export interface LineShape {
+  letters: number;
+  /** Ennyi ideig lehet kint egy sor, másodperc. */
+  longest: number;
+}
+/** Shortsra: pár szó egyszerre, nagyban. */
+export const SHORT_LINES: LineShape = { letters: 28, longest: 2.8 };
+/** Rendes videóra és feliratfájlba: két sornyi, kényelmesen olvasható szöveg. */
+export const LONG_LINES: LineShape = { letters: 76, longest: 6 };
 const SHORTEST = 0.5;
 /** Ekkora szünetben a felirat eltűnik, különben a következőig kint marad. */
 const GAP = 0.6;
@@ -48,18 +55,18 @@ const LINGER = 0.25;
 /** Ennyire biztos szónál már nem kérjük, hogy nézd át. Magyar próbán a szavak 16%-át jelöli meg, és azzal a hibák 60%-át eltalálja. */
 export const SURE = 0.9;
 
-export function toLines(words: readonly Word[], total: number): Line[] {
+export function toLines(words: readonly Word[], total: number, { letters: most, longest }: LineShape = SHORT_LINES): Line[] {
   const groups: Word[][] = [];
   const letters = (group: Word[]) => group.reduce((sum, w) => sum + w.text.length + 1, -1);
   for (const word of words) {
     const group = groups[groups.length - 1];
     const last = group?.[group.length - 1];
     const fits = last
-      && letters(group) + 1 + word.text.length <= LETTERS
-      && word.to - group[0].from <= LONGEST
+      && letters(group) + 1 + word.text.length <= most
+      && word.to - group[0].from <= longest
       && word.from - last.to < GAP
       && !/[.?!…]$/.test(last.text)
-      && !(/[,;:]$/.test(last.text) && letters(group) >= LETTERS / 2);
+      && !(/[,;:]$/.test(last.text) && letters(group) >= most / 2);
     if (fits) group.push(word);
     else groups.push([word]);
   }
@@ -67,7 +74,7 @@ export function toLines(words: readonly Word[], total: number): Line[] {
   for (let i = groups.length - 1; i > 0; i--) {
     const [group, before] = [groups[i], groups[i - 1]];
     const last = before[before.length - 1];
-    if (group.length === 1 && before.length > 2 && letters(group) + letters(before) + 1 > LETTERS && !/[.?!…,;:]$/.test(last.text) && group[0].from - last.to < GAP) {
+    if (group.length === 1 && before.length > 2 && letters(group) + letters(before) + 1 > most && !/[.?!…,;:]$/.test(last.text) && group[0].from - last.to < GAP) {
       group.unshift(before.pop()!);
     }
   }

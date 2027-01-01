@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { LibraryDialog } from './components/LibraryDialog';
+import { Guide } from './components/Guide';
+import type { GuideKind } from './components/guides';
+import { SubtitleDialog } from './components/SubtitleDialog';
+import { TidyDialog } from './components/TidyDialog';
 import { ToolsDialog } from './components/ToolsDialog';
+import { saveEnhance } from './project/settings';
 import { ALL_TOOLS, usePins, type ToolId, type ToolState } from './components/tools';
 import { BlooperDialog } from './components/BlooperDialog';
-import { SaveDialog } from './components/SaveDialog';
+import { SaveDialog, type SaveTab } from './components/SaveDialog';
 import { MusicDialog } from './components/MusicDialog';
 import { DissolveDialog } from './components/DissolveDialog';
 import { MicDialog } from './components/MicDialog';
@@ -90,7 +95,9 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pins, setPins] = usePins();
-  const [dialog, setDialog] = useState<'tools' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [guide, setGuide] = useState<GuideKind | null>(null);
+  const [saveTab, setSaveTab] = useState<SaveTab>('video');
+  const [dialog, setDialog] = useState<'tools' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -120,7 +127,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces } = project;
+  const { clips, zoom, chapters, titles, captions, music, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, showSubtitles } = project;
   const sources = useMemo(() => withDubs(library, dubs), [library, dubs]);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -236,6 +243,7 @@ export function App() {
     moveHead(0);
     cancelWriting();
     cancelSearch();
+    setGuide(null);
     dispatch({ type: 'open', project: null });
     refreshRecent();
   };
@@ -474,6 +482,7 @@ export function App() {
   useEffect(() => setSpeech((old) => (old.size ? new Map() : old)), [dubs]);
 
   const placedTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
+  const placedSubtitles = useMemo(() => (showSubtitles ? placeTitles(subtitles, clips) : []), [showSubtitles, subtitles, clips]);
   const placedInserts = useMemo(() => placeInserts(inserts, clips), [inserts, clips]);
   const write = useCallback((segments: Segment[]) => startWriting(segments, sources, (learn) => dispatch({ type: 'learn', learn: ({ transcript: old }) => ({ transcript: learn(old) }) })), [sources]);
   const placedShorts = useMemo(() => placeShorts(shorts, clips), [shorts, clips]);
@@ -491,10 +500,10 @@ export function App() {
   const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
   useEffect(() => {
     stageLayer.current?.set({
-      titles: placedTitles, inserts: placedInserts, sources, covers: placedCovers, ghosts: placeDissolves(toSegments(clips)),
+      titles: [...placedTitles, ...placedSubtitles], inserts: placedInserts, sources, covers: placedCovers, ghosts: placeDissolves(toSegments(clips)),
       logo: placedLogo && { ...placedLogo.range, logo: placedLogo },
     }, mainSource ? mainSource.width / mainSource.height : 16 / 9);
-  }, [placedTitles, placedInserts, placedCovers, placedLogo, clips, sources, mainSource]);
+  }, [placedTitles, placedSubtitles, placedInserts, placedCovers, placedLogo, clips, sources, mainSource]);
   useEffect(() => coverLayer.current?.set(placedCovers, mainSource ? mainSource.width / mainSource.height : 16 / 9), [placedCovers, mainSource]);
 
   /** Videó vagy fotó kiválasztása, ami a kép fölé kerül. */
@@ -661,7 +670,7 @@ export function App() {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (file) void openBundle(file);
-    }} /><Start busy={busy} recent={recent} missing={missing} onPick={pick} onSample={addSample} onBundle={() => bundleInput.current?.click()}
+    }} /><Start busy={busy} recent={recent} missing={missing} onPick={() => { setGuide(null); pick(); }} onSample={() => { setGuide('tour'); addSample(); }} onGuide={(kind) => { setGuide(kind); pick(); }} onBundle={() => bundleInput.current?.click()}
       onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
       onCancelResume={() => { resuming.current = null; setMissing(null); }} />{notice}</>;
   }
@@ -672,6 +681,10 @@ export function App() {
   const openTool = (next: NonNullable<typeof dialog>) => {
     pause();
     setDialog(next);
+  };
+  const openSave = (tab: SaveTab) => {
+    setSaveTab(tab);
+    openTool('export');
   };
   /** Azonnal kész művelet; ha a listából indul, a lista bezárul. */
   const now = (work: () => void) => () => {
@@ -684,10 +697,14 @@ export function App() {
   const pair = clips.length > 1 ? undefined : 'Legalább két darab kell hozzá.';
   const silent = currentClip && (!sources.get(currentClip.sourceId)!.hasAudio || isMuted({ ...currentClip, muted: false }));
   const tools: Partial<Record<ToolId, ToolState>> = {
+    tidy: { run: () => openTool('tidy'), blocked: quiet },
     silence: { run: () => openTool('silence'), blocked: quiet },
     bloopers: { run: () => openTool('bloopers'), blocked: quiet },
     ...((speechPossible() || transcript.words.length > 0) && {
       text: { run: () => openTool('text'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
+    }),
+    ...((speechPossible() || transcript.words.length > 0) && {
+      subtitles: { run: () => openTool('subtitles'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet, used: subtitles.length > 0 },
     }),
     speed: { run: () => openTool('speed'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró tempója nem változtatható.' : undefined), used: clips.some((c) => c.speed) },
     left: { run: now(() => actions.move(-1)), blocked: pair ?? (current <= 0 ? 'Ez már az első darab.' : undefined) },
@@ -734,13 +751,17 @@ export function App() {
         </p>
         <SpeechPill onOpen={() => { pause(); setDialog('text'); }} />
         <WritingPill onOpen={() => { pause(); setDialog('text'); }} />
-        <SearchPill onOpen={() => { pause(); setDialog(follow && !hideFaces ? 'export' : 'faces'); }} />
+        <SearchPill onOpen={() => { pause(); if (follow && !hideFaces) openSave('shorts'); else setDialog('faces'); }} />
         <button type="button" className="icon-btn" aria-label="Visszavonás" disabled={history.past.length < 2} onClick={actions.undo}><Icon name="undo" /></button>
         <button type="button" className="icon-btn" aria-label="Mégis" disabled={history.future.length === 0} onClick={actions.redo}><Icon name="redo" /></button>
-        <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => { pause(); setDialog('export'); }}>
+        <button type="button" className="btn primary" disabled={clips.length === 0} onClick={() => openSave('video')}>
           <Icon name="save" />Mentés
         </button>
       </header>
+      {guide && clips.length > 0 && (
+        <Guide key={guide} kind={guide} view={{ time, total, clips: clips.length, playing }} onClose={() => setGuide(null)}
+          available={({ tool }) => !tool || !!tools[tool]} onAction={({ tool, save: tab }) => (tool ? tools[tool]?.run() : openSave(tab ?? 'video'))} />
+      )}
 
       <div className="stage" ref={stage}>
         <video muted />
@@ -750,7 +771,7 @@ export function App() {
         {clips.length === 0 && (
           <div className="stage-note"><p>Minden darabot töröltél.</p><button type="button" className="btn" onClick={pick}><Icon name="plus" />Videó hozzáadása</button></div>
         )}
-        {clips.length === 1 && history.past.length === 1 && atStart && !playing && (
+        {!guide && clips.length === 1 && history.past.length === 1 && atStart && !playing && (
           <p className="stage-hint">Állítsd a piros vonalat oda, ahol vágnál, aztán koppints a Kettévágásra.</p>
         )}
         {currentClip && noPreview.has(currentClip.sourceId) && (
@@ -832,6 +853,19 @@ export function App() {
         }} />
 
       {notice}
+      {dialog === 'tidy' && (
+        <TidyDialog clips={clips} sources={sources} transcript={transcript} onWrite={write} onClose={() => setDialog(null)}
+          onTidy={(ranges, enhance, summary) => {
+            saveEnhance(enhance);
+            if (ranges.length > 0) commit(removeRanges(clips, ranges), 0);
+            setMessage(summary);
+          }} />
+      )}
+      {dialog === 'subtitles' && (
+        <SubtitleDialog clips={clips} sources={sources} time={time} name={mainSource?.name ?? 'felirat'} transcript={transcript} onWrite={write}
+          lines={subtitles} onLines={(next, merge) => change(({ subtitles: old }) => ({ subtitles: next(old) }), merge)}
+          shown={showSubtitles} onShown={(on) => change({ showSubtitles: on })} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'tools' && <ToolsDialog states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} />}
       {(dialog === 'bookends' || dialog === 'style') && (
         <LibraryDialog part={dialog} clips={clips} current={currentClip && !currentClip.fixed && !currentClip.speed ? { clip: currentClip, source: sources.get(currentClip.sourceId)! } : null}
@@ -931,7 +965,7 @@ export function App() {
       {dialog === 'export' && (
         <SaveDialog clips={clips} sources={sources} time={time} zoom={zoom} onZoom={(next) => change({ zoom: next }, 'zoom')} chapters={chapters}
           onChapters={(next, merge) => change({ chapters: next }, merge)}
-          music={track} titles={placedTitles} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
+          music={track} titles={placedTitles} subtitles={placedSubtitles} firstTab={saveTab} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
           faces={faces} onSearch={search} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}

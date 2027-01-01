@@ -1580,6 +1580,108 @@ test('saját stílus: a logó és a cím színe az új videóba magától beker�
   await expect(page.getByRole('dialog')).toContainText('a logóhoz minden képkockát újra kell kódolni');
 });
 
+test('bemutató: magától lép tovább, ahogy a vágás elkészül', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Próba mintavideóval' }).click();
+  const guide = page.getByRole('region', { name: 'Bemutató' });
+  await expect(guide).toContainText('1/6');
+  const goTo = async (seconds: number) => {
+    const shown = page.locator('.time strong');
+    for (let i = 0; i < 12; i++) {
+      const now = Number((await shown.innerText()).replace('0:', '').replace(',', '.'));
+      const steps = Math.round((seconds - now) * 30);
+      if (Math.abs(steps) < 3) return;
+      for (let k = 0; k < Math.abs(steps); k++) await page.keyboard.press(steps > 0 ? 'ArrowRight' : 'ArrowLeft');
+    }
+  };
+  await goTo(4);
+  await expect(guide).toContainText('2/6');
+  await page.getByTitle('Kettévágás a lejátszófejnél (S)').click();
+  await expect(guide).toContainText('3/6');
+  await goTo(8);
+  await page.getByTitle('Kettévágás a lejátszófejnél (S)').click();
+  await expect(guide).toContainText('4/6');
+  await goTo(6);
+  await page.getByTitle('Az aktuális darab törlése (Delete)').click();
+  await expect(page.locator('.time')).toContainText('/ 0:08,');
+  await expect(guide).toContainText('5/6');
+  await page.getByRole('button', { name: 'Lejátszás' }).click();
+  await expect(guide).toContainText('Ennyi az egész');
+  await guide.getByRole('button', { name: 'Mentés' }).click();
+  await expect(page.getByRole('heading', { name: 'Mentés' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await guide.getByRole('button', { name: 'Kész vagyok' }).click();
+  await expect(guide).toHaveCount(0);
+});
+
+test('vezetett mód: lépésenként a megfelelő eszközt és fület nyitja', async ({ page }) => {
+  await page.addInitScript(() => Object.assign(window, { showOpenFilePicker: undefined }));
+  await page.goto('/');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Shorts' }).click()]);
+  await chooser.setFiles(talk);
+  const guide = page.getByRole('region', { name: 'Shorts' });
+  await expect(guide).toContainText('1/3');
+  await guide.getByRole('button', { name: 'Tovább' }).click();
+  await guide.getByRole('button', { name: 'Rendbetétel' }).click();
+  await expect(page.getByRole('heading', { name: 'Rendbetétel' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await guide.getByRole('button', { name: 'Tovább' }).click();
+  await guide.getByRole('button', { name: 'Shorts', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Shorts' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await guide.getByRole('button', { name: 'Shorts bezárása' }).click();
+  await expect(guide).toHaveCount(0);
+});
+
+test('rendbetétel: egy gombbal kiveszi a szüneteket, és a hangjavítás mentéskor be van kapcsolva', async ({ page }) => {
+  await open(page, [talk]);
+  await useTool(page, 'Rendbetétel');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('2 szünet hosszabb 1 másodpercnél.', { timeout: 15_000 });
+  await expect(dialog.getByRole('checkbox', { name: /Háttérzaj/ })).toBeChecked(); // zajos felvétel
+  await dialog.getByRole('button', { name: 'Rendbe teszem' }).click();
+  await expect(page.getByRole('alert')).toContainText('Kivettem: 2 szünet');
+  await expect(page.locator('.clip')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: /Egyenletes hangerő/ })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /Háttérzaj/ })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.clip')).toHaveCount(1);
+});
+
+test('felirat a teljes videóhoz: SRT-fájlban a vágás szerinti idővel, és a képre is rákerül', async ({ page }, info) => {
+  test.skip(!hasFfmpeg || info.project.name === 'telefon');
+  await fakeSpeech(page, [['Szép', 0.5], ['napot', 0.9], ['mindenkinek!', 1.3], ['Kezdjük.', 2.3]].map(([text, from]) => ({ text: String(text), from: Number(from), to: Number(from) + 0.4, sure: 1 })));
+  await open(page, [fixture('sotet.mp4')]);
+  await useTool(page, 'Felirat');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await dialog.getByRole('button', { name: 'Leírom a videót' }).click({ timeout: 10_000 });
+  await dialog.getByRole('button', { name: 'Felirat készítése' }).click();
+  await expect(dialog.getByRole('textbox')).toHaveCount(2);
+  await dialog.getByRole('textbox').last().fill('Kezdjük el.');
+  await dialog.getByRole('checkbox', { name: /A képre is kerüljön rá/ }).check();
+  await page.keyboard.press('Escape');
+  // Az első 0,3 másodperc kivágása után minden ennyivel előrébb kerül.
+  await step(page, 9);
+  await page.getByTitle('A darab eleje a lejátszófejig lekerül').click();
+  await useTool(page, 'Felirat');
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Feliratfájl letöltése (SRT)' }).click()]);
+  expect(download.suggestedFilename()).toBe('sotet.srt');
+  const path = info.outputPath('felirat.srt');
+  await download.saveAs(path);
+  const srt = readFileSync(path, 'utf8');
+  expect(srt).toMatch(/^1\r\n00:00:00,[12]\d\d --> 00:00:01,\d{3}\r\nSzép napot mindenkinek!\r\n\r\n2\r\n00:00:0[12],\d{3} --> /);
+  expect(srt).toContain('Kezdjük el.');
+  await page.keyboard.press('Escape');
+
+  const film = await save(page, info, 'Gyors', 'sotet-vagott.mp4');
+  const white = (frame: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', film, '-vf', `select=eq(n\\,${frame}),crop=480:40:0:215,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'])].filter((v) => v > 200).length;
+  expect(white(1)).toBeLessThan(10);
+  expect(white(25)).toBeGreaterThan(150);
+});
+
 test('egyszerű nézet: alapból hat gomb, a többi leírással egy listában, és ami kell, kitűzhető', async ({ page }) => {
   await open(page);
   const bar = page.getByRole('toolbar', { name: 'Vágás' }).getByRole('button');

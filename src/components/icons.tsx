@@ -27,6 +27,7 @@ const paths = {
   right: <path d="M5 12h14m-6-6 6 6-6 6" />,
   undo: <><path d="M8 5 4 9l4 4" /><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-3" /></>,
   redo: <><path d="m16 5 4 4-4 4" /><path d="M20 9H10a5.5 5.5 0 0 0 0 11h3" /></>,
+  wand: <><path d="m4 20 11-11m-2-2 2 2" /><path d="M17 3v4m-2-2h4M20 11v3m-1.500-1.500h3M9 3v3M7.500 4.500h3" /></>,
   pin: <><path d="M9 3h6l-1 6 3.500 3.500v1.500h-11v-1.500L10 9z" /><path d="M12 14v7" /></>,
   more: <><circle cx="6" cy="6" r="1.800" fill="currentColor" /><circle cx="12" cy="6" r="1.800" fill="currentColor" /><circle cx="18" cy="6" r="1.800" fill="currentColor" /><circle cx="6" cy="12" r="1.800" fill="currentColor" /><circle cx="12" cy="12" r="1.800" fill="currentColor" /><circle cx="18" cy="12" r="1.800" fill="currentColor" /><circle cx="6" cy="18" r="1.800" fill="currentColor" /><circle cx="12" cy="18" r="1.800" fill="currentColor" /><circle cx="18" cy="18" r="1.800" fill="currentColor" /></>,
   plus: <path d="M12 5v14M5 12h14" />,

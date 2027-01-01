@@ -36,6 +36,9 @@ export interface Project {
   shorts: ShortMark[];
   /** A leírt beszéd. Nem szerkesztés, ezért a visszavonás nem nyúl hozzá. */
   transcript: Transcript;
+  /** A teljes videó felirata, és hogy a képre is rákerüljön-e. */
+  subtitles: Title[];
+  showSubtitles: boolean;
   /** A feliratban az épp kimondott szó színe, vagy null, ha nincs kiemelve. */
   spokenColor: string | null;
   /** A felvételeken talált arcok. Ez sem szerkesztés. */
@@ -46,4 +49,4 @@ export interface Project {
   hideFaces: HideFaces | null;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, faces: NO_FACES, follow: null, hideFaces: null };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, subtitles: [], showSubtitles: false, faces: NO_FACES, follow: null, hideFaces: null };

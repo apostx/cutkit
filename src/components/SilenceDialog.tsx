@@ -32,7 +32,7 @@ export function SilenceDialog({ clips, sources, onClose, onCut }: Props) {
   useEffect(() => {
     const abort = new AbortController();
     detectSilences(placeSound(speechOnly(toSegments(clips))), sources, abort.signal, setProgress)
-      .then(setSilences)
+      .then((found) => setSilences(found.silences))
       .catch((problem) => { if (!abort.signal.aborted) setError((problem as Error).message); });
     return () => abort.abort();
   }, [clips, sources]);

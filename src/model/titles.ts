@@ -3,8 +3,9 @@ import type { Line } from '../speech/lines';
 import { anchor, clipLength, locate, newId, speedOf, totalDuration } from './timeline';
 import type { Clip, Segment } from './types';
 
-/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi, pár szavanként. */
-export type TitleStyle = 'name' | 'big' | 'caption';
+/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. */
+export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle';
+export const isSpeech = (style: TitleStyle) => style === 'caption' || style === 'subtitle';
 
 export interface TitleLook {
   style: TitleStyle;
@@ -36,7 +37,7 @@ export interface PlacedTitle {
 }
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
-export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff' };
+export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff' };
 export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */
@@ -92,13 +93,13 @@ export function titleMotion({ from, to, still }: Range & { still?: boolean }, ti
 }
 
 /** A felismert sorok a felvételhez kötve; `start` = hol kezdődik a részlet a kész videóban. */
-export function captionsFrom(lines: readonly Line[], clips: readonly Clip[], start: number): Title[] {
+export function captionsFrom(lines: readonly Line[], clips: readonly Clip[], start: number, style: 'caption' | 'subtitle' = 'caption'): Title[] {
   return lines.flatMap(({ from, to, text, unsure, spoken }): Title[] => {
     const position = locate(clips, start + from);
     if (!position) return [];
     return [{
       id: newId(), sourceId: clips[position.index].sourceId, time: position.sourceTime, length: to - from,
-      style: 'caption', text, sub: '', color: DEFAULT_COLOR.caption, ...(unsure && { unsure }),
+      style, text, sub: '', color: DEFAULT_COLOR[style], ...(unsure && { unsure }),
       spoken: spoken.map((w) => ({ from: w.from - from, to: w.to - from })),
     }];
   });

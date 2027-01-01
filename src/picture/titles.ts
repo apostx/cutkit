@@ -1,4 +1,4 @@
-import { spokenWords, titleMotion, type PlacedTitle, type TitleLook } from '../model/titles';
+import { isSpeech, spokenWords, titleMotion, type PlacedTitle, type TitleLook, type TitleStyle } from '../model/titles';
 import { fitText } from './thumbnail';
 
 const DISPLAY = "'Bricolage Grotesque Variable', 'Figtree Variable', sans-serif";
@@ -45,19 +45,21 @@ function sheet(left: number, top: number, right: number, bottom: number, width: 
 const ruler = () => new OffscreenCanvas(1, 1).getContext('2d')!;
 
 /** A felirat sorai és helye. */
-function captionLayout(text: string, width: number, height: number) {
+function captionLayout(style: TitleStyle, text: string, width: number, height: number) {
+  const small = style === 'subtitle';
+  const portrait = height > width;
   const context = ruler();
   const measure = (line: string, size: number) => {
     context.font = `800 ${size}px ${DISPLAY}`;
     return context.measureText(line).width;
   };
   // Mindig egyforma betű, hogy sorról sorra ne ugráljon; csak a nagyon hosszú szó miatt kisebb.
-  const normal = Math.min(width, height) * 0.078;
+  const normal = Math.min(width, height) * (small ? 0.05 : 0.078);
   const size = normal * Math.min(1, (width * 0.84) / Math.max(...text.trim().split(/\s+/).map((word) => measure(word, normal))));
-  const { lines } = fitText(text, width * 0.84, size * 5, (line) => measure(line, size));
+  const { lines } = fitText(text, width * (small && !portrait ? 0.7 : 0.84), size * 5, (line) => measure(line, size));
   const step = size * 1.12;
   // Az alja áll egy helyben: álló videónál a névtábla fölött, fekvőnél lent.
-  const bottom = height * (height > width ? 0.645 : 0.9);
+  const bottom = height * (portrait ? (small ? 0.74 : 0.645) : small ? 0.94 : 0.9);
   return { lines, size, step, top: bottom - step * lines.length, bottom, measure: (line: string) => measure(line, size) };
 }
 
@@ -71,8 +73,8 @@ function inkPen(context: OffscreenCanvasRenderingContext2D, size: number, color:
 }
 
 /** A felirat egyetlen szava más színnel, pontosan a sorban elfoglalt helyén. */
-function paintSpokenWord(text: string, index: number, color: string, width: number, height: number): TitleImage | null {
-  const { lines, size, step, top, measure } = captionLayout(text, width, height);
+function paintSpokenWord(style: TitleStyle, text: string, index: number, color: string, width: number, height: number): TitleImage | null {
+  const { lines, size, step, top, measure } = captionLayout(style, text, width, height);
   let before = 0;
   for (const [row, line] of lines.entries()) {
     const words = line.split(' ');
@@ -95,9 +97,9 @@ function paintSpokenWord(text: string, index: number, color: string, width: numb
 /** Ami egy címhez tartozik: maga a szöveg, és feliratnál sorban az épp kimondott szavak. */
 export function paintPlaced(placed: PlacedTitle, width: number, height: number): { from: number; to: number; still: boolean; image: TitleImage }[] {
   const { from, to, title, spokenColor } = placed;
-  const still = title.style === 'caption';
+  const still = isSpeech(title.style);
   const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
-    const image = paintSpokenWord(title.text, word.index, spokenColor, width, height);
+    const image = paintSpokenWord(title.style, title.text, word.index, spokenColor, width, height);
     return image ? [{ from: word.from, to: word.to, still, image }] : [];
   }) : [];
   return [{ from, to, still, image: paintTitle(title, width, height) }, ...words];
@@ -113,8 +115,8 @@ export function paintTitle({ style, text, sub, color }: TitleLook, width: number
     return pen.measureText(line).width;
   };
 
-  if (style === 'caption') {
-    const { lines, size, step, top, bottom, measure: wideOf } = captionLayout(text, width, height);
+  if (isSpeech(style)) {
+    const { lines, size, step, top, bottom, measure: wideOf } = captionLayout(style, text, width, height);
     const wide = Math.max(...lines.map(wideOf));
     const edge = size * 0.22;
     const { image, context } = sheet((width - wide) / 2 - edge, top - edge, (width + wide) / 2 + edge, bottom + edge, width, height);

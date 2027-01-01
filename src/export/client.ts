@@ -76,7 +76,7 @@ export interface SoundPreview {
 export type WorkerMessage =
   | { type: 'analysis'; step?: 'picture' | 'sound'; ratio: number }
   | { type: 'preview'; preview: SoundPreview }
-  | { type: 'silence'; silences: Range[] }
+  | ({ type: 'silence' } & Silences)
   | { type: 'bloopers'; bloopers: Blooper[] }
   | { type: 'song'; song: Song }
   | { type: 'speech'; speech: Speech }
@@ -168,10 +168,16 @@ export const previewSound = (
 });
 
 /** A szünetek helye az idősávon. */
+export interface Silences {
+  silences: Range[];
+  /** Olyan közel van a zaj a beszédhez, hogy érdemes csökkenteni. */
+  noisy: boolean;
+}
+
 export const detectSilences = (
   sound: PlacedSegment[], sources: Map<string, Source>, signal: AbortSignal, onProgress: (ratio: number) => void,
-) => ask<Range[]>({ type: 'silence', sound, files: filesOf(sound, sources) }, signal, (message, resolve) => {
-  if (message.type === 'silence') resolve(message.silences);
+) => ask<Silences>({ type: 'silence', sound, files: filesOf(sound, sources) }, signal, (message, resolve) => {
+  if (message.type === 'silence') resolve({ silences: message.silences, noisy: message.noisy });
   else if (message.type === 'analysis') onProgress(message.ratio);
 });
 

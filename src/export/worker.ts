@@ -6,7 +6,7 @@ import { prepareEnhancer, through } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
 import { measureSong, measureSpeech } from '../audio/music';
 import { placedLength, renderPcm, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
-import { findSilences, isNoisy, silenceMeter } from '../audio/silence';
+import { findSilences, isNoisy, seemsSpeech, silenceMeter } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
 import type { AlignJob, Destination, ExportJob, MeasureJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
@@ -121,7 +121,8 @@ async function listen({ type, sound, files }: SilenceJob) {
     const claps = new ClapListener();
     const voice = new VoicePrint();
     let energies = await measure([], ...(type === 'bloopers' ? [claps, voice] : []));
-    if (isNoisy(energies)) {
+    const noisy = isNoisy(energies);
+    if (noisy) {
       const cleaner = await prepareEnhancer(sound, media, { level: false, denoise: true }, { onProgress: passed });
       pass++;
       energies = await measure(cleaner.stages());
@@ -129,7 +130,7 @@ async function listen({ type, sound, files }: SilenceJob) {
     const audible = sound.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
     const isAudible = (t: number) => audible.some((s) => t >= s.outStart && t < s.outStart + placedLength(s));
     const silences = findSilences(energies, isAudible);
-    if (type === 'silence') return send({ type, silences });
+    if (type === 'silence') return send({ type, silences, noisy: noisy && seemsSpeech(energies) });
     const signals = findSignals(findHits(claps.highs));
     send({ type, bloopers: findBloopers(signals, silences, soundDuration(sound), (x, y) => voice.distance(x, y)) });
   } catch (error) {
