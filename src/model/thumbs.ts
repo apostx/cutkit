@@ -20,7 +20,18 @@ export interface ThumbDesign {
   vivid: boolean;
   texts: ThumbText[];
   sign: (Sign & { color: string }) | null;
+  /** Az ember kivágva, más háttér előtt. */
+  person?: ThumbPerson;
 }
+
+export interface ThumbPerson {
+  /** A saját háttér elmosva vagy sötétítve, vagy egy szín. */
+  back: 'blur' | 'dark' | `#${string}`;
+  outline: string | null;
+  /** Ennyiszer nagyobb az eredetinél. */
+  scale: number;
+}
+export const PERSON: ThumbPerson = { back: 'blur', outline: '#ffffff', scale: 1 };
 
 /** Ennyi változatot érdemes egymás mellé tenni; a YouTube is legfeljebb hármat hasonlít össze. */
 export const MOST_THUMBS = 3;
@@ -33,4 +44,4 @@ export const newText = (texts: readonly ThumbText[]): ThumbText => ({ id: newId(
 export const newDesign = (sourceId: string, time: number): ThumbDesign => ({ id: newId(), sourceId, time, vivid: false, texts: [newText([])], sign: null });
 export const copyDesign = (design: ThumbDesign): ThumbDesign => ({ ...design, id: newId(), texts: design.texts.map((t) => ({ ...t, id: newId() })) });
 /** Nincs rajta semmi, ami a képkockán változtatna. */
-export const isPlain = ({ vivid, texts, sign }: ThumbDesign) => !vivid && !sign && texts.every((t) => !t.text.trim());
+export const isPlain = ({ vivid, texts, sign, person }: ThumbDesign) => !vivid && !sign && !person && texts.every((t) => !t.text.trim());

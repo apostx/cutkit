@@ -327,6 +327,7 @@ async function start(job: ExportJob) {
       focuses: job.focuses,
       blurEdges: job.blurEdges,
       bar: job.bar,
+      stamp: job.stamp,
       warp: job.warp,
       smooth: job.smooth,
       steady: job.steady,

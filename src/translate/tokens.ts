@@ -58,7 +58,7 @@ export function readPieces(file: Uint8Array): { piece: string; score: number; ki
 const NORMAL = 1;
 
 /**
- * Szavak darabolása a magyar szótár szerint: a legvalószínűbb felosztás (SentencePiece unigram), szavanként. A darabok
+ * Szavak darabolása a forrásnyelv szótára szerint: a legvalószínűbb felosztás (SentencePiece unigram), szavanként. A darabok
  * sorszáma a fordító közös szótárában (tokenizer.json) a helyük; amit az nem ismer, az ismeretlen.
  */
 export class Tokens {
@@ -68,6 +68,8 @@ export class Tokens {
   private readonly longest: number;
   private readonly worst: number;
   readonly end: number;
+  /** Ezzel indul a fordítás, és ezt sosem írhatja le. */
+  readonly start: number;
   private readonly unknown: number;
 
   constructor(json: string, source: Uint8Array) {
@@ -78,6 +80,7 @@ export class Tokens {
     this.longest = [...this.scores.keys()].reduce((most, p) => Math.max(most, p.length), 0);
     this.worst = [...this.scores.values()].reduce((a, b) => Math.min(a, b), 0) - UNKNOWN;
     this.end = this.ids.get('</s>')!;
+    this.start = this.ids.get('<pad>')!;
     this.unknown = this.ids.get('<unk>')!;
   }
 

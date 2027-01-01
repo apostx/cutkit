@@ -44,6 +44,7 @@ export interface ExportJob {
   focuses?: PlacedFocus[];
   blurEdges?: boolean;
   bar?: ProgressBar | null;
+  stamp?: boolean;
   warp?: WarpKind;
   smooth?: SmoothJob;
   steady?: SteadyJob | null;
@@ -209,6 +210,7 @@ export interface ExportSettings {
   focuses?: PlacedFocus[];
   blurEdges?: boolean;
   bar?: ProgressBar | null;
+  stamp?: boolean;
   warp?: WarpKind;
   smooth?: SmoothJob;
   steady?: SteadyJob | null;
@@ -233,7 +235,7 @@ export interface ExportSettings {
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, speech, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, stamp, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, speech, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -258,7 +260,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, lut: lutOf(look), music, titles, inserts, covers, ghosts, sounds, speech } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, stamp, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, lut: lutOf(look), music, titles, inserts, covers, ghosts, sounds, speech } satisfies ExportJob);
   return { result, cancel };
 }
 

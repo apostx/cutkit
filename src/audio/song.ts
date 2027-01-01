@@ -1,5 +1,6 @@
 import type { OpenMedia } from '../media/open';
 import { BeatTracker } from './beats';
+import type { SongLayout } from './ending';
 import { Limiter } from './limiter';
 import { LoudnessMeter, RATE, integratedLoudness } from './loudness';
 import { crossOf, speechFrom, toGain, type MusicPlan, type Song, type Speech } from './music';
@@ -73,6 +74,41 @@ export async function* loopSong(audio: NonNullable<OpenMedia['audio']>, rate: nu
     }
     tail = next;
   }
+}
+
+/** A szám megadott részei egymás után, rövid átúsztatással; utána csend. */
+export async function* arrangeSong(audio: NonNullable<OpenMedia['audio']>, { pieces, cross }: SongLayout, rate: number): AsyncGenerator<Pcm, void, void> {
+  const { duration } = await audioOf(audio, 'zene');
+  const media = new Map([['zene', { audio }]]);
+  const over = Math.round(cross * rate);
+  const first = Math.round(pieces[0].at * rate);
+  if (first > 0) yield silence(first);
+  let tail: Pcm | null = null;
+  for (const [n, { from, to }] of pieces.entries()) {
+    const more = n < pieces.length - 1;
+    // A rész vége után még szól egy kicsit, hogy legyen miből átúszni.
+    const keep = Math.round((to - from) * rate);
+    const end = more ? Math.min(duration, to + cross) : to;
+    const next: Pcm = silence(over);
+    let at = 0;
+    for await (const block of renderPcm([{ sourceId: 'zene', start: from, end, outStart: 0, muted: false }], media, rate)) {
+      const length = block[0].length;
+      const own = Math.max(0, Math.min(length, keep - at));
+      for (let ch = 0; ch < 2; ch++) {
+        if (tail) for (let i = 0; i < length && at + i < over; i++) {
+          const angle = ((at + i + 0.5) / over) * (Math.PI / 2);
+          block[ch][i] = block[ch][i] * Math.sin(angle) + tail[ch][at + i] * Math.cos(angle);
+        }
+        const rest = block[ch].subarray(own, Math.max(own, Math.min(length, own + over - Math.max(0, at + own - keep))));
+        const place = Math.max(0, at + own - keep);
+        if (place < over) next[ch].set(rest.subarray(0, over - place), place);
+      }
+      if (own > 0) yield [block[0].slice(0, own), block[1].slice(0, own)];
+      at += length;
+    }
+    tail = more ? next : null;
+  }
+  for (;;) yield silence(rate);
 }
 
 /** Ennyi mintánként számoljuk újra a hangerőt, közte egyenletesen halad. */

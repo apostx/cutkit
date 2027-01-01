@@ -14,7 +14,7 @@ export type HistoryAction =
   /** Azonos `merge` jelű, egymást követő módosítások (gépelés, csúszka húzása) egyszerre vonhatók vissza. */
   | { type: 'commit'; change: Change; merge?: string }
   /** Amit a program a felvételről tudott meg (szöveg, arcok). Nem a vágásról szól, ezért visszavonáskor is megmarad. */
-  | { type: 'learn'; learn: (project: Project) => Partial<Pick<Project, 'transcript' | 'faces'>> }
+  | { type: 'learn'; learn: (project: Project) => Partial<Pick<Project, 'transcript' | 'faces' | 'review'>> }
   /** Másik vágás megnyitása, vagy null-lal visszatérés a kezdőlapra. */
   | { type: 'open'; project: Project | null }
   | { type: 'undo' }

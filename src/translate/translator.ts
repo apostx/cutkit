@@ -4,16 +4,14 @@ import { Tokens } from './tokens';
 const LAYERS = 6;
 const HEADS = 8;
 const DEPTH = 64;
-/** Ezzel indul a fordítás, és ezt sosem írhatja le. */
-const START = 62_521;
 
-/** Magyarról angolra, mondatonként; mindig a legvalószínűbb folytatást választja. */
+/** Mondatonként fordít, a betöltött modell nyelvpárja szerint; mindig a legvalószínűbb folytatást választja. */
 export class Translator {
   private constructor(private readonly ort: typeof Ort, private readonly tokens: Tokens, private readonly encoder: Ort.InferenceSession, private readonly decoder: Ort.InferenceSession) {}
 
-  static async load(ort: typeof Ort, files: { tokens: Uint8Array; hungarian: Uint8Array; encoder: Uint8Array; decoder: Uint8Array }): Promise<Translator> {
+  static async load(ort: typeof Ort, files: { tokens: Uint8Array; source: Uint8Array; encoder: Uint8Array; decoder: Uint8Array }): Promise<Translator> {
     const options = { executionProviders: ['wasm'] };
-    return new Translator(ort, new Tokens(new TextDecoder().decode(files.tokens), files.hungarian), await ort.InferenceSession.create(files.encoder, options), await ort.InferenceSession.create(files.decoder, options));
+    return new Translator(ort, new Tokens(new TextDecoder().decode(files.tokens), files.source), await ort.InferenceSession.create(files.encoder, options), await ort.InferenceSession.create(files.decoder, options));
   }
 
   async translate(text: string): Promise<string> {
@@ -27,8 +25,8 @@ export class Translator {
     let past: Record<string, Ort.Tensor> = {};
     for (let l = 0; l < LAYERS; l++) for (const side of ['decoder', 'encoder']) for (const k of ['key', 'value']) past[`past_key_values.${l}.${side}.${k}`] = empty();
     const out: number[] = [];
-    let last = START;
-    // Az angol ritkán sokkal hosszabb; ha mégis, a háló belegabalyodott.
+    let last = tokens.start;
+    // A fordítás ritkán sokkal hosszabb; ha mégis, a háló belegabalyodott.
     for (let step = 0; step < 2 * ids.length + 12; step++) {
       const result = await this.decoder.run({
         input_ids: long([last]), encoder_hidden_states: seen, encoder_attention_mask: mask,
@@ -36,7 +34,7 @@ export class Translator {
       });
       const scores = result.logits.data as Float32Array;
       let best = 0;
-      for (let i = 1; i < scores.length; i++) if (i !== START && scores[i] > scores[best]) best = i;
+      for (let i = 1; i < scores.length; i++) if (i !== tokens.start && scores[i] > scores[best]) best = i;
       if (best === tokens.end || looping(out, best)) break;
       out.push(best);
       last = best;

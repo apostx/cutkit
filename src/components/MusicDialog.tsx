@@ -20,17 +20,21 @@ interface Props {
   onPart: (file: File | null) => Promise<void>;
   onPartVolume: (id: string, volume: MusicVolume) => void;
   onPartRemove: (id: string) => void;
+  /** A videó végén szóló zene a saját végével záruljon. */
+  ending: boolean;
+  onEnding: (on: boolean) => Promise<void>;
   onToggle: () => void;
   onClose: () => void;
 }
 
 const VOLUMES: [MusicVolume, string][] = [['soft', 'Halk'], ['medium', 'Közepes'], ['loud', 'Hangos']];
 
-export function MusicDialog({ music, listening, playing, onPick, onVolume, onRemove, at, parts, onPart, onPartVolume, onPartRemove, onToggle, onClose }: Props) {
+export function MusicDialog({ music, listening, playing, onPick, onVolume, onRemove, at, parts, onPart, onPartVolume, onPartRemove, ending, onEnding, onToggle, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [matching, setMatching] = useState(false);
   useEffect(() => dialog.current?.showModal(), []);
 
   const more = useRef<HTMLInputElement>(null);
@@ -77,7 +81,7 @@ export function MusicDialog({ music, listening, playing, onPick, onVolume, onRem
             ))}
           </fieldset>
           <p className="note" aria-live="polite">
-            {listening === null ? 'Amikor beszélsz, magától lehalkul. Ha a zene rövidebb a videónál, ismétlődik, és a végén elhalkul.'
+            {listening === null ? `Amikor beszélsz, magától lehalkul.${ending ? '' : ' Ha a zene rövidebb a videónál, ismétlődik, és a végén elhalkul.'}`
               : `Megkeresem, mikor beszélsz: ${Math.round(listening * 100)}%. Közben bezárhatod az ablakot.`}
           </p>
           <div className="song-tools">
@@ -94,6 +98,16 @@ export function MusicDialog({ music, listening, playing, onPick, onVolume, onRem
             <Icon name="music" />{busy ? 'Betöltöm a zenét…' : 'Zene kiválasztása'}
           </button>
         </>
+      )}
+      {!busy && (parts.length > 0 ? parts[parts.length - 1].part.song : music) && (
+        <label className="check">
+          <input type="checkbox" checked={ending} disabled={matching} onChange={(e) => {
+            setMatching(true);
+            setError(null);
+            onEnding(e.target.checked).catch((problem) => setError((problem as Error).message)).finally(() => setMatching(false));
+          }} />
+          <span><strong>A videó végén a zene is befejeződjön</strong><span>{matching ? 'Megkeresem az ütemeit…' : 'A szám eleje és vége marad, a közepéből hagy ki vagy ismétel, ütemre. Ha később vágsz, magától igazodik.'}</span></span>
+        </label>
       )}
       {!busy && parts.length > 0 && (
         <ul className="song-parts" aria-label="Zeneváltások">

@@ -13,7 +13,7 @@ type Message = { type: 'step'; ratio: number } | { type: 'downloaded' } | { type
  * Egy nagy, külön letöltendő rész állapota. A letöltés az egész oldalhoz tartozik, nem egy ablakhoz: közben tovább lehet
  * dolgozni, és minden funkció ugyanazt látja. `start` egy munkaszálat ad, ami a `{ type: 'download' }` kérésre letölti.
  */
-export function createManager(store: Pick<Store<string>, 'has' | 'remove'>, start: () => Worker) {
+export function createManager(store: Pick<Store<string>, 'has' | 'remove'>, start: () => Worker, /** Ha egy munkaszál több modellt is ismer: melyikről van szó. */ which: object = {}) {
   let status: ModuleStatus = { name: 'checking' };
   let worker: Worker | null = null;
   const listeners = new Set<() => void>();
@@ -55,7 +55,7 @@ export function createManager(store: Pick<Store<string>, 'has' | 'remove'>, star
         stop();
         set({ name: 'failed', message: 'A letöltés váratlanul leállt. Indítsd újra: onnan folytatja, ahol tartott.' });
       };
-      worker.postMessage({ type: 'download' });
+      worker.postMessage({ type: 'download', ...which });
     },
     /** Megszakítás; a már letöltött rész megmarad. */
     cancel() {

@@ -126,6 +126,8 @@ interface Props extends SaveProps {
   onThumbs: (thumbs: ThumbDesign[], merge?: string) => void;
   /** A teljes videó feliratai, nyelvenként. */
   scripts: { end: string; name: string; lines: Title[] }[];
+  /** Elkészült egy nézőpéldány; az időkódjai ehhez a vágáshoz tartoznak. */
+  onStamped: () => void;
   /** Átnézés mentés előtt, külön ablakban. */
   onCheck: () => void;
   /** A félkész projekt egy fájlban; `withFootage`: a videókkal együtt. */
@@ -135,10 +137,10 @@ interface Props extends SaveProps {
 
 export type SaveTab = (typeof TABS)[number][0];
 
-export function SaveDialog({ firstTab, firstPicture, chapters, onChapters, about, onAbout, thumbs, onThumbs, scripts, onCheck, onPack, onClose, ...props }: Props) {
+export function SaveDialog({ firstTab, firstPicture, chapters, onChapters, about, onAbout, thumbs, onThumbs, scripts, onStamped, onCheck, onPack, onClose, ...props }: Props) {
   const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
-  const { stage, start, cancel, finish, reset } = useExport();
+  const { stage, start, cancel, finish, reset } = useExport(onStamped);
   const [tab, setTab] = useState<SaveTab>(firstTab);
   const [wanted, setWanted] = useState(savedEnhance);
   const [wantsPicture, setWantsPicture] = useState(firstPicture);

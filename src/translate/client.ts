@@ -1,13 +1,13 @@
 import { createManager } from '../module/manager';
-import { translatorStore } from './model';
+import { translatorStores, type Pair } from './model';
 import type { TranslateMessage, TranslateRequest } from './worker';
 
 const start = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-export const translator = createManager(translatorStore, start);
-export const translatorBytes = translatorStore.bytes;
+const manager = (pair: Pair) => ({ ...createManager(translatorStores[pair], start, { pair }), bytes: translatorStores[pair].bytes });
+export const translators = { 'hu-en': manager('hu-en'), 'en-de': manager('en-de') };
 
-/** Mondatok angolul, a gépen futó fordítóval. */
-export function translate(sentences: string[], signal: AbortSignal, onProgress: (done: number) => void): Promise<string[]> {
+/** Mondatok a másik nyelven, a gépen futó fordítóval. */
+export function translate(pair: Pair, sentences: string[], signal: AbortSignal, onProgress: (done: number) => void): Promise<string[]> {
   const worker = start();
   const out: string[] = [];
   return new Promise<string[]>((resolve, reject) => {
@@ -20,6 +20,6 @@ export function translate(sentences: string[], signal: AbortSignal, onProgress: 
       else if (data.type === 'error') reject(new Error(data.message));
     };
     worker.onerror = () => reject(new Error('A fordítás váratlanul leállt. Lehet, hogy kevés a memória: zárj be más lapokat, és próbáld újra.'));
-    worker.postMessage({ type: 'translate', sentences } satisfies TranslateRequest);
+    worker.postMessage({ type: 'translate', pair, sentences } satisfies TranslateRequest);
   }).finally(() => worker.terminate());
 }

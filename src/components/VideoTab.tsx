@@ -37,6 +37,15 @@ export function VideoTab({ choice, onChoice, ...props }: SaveProps & SaveSetting
                 : 'Ez a böngésző nem tud videót kódolni. Frissítsd, vagy próbáld Chrome-mal.'}</span>
           </span>
         </label>
+        {canEncode && (
+          <label className={`option${mode === 'draft' ? ' on' : ''}`}>
+            <input type="radio" name="mode" checked={mode === 'draft'} onChange={() => setChoice('draft')} />
+            <span>
+              <strong>Nézőpéldány</strong>
+              <span>Kis méretű videó, az idővel a képen. Küldd el valakinek, és amit az időkkel visszaír, azt a Több eszköz, Vélemények behozása jegyzetekké alakítja.</span>
+            </span>
+          </label>
+        )}
         {canListen && (
           <label className={`option${mode === 'sound' ? ' on' : ''}`}>
             <input type="radio" name="mode" checked={mode === 'sound'} onChange={() => setChoice('sound')} />
@@ -77,7 +86,7 @@ export function VideoTab({ choice, onChoice, ...props }: SaveProps & SaveSetting
         {error && <p className="error" role="alert">{error}</p>}
         <p className="note">Várható méret: kb. {formatBytes(estimate)}. Hagyd nyitva az oldalt, amíg elkészül.</p>
         <button type="button" className="btn primary big" disabled={blocked} onClick={() => start(request())}>
-          {mode === 'sound' ? 'Hangfájl elkészítése' : 'Videó elkészítése'}
+          {mode === 'sound' ? 'Hangfájl elkészítése' : mode === 'draft' ? 'Nézőpéldány elkészítése' : 'Videó elkészítése'}
         </button>
       </div>
     </>

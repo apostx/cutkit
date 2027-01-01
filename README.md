@@ -19,6 +19,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Könnyű előnézet:** nagy (jellemzően 4K-s) felvételről kisebb, 960 képpontos másolat készül a háttérben, sűrű kulcskockákkal; a lejátszó azt mutatja, a mentés mindig az eredetiből készül
 - **Lépések:** minden módosítás névvel, sorban; bármelyikre vissza lehet ugrani, és onnan előre is
 - **Tárhely:** mi mennyi helyet foglal a böngészőben (letöltött modellek, félbehagyott vágások, előnézetek), és onnan törölhető
+- **Nézőpéldány és vélemények:** kis méretű (480p, percenként kb. 7 MB) videó, az idővel a képen. A visszaküldött „1:23 ez hosszú” sorok bemásolva jegyzetté válnak az idősávon, akkor is a jó jelenetnél, ha közben tovább vágtál
 - **Mentett változatok:** a vágás korábbi állapotai, névvel; folytatáskor a program magától is eltesz egyet
 - **Gyorsbillentyűk:** J-K-L, ugrás vágásról vágásra, szélek levágása; a `?` mutatja a listát
 - **Képes áttekintő:** a darabok képpel, húzással átrendezve, több darab egyszerre is kijelölhető (áthelyezés, hangerő, némítás, törlés); **jegyzetek** az idősávon; **beállítás átvitele** a többi darabra
@@ -56,6 +57,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**
 - **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
 - **Angol felirat a magyarból (gépen):** a javított magyar sorokból, külön SRT-fájlba. A fordító (118 MB) egyszer, külön gombbal töltődik le, és a gépen fut. Vázlatot ad: 15 mondatos próbán nagyjából háromnegyede lett jó; a számot, mértéket, nevet tartalmazó sorokat megjelöli, mert ott téved a legtöbbet
+- **Német felirat (gépen):** az átnézett angolból, mert ahhoz van jó, szabadon használható fordító (112 MB, külön gombbal). Helyes angol mondatokon próbálva 20-ból 18 lett rendben; a nézőt magázza, a „like” gombot gyakran félrefordítja, az ilyen sort megjelöli
 - **Angol hangalámondás (gépen):** a kijavított angol sorokat gépi hang olvassa fel a mondatok helyén, és egy a videóval pontosan egyforma hosszú M4A-fájl készül, kérésre a zenével együtt. A felolvasó (93 MB) külön gombbal töltődik le. Próbán a 18 felolvasott mondat szavainak 98%-át ismerte vissza a beszédfelismerő; egy szálon kb. annyi idő alatt készül el, ameddig a beszéd tart
 - **Remegés elsimítása:** megméri a kamera mozgását, és kockánként visszaigazítja a képet. A kép méretének ±3%-ánál kisebb rázkódás gyakorlatilag eltűnik, a nagyobbnak csak egy része. A kép széléből 6 vagy 15% marad le; a hullámzó (rolling shutter) torzulást nem javítja
 - **Zöld háttér cseréje:** a zöld vagy kék vászon helyére szín vagy saját kép kerül, a beszélőre vetülő zöldet is kiveszi
@@ -72,6 +74,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Vágás a zene ütemére:** megkeresi a háttérzene ütemeit, és a darabok hosszát úgy állítja, hogy a kép azokra váltson
 - **Hangerő darabonként**, 0 és 300% között
 - **Háttérzene:** MP3, M4A, WAV, OGG vagy FLAC. Beszéd alatt magától lehalkul (közepes hangerőnél 20 dB-lel a beszéd alá), a rövid zene átúsztatva ismétlődik, a végén elhalkul. A lejátszóban is hallatszik, és a kép ettől még újrakódolás nélkül menthető. Bármelyik ponttól más zene szólhat, átúsztatva, vagy semmilyen
+- **Zene a videó végére igazítva:** a szám eleje és a természetes vége is megmarad; a közepéből egész ütemnyit hagy ki vagy ismétel, ha lehet, beszéd alatt. Későbbi vágás után magától újraszámolja
 - **Narráció:** felvétel a programban, a videót nézve; alatta a videó hangja és a zene lehalkul
 - **Hangeffektek:** hat beépített, kóddal előállított hang, vagy saját fájl
 - **Külön mikrofon:** a diktafonnal vagy telefonnal felvett hang a két hang mintázata alapján a videóhoz igazodik, és annak hangja helyett szól
@@ -84,7 +87,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
   - *Javasolt részletek:* önmagukban is érthető, 15–58 másodperces részek a leírt szöveg alapján
   - *Arckövető keret:* a Shorts kerete magától követi a legnagyobb arcot, vagy akire rákoppintasz; kis mozgásnál áll, nagynál lágyan utánamegy
   - *Mozgó keret:* a megadott pontok között úszik
-  - *Bélyegkép:* teljes felbontású JPEG egy képkockából, legfeljebb három húzható felirattal, nyíllal és élénkítéssel, 2 MB alatt; három változat hasonlítható össze kicsiben, és a tervek a projektben maradnak
+  - *Bélyegkép:* teljes felbontású JPEG egy képkockából, legfeljebb három húzható felirattal, nyíllal és élénkítéssel; az ember kivágva, körvonallal, elmosott, sötétített vagy egyszínű háttér elé is tehető, 2 MB alatt; három változat hasonlítható össze kicsiben, és a tervek a projektben maradnak
   - *Leírás:* a videóról szóló szöveg, a fejezetek és a minden videónál ugyanaz a rész (linkek) egyben másolható
   - *Segédvonalak Shortshoz:* a Google hirdetési ajánlása szerinti biztosan szabad rész kerete
   - *Záróképernyő:* 10–20 másodperces végkép, üres hellyel az ajánlott videóknak és a feliratkozásnak
@@ -163,10 +166,11 @@ Az arckeresés modelljei: [YuNet](https://huggingface.co/opencv/face_detection_y
 | Erős zajszűrés | [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (Hendrik Schröter), [soniqo ONNX-változata](https://huggingface.co/soniqo/DeepFilterNet3-ONNX) | MIT |
 | Háttér elmosása | [Longpipe](https://huggingface.co/Longpipe/longpipe) „medium” (Sam Bhattacharyya) | MIT, a súlyokra is |
 | Angol felirat | [OPUS-MT hu-en](https://huggingface.co/Helsinki-NLP/opus-mt-hu-en) (Helsinki-NLP), [Xenova ONNX-változata](https://huggingface.co/Xenova/opus-mt-hu-en) | Apache 2.0 |
+| Német felirat | [OPUS-MT en-de](https://huggingface.co/Helsinki-NLP/opus-mt-en-de) (Helsinki-NLP), [Xenova ONNX-változata](https://huggingface.co/Xenova/opus-mt-en-de) | CC BY 4.0 |
 | Angol hang | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (hexgrad), [onnx-community ONNX-változata](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) | Apache 2.0 |
 | Angol kiejtés | a [misaki](https://pypi.org/project/misaki/) szótára (hexgrad) | Apache 2.0 |
 
-Az első kettő és a szótár ennek a tárolónak a része, 16 bites súlyokkal (`src/audio/models`, `src/matte/models`, `src/speak/data`); a fordítót és a felolvasót a böngésző a Hugging Face-ről tölti le.
+Az első kettő és a szótár ennek a tárolónak a része, 16 bites súlyokkal (`src/audio/models`, `src/matte/models`, `src/speak/data`); a fordítókat és a felolvasót a böngésző a Hugging Face-ről tölti le.
 
 ## Böngészők
 

@@ -4,7 +4,7 @@ import { formatBytes, formatTime } from '../model/format';
 import { measureUsage, removeExtras, type ModuleId, type Usage } from '../project/usage';
 import { speaker } from '../speak/client';
 import { speech } from '../speech/manager';
-import { translator } from '../translate/client';
+import { translators } from '../translate/client';
 import { Icon } from './icons';
 
 interface Props {
@@ -17,7 +17,8 @@ interface Props {
 
 const MODULES: [ModuleId, string, string, { remove(): Promise<void> }][] = [
   ['speech', 'Beszédfelismerő', 'Felirathoz, szöveges vágáshoz, az „ööö”-khöz. Ha törlöd, a már leírt szövegek megmaradnak.', speech],
-  ['translator', 'Magyar–angol fordító', 'Az angol felirathoz.', translator],
+  ['translator', 'Magyar–angol fordító', 'Az angol felirathoz.', translators['hu-en']],
+  ['german', 'Angol–német fordító', 'A német felirathoz.', translators['en-de']],
   ['speaker', 'Angol felolvasó', 'Az angol hanghoz.', speaker],
 ];
 const WHEN = new Intl.DateTimeFormat('hu', { month: 'short', day: 'numeric' });

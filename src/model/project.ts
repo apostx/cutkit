@@ -6,6 +6,7 @@ import type { Matrix34 } from './grade';
 import type { Logo } from './logo';
 import type { Lut } from './lut';
 import type { Note } from './notes';
+import type { Review } from './review';
 import type { Focus } from './focus';
 import { PLAIN_FRAME, type Frame } from './frame';
 import type { ProgressBar } from '../picture/bar';
@@ -53,6 +54,8 @@ export interface Project {
   subtitles: Title[];
   /** Ugyanaz angolul, csak feliratfájlba. */
   english: Title[];
+  /** És németül, az angolból. */
+  german: Title[];
   showSubtitles: boolean;
   /** A feliratban az épp kimondott szó színe, vagy null, ha nincs kiemelve. */
   spokenColor: string | null;
@@ -74,6 +77,8 @@ export interface Project {
   hideFaces: HideFaces | null;
   /** Jegyzetek magadnak. */
   notes: Note[];
+  /** Az utolsó elküldött nézőpéldány. Nem szerkesztés, csak a vélemények helyéhez kell. */
+  review: Review | null;
   /** A videó végére tett záróképernyő; a kép maga egy felvétel. */
   endCard: EndCard | null;
   /** Ráközelítések egy-egy részletre. */
@@ -97,7 +102,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], german: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], review: null, endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 
@@ -106,7 +111,7 @@ function moveSpots(project: Project, to: (spot: Spot) => Spot | null): Project {
   const move = <T extends Spot>(items: T[]): T[] => items.map((item) => ({ ...item, ...to(item) }));
   return {
     ...project,
-    titles: move(project.titles), captions: move(project.captions), songs: move(project.songs), subtitles: move(project.subtitles), english: move(project.english), inserts: move(project.inserts),
+    titles: move(project.titles), captions: move(project.captions), songs: move(project.songs), subtitles: move(project.subtitles), english: move(project.english), german: move(project.german), inserts: move(project.inserts),
     sounds: move(project.sounds), shorts: move(project.shorts), notes: move(project.notes), thumbs: move(project.thumbs), focuses: move(project.focuses), chapters: { ...project.chapters, items: move(project.chapters.items) },
   };
 }

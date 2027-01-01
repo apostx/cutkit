@@ -9,7 +9,7 @@ import type { Clip, Segment, Source } from '../model/types';
 import { LONG_LINES, toLines } from '../speech/lines';
 import { toWrite } from '../speech/writer';
 import { CaptionLines } from './CaptionLines';
-import { EnglishSubtitles } from './EnglishSubtitles';
+import { TranslatedSubtitles } from './TranslatedSubtitles';
 import { Icon } from './icons';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import { SpeechInfo } from './SpeechModule';
@@ -30,6 +30,9 @@ interface Props {
   /** Az angol változat sorai. */
   english: readonly Title[];
   onEnglish: Props['onLines'];
+  /** A német változat sorai; az angolból készül. */
+  german: readonly Title[];
+  onGerman: Props['onLines'];
   /** Rákerül a képre is. */
   shown: boolean;
   onShown: (shown: boolean) => void;
@@ -37,16 +40,17 @@ interface Props {
 }
 
 /** Felirat a teljes videóhoz: fájlként a YouTube-hoz, vagy a képre írva. */
-export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, english, onEnglish, music, sounds, shown, onShown, onClose }: Props) {
+export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite, lines, onLines, english, onEnglish, german, onGerman, music, sounds, shown, onShown, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const player = useRef<MiniPlayerHandle>(null);
   const [now, setNow] = useState(time);
-  const [language, setLanguage] = useState<'hu' | 'en'>('hu');
+  const [language, setLanguage] = useState<'hu' | 'en' | 'de'>('hu');
   useEffect(() => dialog.current?.showModal(), []);
 
   const complete = useMemo(() => toWrite(toSegments(clips), sources, transcript).length === 0, [clips, sources, transcript]);
   const drafts = useMemo(() => placeDrafts(lines, clips), [lines, clips]);
-  const translated = drafts.length > 0 && language === 'en';
+  const translated = drafts.length > 0 && language !== 'hu';
+  const englishDrafts = useMemo(() => placeDrafts(english, clips), [english, clips]);
   const doubtful = drafts.filter(({ title }) => title.unsure).length;
   const words = useMemo(() => placeWords(transcript, clips).filter(({ word }) => !word.hum), [transcript, clips]);
 
@@ -74,11 +78,19 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
             <legend>Nyelv</legend>
             <button type="button" aria-pressed={language === 'hu'} onClick={() => setLanguage('hu')}>Magyar</button>
             <button type="button" aria-pressed={language === 'en'} onClick={() => setLanguage('en')}>Angol</button>
+            <button type="button" aria-pressed={language === 'de'} onClick={() => setLanguage('de')}>Német</button>
           </fieldset>
         </>
       )}
-      {translated ? (
-        <EnglishSubtitles clips={clips} hungarian={drafts} lines={english} onLines={onEnglish} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-en')} sound={{ sources, music, sounds, name }} />
+      {translated && language === 'de' ? (englishDrafts.length === 0 && german.length === 0 ? (
+        <>
+          <p className="note">A német felirat az angolból készül, mert ahhoz van jó, ingyenes fordító. Előbb fordítsd le angolra, és olvasd át.</p>
+          <button type="button" className="btn primary big" onClick={() => setLanguage('en')}>Az angolhoz</button>
+        </>
+      ) : (
+        <TranslatedSubtitles key="de" language="de" clips={clips} original={englishDrafts} lines={german} onLines={onGerman} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-de')} />
+      )) : translated ? (
+        <TranslatedSubtitles key="en" language="en" clips={clips} original={drafts} lines={english} onLines={onEnglish} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-en')} sound={{ sources, music, sounds, name }} />
       ) : drafts.length > 0 && (
         <>
           <p className="note">

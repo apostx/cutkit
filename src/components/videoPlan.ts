@@ -33,12 +33,19 @@ export function bitrateFor(width: number, height: number, frameRate: number, sou
 
 /** Amit a Videó fülön a felhasználó választott; a csomag is ezt használja. */
 export interface VideoChoice {
-  mode: 'fast' | 'precise' | 'sound' | null;
+  mode: 'fast' | 'precise' | 'sound' | 'draft' | null;
   /** Legfeljebb ekkora lehet a fájl, MB-ban; null, ha mindegy. */
   limit: number | null;
   sizeIndex: number;
 }
 export const NO_CHOICE: VideoChoice = { mode: null, limit: null, sizeIndex: 0 };
+
+/** A nézőpéldány kicsi, hogy üzenetben is elküldhető legyen: percenként kb. 7 MB. */
+const DRAFT_BITRATE = 850_000;
+const draftSize = ({ width, height }: { width: number; height: number }) => {
+  const scale = Math.min(1, 480 / Math.min(width, height));
+  return { width: even(width * scale), height: even(height * scale) };
+};
 
 /** Hogyan készül el a teljes videó: gyorsan vagy újrakódolva, mekkora lesz, és mit kell kérni hozzá. */
 export function useVideoPlan({
@@ -71,14 +78,15 @@ export function useVideoPlan({
   const heavy = Math.max(...used.map((s) => s.width * s.height)) * duration > 1920 * 1080 * 300;
   const tolerance = canEncode ? (heavy ? 2 : 0.5) : Infinity;
   const canListen = canSound && (audible || music !== null || sounds.length > 0 || inserts.some(({ insert }) => insert.sound));
-  const mode = choice === 'sound' && canListen ? 'sound' : redraw ? 'precise' : (choice === 'sound' ? null : choice) ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
+  const mode = choice === 'sound' && canListen ? 'sound' : choice === 'draft' && canEncode ? 'draft' : redraw ? 'precise' : (choice === 'sound' || choice === 'draft' ? null : choice) ?? (fastOk && fast.drift <= tolerance ? 'fast' : 'precise');
 
   const frameRate = Math.max(...used.map((s) => s.frameRate));
   const megabytes = mode === 'precise' ? limit : null;
   const fit = megabytes ? fitInto(megabytes, duration, frame, frameRate, bitrateFor(even(frame.width), even(frame.height), frameRate, used), canListen) : null;
   const size = fit ?? sizes[sizeIndex];
   const bitrate = fit?.bitrate ?? bitrateFor(size.width, size.height, frameRate, used);
-  const estimate = mode === 'sound' ? (192_000 * duration) / 8 : mode === 'fast'
+  const draft = draftSize(frame);
+  const estimate = mode === 'sound' ? (192_000 * duration) / 8 : mode === 'draft' ? ((DRAFT_BITRATE + 96_000) * duration) / 8 : mode === 'fast'
     ? segments.reduce((sum, s) => {
       const source = sources.get(s.sourceId)!;
       return sum + (source.file.size * clipLength(s)) / source.duration;
@@ -87,9 +95,10 @@ export function useVideoPlan({
 
   const request = (): ExportRequest => ({
     segments, sources, estimate, enhance, picture, music, titles: texts, inserts, covers, logo, sounds,
-    fileName: mode === 'sound' ? `${main.name}-hang.m4a` : `${main.name}-vagott.mp4`,
+    fileName: mode === 'sound' ? `${main.name}-hang.m4a` : mode === 'draft' ? `${main.name}-nezopeldany.mp4` : `${main.name}-vagott.mp4`,
     zoom: zooming ? zoom : null, look, grades, focuses, blurEdges, bar,
-    precise: mode === 'precise' ? { width: size.width, height: size.height, bitrate, ...(fit && { audioBitrate: fit.audio }) } : null,
+    ...(mode === 'draft' && { stamp: true }),
+    precise: mode === 'draft' ? { ...draft, bitrate: DRAFT_BITRATE, audioBitrate: 96_000 } : mode === 'precise' ? { width: size.width, height: size.height, bitrate, ...(fit && { audioBitrate: fit.audio }) } : null,
     ...(mode === 'sound' && { soundOnly: true }), ...(megabytes && { limit: megabytes * 1e6 }),
     smart: mode === 'fast' && fast?.ok === true && fast.smart,
   });

@@ -27,7 +27,8 @@ interface Props extends SaveProps, SaveSettings {
 /** Minden egy menetben, ami a YouTube-feltöltéshez kell. */
 export function PackageTab({ choice, chapters, about, thumbs, scripts, ...props }: Props) {
   const { clips, sources, shorts, format, canEncode, error, start } = props;
-  const plan = useVideoPlan(props, choice);
+  // A csomagba a kész videó kerül, akkor is, ha legutóbb nézőpéldányt készített.
+  const plan = useVideoPlan(props, choice.mode === 'draft' ? { ...choice, mode: null } : choice);
   const first = sources.get(mainSourceId(clips))!;
   const { name } = first;
   const shape = FORMATS.find(({ id }) => id === format)!;
@@ -55,7 +56,7 @@ export function PackageTab({ choice, chapters, about, thumbs, scripts, ...props 
     },
     {
       id: 'scripts', name: 'Feliratfájl', ready: written.length > 0,
-      about: written.length > 0 ? `${written.map((s) => s.name).join(' és ')}, a YouTube Studióhoz.` : 'A Több eszköz, Felirat alatt készíthetsz.',
+      about: written.length > 0 ? `${written.map((s) => s.name).join(', ')}, a YouTube Studióhoz.` : 'A Több eszköz, Felirat alatt készíthetsz.',
     },
     {
       id: 'text', name: 'Leírás és fejezetek', ready: text !== '',

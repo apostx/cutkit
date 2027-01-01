@@ -30,6 +30,7 @@ const LISTS: [keyof Project, string, (item: never) => string][] = [
   ['shorts', 'Shorts-részlet', () => ''],
   ['subtitles', 'Felirat', () => ''],
   ['english', 'Angol felirat', () => ''],
+  ['german', 'Német felirat', () => ''],
   ['captions', 'Shorts-felirat', () => ''],
   ['thumbs', 'Bélyegkép', () => ''],
 ];

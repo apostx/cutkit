@@ -39,10 +39,10 @@ export function placeSongs(music: Music | null, parts: readonly SongPart[], clip
   const placed = placeParts(parts, clips);
   const out: PlacedSong[] = [];
   const first = placed[0]?.at ?? Infinity;
-  if (music && first > 0.05) out.push({ id: null, name: music.name, file: music.file, duration: music.duration, loudness: music.loudness, volume: music.volume, from: 0, to: first });
+  if (music && first > 0.05) out.push({ id: null, name: music.name, file: music.file, duration: music.duration, loudness: music.loudness, ...(music.ending && { ending: music.ending }), volume: music.volume, from: 0, to: first });
   placed.forEach(({ at, part: { id, song } }, i) => {
     const file = song && sources.get(song.mediaId)?.file;
-    if (song && file) out.push({ id, name: song.name, file, duration: song.duration, loudness: song.loudness, volume: song.volume, from: at, to: placed[i + 1]?.at ?? Infinity });
+    if (song && file) out.push({ id, name: song.name, file, duration: song.duration, loudness: song.loudness, ...(song.ending && { ending: song.ending }), volume: song.volume, from: at, to: placed[i + 1]?.at ?? Infinity });
   });
   return out;
 }

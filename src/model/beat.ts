@@ -1,12 +1,12 @@
-import { songPosition, type Song } from '../audio/music';
+import { loopPosition, type Song } from '../audio/music';
 import { clipLength, speedOf } from './timeline';
 import type { Clip, Source } from './types';
 
 /** Az ütemek a kész videó idejében; rövid zenénél az ismétlésekkel együtt. */
 export function songBeats(beats: readonly number[], song: Song, total: number): number[] {
-  // Az ismétlés ott kezdődik újra, ahol a songPosition nullára ugrik.
+  // Az ismétlés ott kezdődik újra, ahol a loopPosition nullára ugrik.
   let period = song.duration;
-  for (let t = song.duration; t > 0; t -= 0.01) if (songPosition(song, t) >= songPosition(song, t - 0.01)) period = t; else break;
+  for (let t = song.duration; t > 0; t -= 0.01) if (loopPosition(song, t) >= loopPosition(song, t - 0.01)) period = t; else break;
   const inside = beats.filter((b) => b < period);
   const out: number[] = [];
   for (let start = 0; start < total && period > 0.5; start += period) out.push(...inside.map((b) => start + b));

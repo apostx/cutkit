@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'chart' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'light' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
@@ -27,6 +27,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'leftovers', icon: 'drawer', name: 'Kivágott részek', short: 'Kivágott', about: 'Amit kidobtál, azt itt megnézheted, és visszateheted a helyére.' },
       { id: 'overview', icon: 'cards', name: 'Képes áttekintő', short: 'Áttekint', about: 'Minden darab egymás mellett, képpel; átrendezheted, vagy többet kijelölve egyszerre módosíthatod.' },
       { id: 'note', icon: 'note', name: 'Jegyzet', about: 'Emlékeztető magadnak az idősávon, például „ide kell még egy kép”.' },
+      { id: 'opinions', icon: 'opinions', name: 'Vélemények behozása', short: 'Vélemény', about: 'A bemásolt „1:23 ez hosszú” sorokból jegyzet lesz az idősávon.' },
       { id: 'copy', icon: 'copy', name: 'Beállítás átvitele', short: 'Átvitel', about: 'A kijelölt darab hangereje, igazítása vagy tempója a többire is.' },
       { id: 'steps', icon: 'steps', name: 'Lépések', about: 'Mit csináltál sorban; bármelyik lépéshez visszaugorhatsz.' },
       { id: 'versions', icon: 'versions', name: 'Mentett változatok', short: 'Változat', about: 'Eltett korábbi állapotok, amikhez bármikor visszatérhetsz.' },

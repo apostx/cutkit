@@ -1,8 +1,8 @@
 import * as ort from 'onnxruntime-web/wasm';
-import { translatorStore } from './model';
+import { translatorStores, type Pair } from './model';
 import { Translator } from './translator';
 
-export type TranslateRequest = { type: 'download' } | { type: 'translate'; sentences: string[] };
+export type TranslateRequest = { type: 'download'; pair: Pair } | { type: 'translate'; pair: Pair; sentences: string[] };
 export type TranslateMessage =
   | { type: 'step'; ratio: number }
   | { type: 'downloaded' }
@@ -22,7 +22,7 @@ const progress = (ratio: number) => {
 
 self.onmessage = async ({ data }: MessageEvent<TranslateRequest>) => {
   try {
-    const files = await translatorStore.load(data.type === 'download' ? progress : () => {}, new AbortController().signal);
+    const files = await translatorStores[data.pair].load(data.type === 'download' ? progress : () => {}, new AbortController().signal);
     if (data.type === 'download') return send({ type: 'downloaded' });
     ort.env.wasm.numThreads = 1;
     const translator = await Translator.load(ort, files);

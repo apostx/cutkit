@@ -36,9 +36,12 @@ export function risky(text: string): boolean {
   return names || /\d/.test(text) || MEASURES.test(text);
 }
 
+/** A németnél a számok és a nevek rendben vannak, a „like” gomb viszont hasonlóvá („ähnlich”) lesz. */
+export const riskyEnglish = (text: string) => /\blikes?\b/i.test(text) && /\b(button|hit|press|smash|leave|give|drop|click)\b/i.test(text);
+
 /** A lefordított mondat sorokra tördelve, a szavai a mondat idejében elosztva. */
-export function timed(sentence: Sentence, english: string, total: number): Line[] {
-  const words = english.trim().split(/\s+/).filter(Boolean);
+export function timed(sentence: Sentence, translated: string, total: number, unsure = risky(sentence.text)): Line[] {
+  const words = translated.trim().split(/\s+/).filter(Boolean);
   const letters = words.reduce((sum, w) => sum + w.length + 1, 0);
   const length = sentence.to - sentence.from;
   let before = 0;
@@ -47,6 +50,5 @@ export function timed(sentence: Sentence, english: string, total: number): Line[
     before += text.length + 1;
     return { text, from, to: sentence.from + (length * before) / letters, sure: 1 };
   });
-  const unsure = risky(sentence.text);
   return toLines(spread, Math.min(total, sentence.to), LONG_LINES).map((line) => ({ ...line, unsure }));
 }

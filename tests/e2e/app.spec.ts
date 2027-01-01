@@ -909,8 +909,8 @@ const fakeSpeech = (page: Page, words: { text: string; from: number; to: number;
         answer(1250, { type: 'done' });
       } else if (type === 'translate') {
         // A fordító is letöltendő (118 MB), ezért itt minden mondat elé egy jel kerül.
-        const { sentences } = message as { sentences: string[] };
-        sentences.forEach((text, index) => answer(100 * (index + 1), { type: 'sentence', index, text: `EN ${text}` }));
+        const { sentences, pair } = message as { sentences: string[]; pair: string };
+        sentences.forEach((text, index) => answer(100 * (index + 1), { type: 'sentence', index, text: `${pair === 'en-de' ? 'DE' : 'EN'} ${text}` }));
         answer(100 * (sentences.length + 1), { type: 'done' });
       } else if (type === 'say') {
         // A felolvasó helyett mondatonként egyre magasabb hang, amilyen hosszú a szöveg.
@@ -3941,4 +3941,109 @@ test('sima lassítás: minden kocka új, és a mozgás egyenletes', async ({ pag
   // Ismételt kockáknál a lépések háromnegyede nulla volna.
   expect(middle).toBeGreaterThan(0.1);
   expect(steps[Math.floor(steps.length * 0.1)]).toBeGreaterThan(middle * 0.25);
+});
+
+test('a zene a videó végére igazítva: a szám eleje és vége is a sajátja', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  // A hangmagasság mondja meg, a szám melyik pontja szól: 300 Hz-ről indul, másodpercenként 40-nel nő, 30 másodpercig.
+  const tune = scratch('emelkedo.wav');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.3*sin(2*PI*(300*t+20*t*t))':s=48000:d=30", tune]);
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await useTool(page, 'Némítás');
+  await useTool(page, 'Háttérzene');
+  const dialog = page.getByRole('dialog');
+  await page.getByTestId('music-input').setInputFiles(tune);
+  const ending = dialog.getByRole('checkbox', { name: /a zene is befejeződjön/ });
+  await ending.click({ timeout: 20_000 });
+  await expect(ending).toBeChecked({ timeout: 20_000 });
+  await expect(ending).toBeEnabled();
+  await page.keyboard.press('Escape');
+  const heard = sound(await save(page, info, 'Gyors', 'minta-vagott.mp4'));
+  /** A hangmagasság a nullátmenetekből, fél másodpercen. */
+  const pitch = (at: number) => {
+    const part = heard.subarray(at * 48_000, (at + 0.5) * 48_000);
+    let crossings = 0;
+    for (let i = 1; i < part.length; i++) if (part[i - 1] < 0 && part[i] >= 0) crossings++;
+    return crossings / 0.5;
+  };
+  const length = heard.length / 48_000;
+  expect(length).toBeCloseTo(12, 0);
+  const songAt = (at: number) => (pitch(at) - 300) / 40 - 0.25;
+  expect(songAt(1)).toBeCloseTo(1, 0);
+  expect(songAt(11)).toBeCloseTo(29, 0);
+});
+
+test('kivágott alak a bélyegképen: a háttér kicserélődik, az arc marad', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  test.setTimeout(60_000);
+  await open(page, [fixture('arc-mozog.mp4')]);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Bélyegkép');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: /Kivágott alak/ }).check();
+  await dialog.getByRole('button', { name: 'Egy szín' }).click();
+  await dialog.getByRole('button', { name: 'Háttér: zöld' }).click();
+  await dialog.getByRole('button', { name: 'Nincs körvonal' }).click();
+  await expect(dialog.getByText('Megkeresem az embert a képen…')).toHaveCount(0, { timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Bélyegkép elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a bélyegkép' })).toBeVisible({ timeout: 30_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).click()]);
+  const path = info.outputPath('kep.jpg');
+  await download.saveAs(path);
+  const green = (r: number, g: number, b: number) => g > r + 40 && g > b;
+  expect(share(path, 0, '80:80:390:10', green)).toBeGreaterThan(0.95);
+  const faces = [20, 60, 100, 140, 180, 220, 260, 300].map((x) => share(path, 0, `60:80:${x}:80`, (r, g, b) => r > g + 15 && r > b + 15));
+  expect(Math.max(...faces)).toBeGreaterThan(0.7);
+});
+
+test('nézőpéldány és vélemények: kicsi videó az idővel, a megjegyzések utólagos vágás után is a helyükre kerülnek', async ({ page }, info) => {
+  await open(page, [join(import.meta.dirname, '../../public/minta.mp4')]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await page.getByRole('radio', { name: /Nézőpéldány/ }).check();
+  await page.getByRole('button', { name: 'Nézőpéldány elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 45_000 });
+  const path = await collect(page, info, 'minta-nezopeldany.mp4');
+  expect(await inspect(path)).toMatchObject({ width: 854, height: 480 });
+  if (hasFfmpeg) expect(share(path, 100, '60:30:30:25', (r, g, b) => Math.max(r, g, b) < 60 || Math.min(r, g, b) > 180)).toBeGreaterThan(0.9);
+  await page.keyboard.press('Escape');
+  // Az első két másodperc közben kikerül.
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.getByRole('button', { name: 'Eleje le' }).click();
+  await expect(page.locator('.time span')).toHaveText(/0:10,0/);
+  await useTool(page, 'Vélemények behozása');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('A megjegyzések').fill('Szia!\n0:01 halk\n0:07 - ez hosszú\nKati: 0:09 szuper');
+  await expect(dialog.getByRole('button', { name: 'A nézőpéldányét' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByText('1 sorhoz nincs idő')).toBeVisible();
+  await dialog.getByRole('button', { name: /jegyzet az idősávra/ }).click();
+  await page.getByRole('button', { name: 'Jegyzet módosítása: ez hosszú' }).click();
+  await expect(dialog.getByRole('button', { name: /^0:07,0.*Kati: szuper/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /halk/ })).toContainText('0:00,0');
+});
+
+test('német felirat: az átnézett angolból készül, külön fájlba', async ({ page }, info) => {
+  test.skip(info.project.name !== 'gep');
+  test.setTimeout(60_000);
+  await fakeSpeech(page, [{ text: 'Szép', from: 0.5, to: 0.9, sure: 1 }, { text: 'napot.', from: 1, to: 1.5, sure: 1 }]);
+  await open(page);
+  await useTool(page, 'Felirat');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await dialog.getByRole('button', { name: 'Leírom a videót' }).click();
+  await dialog.getByRole('button', { name: 'Felirat készítése' }).click();
+  await dialog.getByRole('button', { name: 'Német', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Az angolhoz' }).click();
+  await dialog.getByRole('button', { name: 'Letöltöm' }).first().click();
+  await dialog.getByRole('button', { name: 'Lefordítom angolra' }).click({ timeout: 10_000 });
+  await dialog.getByRole('textbox').first().fill('Have a nice day, and hit the like button!');
+  await dialog.getByRole('button', { name: 'Német', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Letöltöm' }).click();
+  await dialog.getByRole('button', { name: 'Lefordítom németre' }).click({ timeout: 10_000 });
+  await expect(dialog.getByText('1 sort sárgával megjelöltem: a „like” gombot gyakran félrefordítja.')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Angol hang' })).toHaveCount(0);
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Német feliratfájl letöltése (SRT)' }).click()]);
+  expect(file.suggestedFilename()).toBe('h264-aac-de.srt');
+  expect(readFileSync(await file.path(), 'utf8')).toMatch(/DE Have a nice day,\s+and hit the like button!/);
 });

@@ -1,7 +1,9 @@
 import type { Source } from '../model/types';
 import { grabber, reader } from '../media/lazy';
 import type { ThumbDesign } from '../model/thumbs';
+import { matteFrame } from '../matte/client';
 import { suggest } from './correction';
+import { cutPerson, hasPerson, type Mask } from './cutout';
 import { fitText } from './fit';
 import { paintTitle } from './titles';
 import { PictureRenderer } from './renderer';
@@ -32,8 +34,24 @@ export interface TextBox {
   free: { x: number; y: number };
 }
 
+const masks = new WeakMap<OffscreenCanvas, Promise<Mask>>();
+/** Az ember maszkja egy kockán; ugyanahhoz a kockához csak egyszer kell megkeresni. Nagy képnél is elég egy közepes méretűn. */
+export function maskOf(frame: OffscreenCanvas): Promise<Mask> {
+  let mask = masks.get(frame);
+  if (!mask) {
+    const small = new OffscreenCanvas(960, Math.max(2, Math.round((960 * frame.height) / frame.width)));
+    const context = small.getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(frame, 0, 0, small.width, small.height);
+    mask = matteFrame(small);
+    mask.catch(() => masks.delete(frame));
+    masks.set(frame, mask);
+  }
+  return mask;
+}
+
 /** A kész bélyegkép, és hogy hol vannak rajta a feliratok (a húzáshoz). */
-export async function composeThumbnail(frame: OffscreenCanvas, { texts, vivid, sign }: Pick<ThumbDesign, 'texts' | 'vivid' | 'sign'>): Promise<{ picture: OffscreenCanvas; boxes: TextBox[] }> {
+export async function composeThumbnail(frame: OffscreenCanvas, { texts, vivid, sign, person }: Pick<ThumbDesign, 'texts' | 'vivid' | 'sign' | 'person'>): Promise<{ picture: OffscreenCanvas; boxes: TextBox[] }> {
   const { width, height } = frame;
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d')!;
@@ -50,6 +68,10 @@ export async function composeThumbnail(frame: OffscreenCanvas, { texts, vivid, s
       context.drawImage(renderer.draw(frame, { ...correction, saturation: correction.saturation + 0.15 }), 0, 0);
       renderer.close();
     }
+  }
+  if (person) {
+    const mask = await maskOf(frame);
+    if (hasPerson(mask)) context.drawImage(cutPerson(canvas, mask, person), 0, 0);
   }
   if (sign) {
     const { canvas: image, x, y } = paintTitle({ style: 'sign', text: '', sub: '', color: sign.color, sign }, width, height);

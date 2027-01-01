@@ -117,7 +117,7 @@ export const toSaved = (id: string, { music: song, ...edits }: Project, sources:
   savedAt: Date.now(),
   time,
   ...edits,
-  music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
+  music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness, ...(song.ending && { ending: song.ending }) },
   sources: [...sources.values()].map(({ id: sourceId, name, file, duration, handle, turned, made, origin, footage }) => ({
     id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }), ...(turned && { turned }), ...(made && { made }), ...(origin && { origin }), ...(footage && { footage }),
   })),
@@ -209,7 +209,7 @@ export async function addVersion(projectId: string, { music: song, transcript: _
   if (auto && old.some((v) => v.at >= at)) return; // ez az állapot már megvan
   const version: Version = {
     id: newId(), projectId, at, name, auto, clips: edits.clips.length, length: totalDuration(edits.clips),
-    edits: { ...edits, music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness } },
+    edits: { ...edits, music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness, ...(song.ending && { ending: song.ending }) } },
   };
   const transaction = (await open()).transaction('versions', 'readwrite');
   transaction.objectStore('versions').put(version);

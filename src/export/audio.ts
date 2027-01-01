@@ -5,7 +5,7 @@ import {
 import { isEnhancing, prepareEnhancer, through, type AnalysisOptions, type Enhance } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
 import { planMusic, type MusicVolume, type Song, type SongWindow, type Speech } from '../audio/music';
-import { loopSong, measureSpeech, mixMusic } from '../audio/song';
+import { arrangeSong, loopSong, measureSpeech, mixMusic } from '../audio/song';
 import { limited, mixSounds, type SoundJob } from '../audio/mix';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
 import type { Range } from '../audio/silence';
@@ -99,7 +99,7 @@ export async function encodeAudio(
     const raw = renderPcm(segments, media, sampleRate);
     const own = enhancer ? through(enhancer.clean(raw), enhancer.stages()) : raw;
     const voice = sounds.length ? mixSounds(own, sounds, sampleRate) : own;
-    const mixed = songs.length > 0 ? songs.reduce((under, { audio, plan }) => mixMusic(under, loopSong(audio, sampleRate), plan, sampleRate), voice as AsyncIterable<Pcm>) : sounds.length || segments.some((s) => (s.gain ?? 1) > 1) ? limited(voice) : voice;
+    const mixed = songs.length > 0 ? songs.reduce((under, { audio, plan }) => mixMusic(under, plan.layout ? arrangeSong(audio, plan.layout, sampleRate) : loopSong(audio, sampleRate), plan, sampleRate), voice as AsyncIterable<Pcm>) : sounds.length || segments.some((s) => (s.gain ?? 1) > 1) ? limited(voice) : voice;
     for await (const [left, right] of mixed) {
       const data = new Float32Array(left.length * 2);
       data.set(left);

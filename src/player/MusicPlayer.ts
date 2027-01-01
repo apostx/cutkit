@@ -64,7 +64,11 @@ export class MusicPlayer {
       if (!el.paused) el.pause();
       return;
     }
-    const wanted = songPosition(song, time - plan.start);
+    const wanted = songPosition(song, time - plan.start, plan.layout);
+    if (wanted === null) {
+      if (!el.paused) el.pause();
+      return;
+    }
     if (el.readyState > 0 && !el.seeking && Math.abs(el.currentTime - wanted) > DRIFT) el.currentTime = wanted;
     if (el.paused) el.play().catch(() => {});
   }

@@ -26,6 +26,7 @@ import { WHOLE_VIEW, combine, isWhole, viewMatrix } from '../model/view';
 import { focusView, type PlacedFocus } from '../model/focus';
 import { warpTime, type WarpKind } from '../model/warp';
 import { drawBar, type ProgressBar } from '../picture/bar';
+import { drawStamp } from '../picture/stamp';
 import { drawFitted, hasBars } from '../picture/fill';
 import { behindMotion } from '../picture/behind';
 import { MattePainter, type MatteBack } from '../picture/matte';
@@ -72,6 +73,8 @@ export interface RunOptions {
   blurEdges?: boolean;
   /** Haladásjelző csík. */
   bar?: ProgressBar | null;
+  /** Nézőpéldány: az idő a képre írva. */
+  stamp?: boolean;
   /** Fokozatos tempóváltás, hang nélkül; az új időzítéssel kódolja újra. */
   warp?: WarpKind;
   /** Sima lassítás köztes kockákkal; csak egyetlen, néma darabnál. */
@@ -378,7 +381,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, grow: raster.grow, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const bar = options.bar ?? null;
-  const paper = titles.length || reel || bar ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
+  const paper = titles.length || reel || bar || options.stamp ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
   const covers = options.covers ?? [];
   const ghosts = options.ghosts?.length ? new GhostReel(options.ghosts, covers) : null;
@@ -482,6 +485,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     await reel?.draw(paper, sample.timestamp, width, height);
     drawTitles(paper, titles, sample.timestamp, width, height);
     if (bar) drawBar(paper, bar, sample.timestamp / duration, width, height);
+    if (options.stamp) drawStamp(paper, sample.timestamp, width, height);
     return paper.canvas as OffscreenCanvas;
   };
   const redraw = !!(renderer || portrait || paper || covers.length || ghosts || framed);

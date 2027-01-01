@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { MOST_TEXTS, MOST_THUMBS, THUMB_COLORS, copyDesign, isPlain, newDesign, newText, type ThumbDesign, type ThumbText } from '../model/thumbs';
+import { MOST_TEXTS, MOST_THUMBS, PERSON, THUMB_COLORS, copyDesign, isPlain, newDesign, newText, type ThumbDesign, type ThumbPerson, type ThumbText } from '../model/thumbs';
 import { anchor, locate } from '../model/timeline';
-import { composeThumbnail, type TextBox } from '../picture/thumbnail';
+import { hasPerson } from '../picture/cutout';
+import { composeThumbnail, maskOf, type TextBox } from '../picture/thumbnail';
 import { Icon } from './icons';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 import { THUMB_NAMES as NAMES, thumbFiles, thumbFrame } from './thumbFiles';
+
+const BACKS = [['#ffd23f', 'sárga'], ['#ff5a36', 'piros'], ['#2fc7a1', 'zöld'], ['#4aa8ff', 'kék'], ['#15212b', 'sötét']] as const;
 
 interface Props extends SaveProps {
   canPicture: boolean;
@@ -36,6 +39,9 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
   const [drawing, setDrawing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Az ember keresése a képen, és ha nem talált senkit. */
+  const [seeking, setSeeking] = useState(false);
+  const [alone, setAlone] = useState(false);
   /** Melyik kockáról készült a látható terv; léptetéskor a videó látszik helyette. */
   const [shown, setShown] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -43,6 +49,7 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
   const cache = useRef(new Map<string, OffscreenCanvas>());
 
   const change = (next: Partial<ThumbDesign>, merge?: string) => onDesigns(list.map((d) => (d.id === design.id ? { ...d, ...next } : d)), merge && `belyegkep ${design.id} ${merge}`);
+  const setPerson = (next: Partial<ThumbPerson>, merge?: string) => change({ person: { ...PERSON, ...design.person, ...next } }, merge);
   const setText = (id: string, next: Partial<ThumbText>, merge?: string) => change({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...next } : t)) }, merge && `${id} ${merge}`);
 
   const frameOf = async (spot: Pick<ThumbDesign, 'sourceId' | 'time'>, at: number, width: number) => {
@@ -68,7 +75,19 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
     }
     let stale = false;
     const timer = setTimeout(async () => {
-      const { picture, boxes: found } = await composeThumbnail(await frameOf(current, now, 960), current);
+      const frame = await frameOf(current, now, 960);
+      let result: Awaited<ReturnType<typeof composeThumbnail>>;
+      try {
+        if (current.person) setSeeking(true);
+        result = await composeThumbnail(frame, current);
+        if (!stale) setAlone(current.person ? !hasPerson(await maskOf(frame)) : false);
+      } catch (problem) {
+        if (!stale) setError((problem as Error).message);
+        return;
+      } finally {
+        if (!stale) setSeeking(false);
+      }
+      const { picture, boxes: found } = result;
       if (stale || !canvas.current) return;
       boxes.current = found;
       Object.assign(canvas.current, { width: picture.width, height: picture.height });
@@ -181,6 +200,39 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
           <input type="checkbox" checked={design.vivid} onChange={(e) => change({ vivid: e.target.checked })} />
           <span><strong>Élénkebb kép</strong><span>Világosabb, kontrasztosabb, színesebb.</span></span>
         </label>
+      )}
+      {canPicture && typeof CompressionStream !== 'undefined' && (
+        <label className="check">
+          <input type="checkbox" checked={!!design.person} onChange={(e) => { setError(null); change({ person: e.target.checked ? PERSON : undefined }); }} />
+          <span><strong>Kivágott alak</strong><span>Te elöl, mögötted más háttér. A gépeden fut; első alkalommal kb. 10 MB-ot letölt.</span></span>
+        </label>
+      )}
+      {design.person && (
+        <>
+          {seeking ? <p className="note" role="status">Megkeresem az embert a képen…</p> : alone && <p className="error" role="alert">Ezen a képkockán nem találok embert. Tekerj olyan pillanatra, ahol jól látszol.</p>}
+          <fieldset className="sizes">
+            <legend>Mi legyen mögötted</legend>
+            <button type="button" aria-pressed={design.person.back === 'blur'} onClick={() => setPerson({ back: 'blur' })}>Elmosva</button>
+            <button type="button" aria-pressed={design.person.back === 'dark'} onClick={() => setPerson({ back: 'dark' })}>Sötétítve</button>
+            <button type="button" aria-pressed={design.person.back.startsWith('#')} onClick={() => setPerson({ back: BACKS[0][0] })}>Egy szín</button>
+          </fieldset>
+          {design.person.back.startsWith('#') && (
+            <fieldset className="swatches">
+              <legend>Háttér színe</legend>
+              {BACKS.map(([hex, name]) => <button type="button" key={hex} aria-label={`Háttér: ${name}`} aria-pressed={design.person!.back === hex} style={{ background: hex }} onClick={() => setPerson({ back: hex })} />)}
+            </fieldset>
+          )}
+          <fieldset className="swatches">
+            <legend>Körvonal</legend>
+            <button type="button" className="none" aria-label="Nincs körvonal" aria-pressed={design.person.outline === null} onClick={() => setPerson({ outline: null })}><Icon name="close" size={18} /></button>
+            {THUMB_COLORS.map(([hex, name]) => <button type="button" key={hex} aria-label={`Körvonal: ${name}`} aria-pressed={design.person!.outline === hex} style={{ background: hex }} onClick={() => setPerson({ outline: hex })} />)}
+          </fieldset>
+          <label className="slide">
+            <span>Mekkora legyél</span>
+            <input type="range" min={1} max={1.8} step={0.05} value={design.person.scale} aria-valuetext={`${Math.round(design.person.scale * 100)}%`} onChange={(e) => setPerson({ scale: Number(e.target.value) }, 'alak')} />
+            <span className="mini-time">{Math.round(design.person.scale * 100)}%</span>
+          </label>
+        </>
       )}
       <section aria-labelledby="variants-title">
         <h3 id="variants-title">Változatok</h3>

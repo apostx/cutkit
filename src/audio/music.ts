@@ -1,6 +1,7 @@
 import { speedOf } from '../model/timeline';
 import { TARGET_LUFS, integratedLoudness } from './loudness';
 import { placedLength, type PlacedSegment } from './pcm';
+import { layoutEnding, layoutPosition, type SongLayout } from './ending';
 import { STEP, findSilences, seemsSpeech, type Range } from './silence';
 
 /** Hangerőfokozatok: LU a beszédhez képest, illetve LUFS, ha a videóban nincs beszéd. */
@@ -16,6 +17,8 @@ export interface Song {
   duration: number;
   /** Átlagos hangerő, LUFS. */
   loudness: number;
+  /** A szám vége a videó végére essen; `beats` az ütemei, hogy a vágás ritmusra menjen. */
+  ending?: { beats: number[] };
 }
 
 /** Hol beszélnek egy felvételben, annak saját idejében, és milyen hangosan. */
@@ -68,6 +71,8 @@ export interface MusicPlan {
   end: number;
   /** A zene erősítése egy adott pillanatban. */
   gainAt(time: number): number;
+  /** Ha a végéhez igazodik: melyik része mikor szól. */
+  layout?: SongLayout;
 }
 
 export const toGain = (db: number) => 10 ** (db / 20);
@@ -136,13 +141,19 @@ export function planMusic(
     }
     return ranges[low];
   };
+  const start = Math.max(own[0]?.from ?? Infinity, window.from);
+  const finish = own[own.length - 1]?.to ?? 0;
+  // Csak az igazodhat a videó végéhez, ami addig szól.
+  const layout = song.ending && window.to >= finish - 0.05 && finish - start > 2
+    ? layoutEnding(song.duration, song.ending.beats, finish - start, (time) => talk.some((t) => start + time > t.from + 0.3 && start + time < t.to - 0.3)) : undefined;
   return {
-    start: Math.max(own[0]?.from ?? Infinity, window.from),
+    start,
     end: window.to + CHANGE,
+    ...(layout && { layout }),
     gainAt(time) {
       const place = find(own, time, 0);
       if (!place || time < place.from || time < window.from || time > window.to + CHANGE) return 0;
-      const fade = smooth((time - place.from) / FADE_IN) * smooth((place.to - time) / Math.min(FADE_OUT, (place.to - place.from) / 2));
+      const fade = smooth((time - place.from) / FADE_IN) * smooth((place.to - time) / (layout && place.to === finish ? 0.05 : Math.min(FADE_OUT, (place.to - place.from) / 2)));
       const near = find(talk, time, HOLD + UP);
       let quiet = 0;
       if (near && time > near.from - EARLY - DOWN) {
@@ -155,4 +166,6 @@ export function planMusic(
 
 export const crossOf = (duration: number) => Math.min(CROSS, duration / 4);
 /** Ismétlődő zenénél a fájl melyik pontja szól. */
-export const songPosition = (song: Song, elapsed: number) => elapsed % (song.duration - crossOf(song.duration));
+export const loopPosition = (song: Song, elapsed: number) => elapsed % (song.duration - crossOf(song.duration));
+/** Ugyanez, akkor is, ha a zene a videó végéhez igazodik; null, amíg még nem szól. */
+export const songPosition = (song: Song, elapsed: number, layout?: SongLayout) => (layout ? layoutPosition(layout, elapsed) : loopPosition(song, elapsed));

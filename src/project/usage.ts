@@ -3,8 +3,8 @@ import { allItems, fileSizes, listProjects, madeOf } from './store';
 import { totalDuration } from '../model/timeline';
 
 /** A letölthető nagy részek mappái. */
-export type ModuleId = 'speech' | 'translator' | 'speaker';
-const FOLDERS: [RegExp, ModuleId][] = [[/^beszedfelismero-/, 'speech'], [/^fordito-/, 'translator'], [/^felolvaso-/, 'speaker']];
+export type ModuleId = 'speech' | 'translator' | 'german' | 'speaker';
+const FOLDERS: [RegExp, ModuleId][] = [[/^beszedfelismero-/, 'speech'], [/^fordito-/, 'translator'], [/^nemet-fordito-/, 'german'], [/^felolvaso-/, 'speaker']];
 const LARGE = 'nagy-reszek';
 
 export interface ProjectUsage {
@@ -51,7 +51,7 @@ async function cacheSize(wanted: (name: string) => boolean): Promise<number> {
 }
 
 export async function measureUsage(): Promise<Usage> {
-  const out: Usage = { modules: { speech: 0, translator: 0, speaker: 0 }, proxies: 0, projects: [], exports: 0, library: 0, app: 0, extras: 0, used: null, quota: null };
+  const out: Usage = { modules: { speech: 0, translator: 0, german: 0, speaker: 0 }, proxies: 0, projects: [], exports: 0, library: 0, app: 0, extras: 0, used: null, quota: null };
   const made = new Map<string, number>();
   try {
     for await (const handle of entries(await navigator.storage.getDirectory())) {

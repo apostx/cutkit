@@ -44,6 +44,8 @@ export interface ExportRequest {
   limit?: number;
   /** Csak a hang, kép nélkül. */
   soundOnly?: boolean;
+  /** Nézőpéldány, az idővel a képen. */
+  stamp?: boolean;
   smart: boolean;
   enhance: Enhance | null;
   picture: boolean;
@@ -150,7 +152,7 @@ async function chooseDestination({ fileName, estimate, segments, sources }: Expo
 }
 
 /** A mentés menete: célfájl, futás, folyamatjelzés, kész fájl. */
-export function useExport() {
+export function useExport(/** Elkészült egy nézőpéldány. */ onStamped?: (segments: Segment[]) => void) {
   const running = useRef<RunningExport | null>(null);
   const [stage, setStage] = useState<Stage>({ name: 'setup' });
 
@@ -221,6 +223,7 @@ export function useExport() {
       });
       running.current = job;
       const file = await job.result;
+      if (request.stamp) onStamped?.(request.segments);
       const { limit, precise } = request;
       const bytes = (file ?? (destination.kind === 'file' ? await destination.handle.getFile() : null))?.size ?? 0;
       if (limit && precise && bytes > limit && attempt < 4) {
