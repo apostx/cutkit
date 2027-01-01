@@ -13,7 +13,7 @@ interface Props {
   onClose: () => void;
 }
 
-const KINDS: [Dissolve['kind'], string][] = [['cross', 'Egymásba úszik'], ['black', 'Feketén át']];
+const KINDS: [Dissolve['kind'], string][] = [['cross', 'Egymásba úszik'], ['black', 'Feketén át'], ['slide', 'Oldalra csúszik'], ['zoom', 'Közelítve'], ['whip', 'Gyors elrántás']];
 
 export function DissolveDialog({ between: [a, b], many, value, onSave, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -27,11 +27,11 @@ export function DissolveDialog({ between: [a, b], many, value, onSave, onClose }
   return (
     <dialog ref={dialog} className="sheet" aria-labelledby="dissolve-title" onClose={onClose}>
       <div className="sheet-head">
-        <h2 id="dissolve-title">Átúszás</h2>
+        <h2 id="dissolve-title">Átmenet</h2>
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
       <p className="between"><strong>{a}</strong><Icon name="right" size={20} /><strong>{b}</strong></p>
-      <fieldset className="sizes">
+      <fieldset className="sizes corners">
         <legend>Hogyan</legend>
         {KINDS.map(([kind, label]) => <button type="button" key={kind} aria-pressed={draft.kind === kind} onClick={() => setDraft({ ...draft, kind })}>{label}</button>)}
       </fieldset>

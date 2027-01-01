@@ -37,7 +37,10 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Színstílusok:** hat kész stílus; a lejátszó és a mentés ugyanazt a számítást használja
 - **Sebesség:** egy darab 0,25×-től 8×-ig. Gyorsítva 2×-ig a beszéd hangmagassága megmarad, fölötte és lassítva a darab néma. Gyors mentésnél csak az érintett rész kódolódik újra
 - **Fokozatos tempó:** a darab lágyan gyorsul vagy lassul (négyféle ív), hang nélkül, új másolatként
-- **Átúszás:** két jelenet egymásba vagy feketén át vált, a videó hossza nem változik
+- **Átmenetek:** két jelenet egymásba úszik, feketén át vált, oldalra csúszik, közelítve lép át vagy gyorsan elrántja a képet; a videó hossza nem változik, és gyors mentéssel is megy
+- **Felvételek összeszínezése:** egy kiválasztott felvételhez igazítja a többi fehéregyensúlyát, élénkségét, kontrasztját és világosságát. Próbán, szándékosan elrontott valódi felvételeken a színeltérés (CIE ΔE) a legrosszabb esetben (túl meleg kép) átlagosan 17,5-ről 3,7-re csökkent
+- **Szemcsés kép tisztítása:** az álló részeken több kocka átlagából, a mozgókon térben simítva; a zaj erősségét magától méri. Próbán, két valódi felvételre tett erős zajjal a PSNR 26-ról 30–33 dB-re nőtt
+- **Osztott képernyő:** két–négy videó vagy fotó egymás mellett, vagy előtte-utána csúszkával
 - **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**

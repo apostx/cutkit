@@ -3,7 +3,7 @@ import type { IconName } from './icons';
 
 export type ToolId =
   | 'check' | 'leftovers' | 'overview' | 'note' | 'copy' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'pace' | 'text' | 'speed' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
-  | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'look' | 'insert' | 'cover' | 'logo'
+  | 'title' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
 
@@ -49,7 +49,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'reverse', icon: 'reverse', name: 'Visszafelé', about: 'A kijelölt darab hátulról előre megy, hang nélkül.' },
       { id: 'left', icon: 'left', name: 'Előrébb', about: 'A kijelölt darabot eggyel előrébb teszi.' },
       { id: 'right', icon: 'right', name: 'Hátrébb', about: 'A kijelölt darabot eggyel hátrébb teszi.' },
-      { id: 'dissolve', icon: 'dissolve', name: 'Átúszás', about: 'Két jelenet lágyan vált át egymásba.' },
+      { id: 'dissolve', icon: 'dissolve', name: 'Átmenet', about: 'Két jelenet átúszik, átcsúszik vagy közelítve lép át egymásba.' },
     ],
   },
   {
@@ -67,6 +67,9 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'steady', icon: 'steady', name: 'Remegés elsimítása', short: 'Remegés', about: 'Kézből vett, rázkódó felvételt nyugtat meg.' },
       { id: 'matte', icon: 'matte', name: 'Háttér elmosása', short: 'Elmosás', about: 'A beszélő éles marad, mögötte a háttér elmosódik vagy kicserélődik, zöld vászon nélkül.' },
       { id: 'green', icon: 'green', name: 'Zöld háttér cseréje', short: 'Háttér', about: 'A zöld vagy kék vászon helyére színt vagy képet tesz.' },
+      { id: 'grade', icon: 'grade', name: 'Felvételek összeszínezése', short: 'Színez', about: 'Két kamera vagy két nap képe egyforma színű lesz.' },
+      { id: 'grain', icon: 'grain', name: 'Szemcsés kép tisztítása', short: 'Szemcse', about: 'Este, kevés fényben vett felvétel „hangyás” képzaját csökkenti.' },
+      { id: 'split', icon: 'splitscreen', name: 'Osztott képernyő', short: 'Osztott', about: 'Két–négy videó egymás mellett, vagy előtte-utána csúszkával.' },
       { id: 'look', icon: 'look', name: 'Színstílus', short: 'Színek', about: 'Meleg, hideg, fakó film, fekete-fehér és társaik.' },
       { id: 'record', icon: 'screen', name: 'Képernyőfelvétel', short: 'Képernyő', about: 'Felveszi, amit a gépeden mutatsz, a kamerád képével a sarokban.' },
       { id: 'insert', icon: 'insert', name: 'Kép vagy videó a képre', short: 'Bevágás', about: 'Fotót vagy másik videót mutat, miközben a hangod megy tovább.' },

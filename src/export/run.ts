@@ -17,7 +17,10 @@ import { cropAt, cropWindow, type Crop } from '../model/shorts';
 import { coverCanvas, coversAt } from '../picture/covers';
 import { splitPainted } from '../model/titles';
 import { drawTitles, toImage, type TitleRaster } from '../picture/titles';
-import { lookOf } from '../model/looks';
+import { IDENTITY, combineGrades, inverseGrade, type Matrix34 } from '../model/grade';
+import { lookOf, type Look } from '../model/looks';
+import { GrainCleaner, type GrainStrength } from '../picture/grain';
+import { SplitReel, type SplitJob } from './split';
 import { WHOLE_VIEW, combine, isWhole, viewMatrix } from '../model/view';
 import { focusView, type PlacedFocus } from '../model/focus';
 import { warpTime, type WarpKind } from '../model/warp';
@@ -72,6 +75,12 @@ export interface RunOptions {
   soundOnly?: boolean;
   /** Az ember mögötti háttér elmosása vagy cseréje. */
   matte?: MatteJob | null;
+  /** Szemcsés kép tisztítása. */
+  grain?: GrainStrength | null;
+  /** Osztott képernyő. */
+  split?: SplitJob | null;
+  /** Felvételenként az összeszínezés mátrixa. */
+  grades?: Record<string, Matrix34> | null;
   /** Okos mentés: csak a vágások körüli kockákat kódolja újra, a többit másolja. */
   smart?: boolean;
   enhance?: Enhance | null;
@@ -110,6 +119,8 @@ export interface MatteJob {
   height: number;
   back: MatteBack;
 }
+
+export type { SplitJob };
 
 export interface KeyJob extends KeySettings {
   back: ImageBitmap;
@@ -314,9 +325,23 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const portrait = crop ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   if (portrait) portrait.imageSmoothingQuality = 'high';
   const look = lookOf(options.look ?? null);
-  const renderer = correction || look || (view && !portrait) ? new PictureRenderer(width, height) : null;
-  const { steady, key, matte } = options;
+  const grades = options.grades && Object.keys(options.grades).length > 0 ? options.grades : null;
+  /** Darabonként a színstílus és az összeszínezés együtt. */
+  const styles = new Map<string, Look | null>();
+  const styleOf = ({ sourceId, fixed }: PlacedSegment): Look | null => {
+    if (fixed) return null;
+    const grade = grades?.[sourceId];
+    if (!grade) return look;
+    let style = styles.get(sourceId);
+    if (!style) styles.set(sourceId, style = { id: sourceId, name: '', matrix: look ? combineGrades(look.matrix, grade) : grade });
+    return style;
+  };
+  const renderer = correction || look || grades || (view && !portrait) ? new PictureRenderer(width, height) : null;
+  const { steady, key, matte, grain, split } = options;
   let matter: MattePainter | null = null;
+  let cleaner: GrainCleaner | null = null;
+  const parts = split ? new SplitReel(split, duration) : null;
+  let recolorer: PictureRenderer | null = null;
   const focuses = options.focuses ?? [];
   const ratios = new Map<string, number>();
   if (options.blurEdges && !crop) {
@@ -326,7 +351,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       if (hasBars(ratio, width, height)) ratios.set(sourceId, ratio);
     }
   }
-  const framed = !!steady || !!key || !!matte || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
+  const framed = !!steady || !!key || !!matte || !!grain || !!split || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
   let keyer: KeyPainter | null = null;
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
@@ -352,8 +377,14 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       plain.drawImage(blurred.canvas, 0, 0);
     }
     coverCanvas(plain, coversAt(covers, sample.timestamp, w, h));
-    await ghosts?.draw(plain, sample.timestamp, w, h);
+    await ghosts?.draw(plain, sample.timestamp, w, h, !grades ? undefined : (image, sourceId) => {
+      const [here, there] = [grades[placed[part].sourceId] ?? IDENTITY, grades[sourceId] ?? IDENTITY];
+      if (here === there) return image;
+      recolorer ??= new PictureRenderer(w, h);
+      return recolorer.draw(image, NEUTRAL, WHOLE, { id: '', name: '', matrix: combineGrades(inverseGrade(here), there) });
+    });
     if (!framed) return plain.canvas;
+    if (grain) return (cleaner ??= new GrainCleaner(w, h, grain)).draw(plain.canvas);
     if (straight?.canvas.width !== w || straight.canvas.height !== h) straight = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
     if (steady) {
       const { start, outStart } = placed[part];
@@ -363,6 +394,11 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
       const own = placed[part].view;
       if (near) drawMoved(straight, plain.canvas, combine(viewMatrix(near, w, h), viewMatrix(own ?? WHOLE_VIEW, w, h)), w, h);
       else drawView(straight, plain.canvas, own, w, h);
+    }
+    if (parts) {
+      plain.drawImage(straight.canvas, 0, 0);
+      await parts.draw(straight, plain.canvas, sample.timestamp, w, h);
+      return straight.canvas;
     }
     if (matte) {
       const { start, outStart } = placed[part];
@@ -377,7 +413,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     return keyer.draw(straight.canvas, key);
   };
   const picturize = (sample: VideoSample, covered: OffscreenCanvas | null): OffscreenCanvas => {
-    const style = placed[part].fixed ? null : look;
+    const style = styleOf(placed[part]);
     if (portrait && crop!.fit) {
       const { displayWidth: w, displayHeight: h } = sample;
       drawFitted(portrait, covered!, w, h, width, height);
@@ -470,4 +506,5 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   await follow(Infinity);
   await reel?.close();
   await ghosts?.close();
+  await parts?.close();
 }

@@ -54,3 +54,6 @@ export async function openSong(file: Blob): Promise<{ input: Input; audio: Input
 
 /** Kicsinyített képek és a kulcskockák helye, a filmszalaghoz. */
 export const pictures = (video: InputVideoTrack, height: number) => ({ canvases: new CanvasSink(video, { height }), packets: new EncodedPacketSink(video) });
+
+/** Teljes méretű képkockák sorban. */
+export const fullFrames = (video: InputVideoTrack) => new CanvasSink(video, { poolSize: 2 });

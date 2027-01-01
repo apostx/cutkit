@@ -1,4 +1,5 @@
 import { createContext, useEffect, useRef, useState } from 'react';
+import { PLAIN_TINT, combineGrades, type Tint } from '../model/grade';
 import { LOOKS, lookOf, svgMatrix } from '../model/looks';
 import type { Clip, Source } from '../model/types';
 import { NEUTRAL } from '../picture/correction';
@@ -8,14 +9,18 @@ import { drawView } from '../picture/view';
 import { Icon } from './icons';
 
 /** A videó színstílusa; a kis lejátszók is ebből tudják. */
-export const LookContext = createContext<string | null>(null);
+export const LookContext = createContext<Tint>(PLAIN_TINT);
 
 /** A stílusok CSS-szűrőként: ugyanaz a számítás, mint a mentésben. Egyszer kell az oldalon lennie. */
-export function LookFilters() {
+export function LookFilters({ tint: { look, grades } }: { tint: Tint }) {
+  const style = lookOf(look);
   return (
     <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
       {LOOKS.map((look) => (
         <filter key={look.id} id={`look-${look.id}`} colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values={svgMatrix(look)} /></filter>
+      ))}
+      {Object.entries(grades).map(([id, grade]) => (
+        <filter key={id} id={`grade-${id}`} colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values={svgMatrix({ id, name: '', matrix: style ? combineGrades(style.matrix, grade) : grade })} /></filter>
       ))}
     </svg>
   );

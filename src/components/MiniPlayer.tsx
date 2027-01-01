@@ -8,6 +8,7 @@ import { CoverLayer } from '../player/CoverLayer';
 import { PreviewPlayer } from '../player/PreviewPlayer';
 import { SoundPlayer } from '../player/SoundPlayer';
 import { Icon } from './icons';
+import { PLAIN_TINT } from '../model/grade';
 import { LookContext } from './Looks';
 
 export interface MiniPlayerHandle {
@@ -103,9 +104,9 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
       player.current?.seek(t);
     },
   }), []);
-  const look = useContext(LookContext);
+  const tint = useContext(LookContext);
   const shown = useMemo(() => (raw ? clips.map(({ view: _, ...clip }) => clip) : clips), [clips, raw]);
-  useEffect(() => player.current?.setTimeline(shown, sources, start.current, NO_ZOOM, raw ? null : look), [shown, sources, look, raw]);
+  useEffect(() => player.current?.setTimeline(shown, sources, start.current, NO_ZOOM, raw ? PLAIN_TINT : tint), [shown, sources, tint, raw]);
 
   return (
     <div className="mini">

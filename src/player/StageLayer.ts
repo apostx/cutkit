@@ -1,5 +1,5 @@
 import type { PlacedCover } from '../model/covers';
-import { ghostAlpha, type Ghost } from '../model/dissolves';
+import { ghostMotion, type Ghost } from '../model/dissolves';
 import type { PlacedInsert } from '../model/inserts';
 import type { Logo } from '../model/logo';
 import type { PlacedTitle, Still } from '../model/titles';
@@ -183,8 +183,9 @@ export class StageLayer {
         coverCanvas(paper, coversAt(covers, ghost.coverAt, width, height));
       }
       if (picture || !ghost.sourceId) {
-        context.globalAlpha = ghostAlpha(ghost, time);
-        context.drawImage(paper.canvas, 0, 0);
+        const { alpha, ghost: { x, scale } } = ghostMotion(ghost, time);
+        context.globalAlpha = alpha;
+        context.drawImage(paper.canvas, x * width + (width * (1 - scale)) / 2, (height * (1 - scale)) / 2, width * scale, height * scale);
         context.globalAlpha = 1;
       }
     }

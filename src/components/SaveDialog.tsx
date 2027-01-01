@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
+import type { Matrix34 } from '../model/grade';
 import type { MusicTrack } from '../export/audio';
 import type { Chapters } from '../model/chapters';
 import { formatBytes, formatRemaining } from '../model/format';
@@ -55,6 +56,8 @@ export interface SaveProps {
   onFollow: (follow: Project['follow']) => void;
   /** Színstílus. */
   look: string | null;
+  /** Felvételenként az összeszínezés. */
+  grades: Record<string, Matrix34>;
   focuses: PlacedFocus[];
   /** A kész videó mérete, és hogy a más alakú darabok széle elmosott legyen-e. */
   size: { width: number; height: number };

@@ -2,6 +2,7 @@ import type { Turn } from '../media/turn';
 import { NO_CHAPTERS, type Chapters } from './chapters';
 import type { Cover } from './covers';
 import type { Insert } from './inserts';
+import type { Matrix34 } from './grade';
 import type { Logo } from './logo';
 import type { Note } from './notes';
 import type { Focus } from './focus';
@@ -60,6 +61,8 @@ export interface Project {
   faces: FaceMap;
   /** Színstílus a teljes videón, az intró és az outró kivételével; a LOOKS egyike. */
   look: string | null;
+  /** Felvételenként az összeszínezés mátrixa. */
+  grades: Record<string, Matrix34>;
   /** Milyen arányú a kivágott részlet. */
   format: ShortFormat;
   /** A Shorts kerete magától követi az arcot; `picks` akiket előnyben részesít, a legutóbb választott elöl. */
@@ -91,7 +94,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], showSubtitles: false, faces: NO_FACES, look: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 

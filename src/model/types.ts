@@ -58,9 +58,9 @@ export interface Clip {
   slip?: number;
 }
 
-/** Egymásba úszás, vagy elsötétülés és kivilágosodás. */
+/** Egymásba úszás, elsötétülés és kivilágosodás, oldalra csúszás, közelítve átlépés, vagy gyors elrántás. */
 export interface Dissolve {
-  kind: 'cross' | 'black';
+  kind: 'cross' | 'black' | 'slide' | 'zoom' | 'whip';
   length: number;
 }
 

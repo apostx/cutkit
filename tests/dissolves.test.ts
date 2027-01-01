@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placeSound, sliceSound } from '../src/audio/pcm';
 import { frameTiming } from '../src/export/retime';
-import { ghostAlpha, nearestCut, placeDissolves, setDissolve } from '../src/model/dissolves';
+import { ghostAlpha, ghostMotion, nearestCut, placeDissolves, setDissolve } from '../src/model/dissolves';
 import { logoRange } from '../src/model/logo';
 import { clipLength, isMuted, removeRanges, split, toSegments, totalDuration } from '../src/model/timeline';
 import type { Clip, Dissolve } from '../src/model/types';
@@ -63,4 +63,25 @@ describe('lassítás', () => {
 it('a logó az intrón és az outrón nem látszik', () => {
   expect(logoRange([clip(0, 5, { fixed: 'intro' }), clip(0, 10), clip(20, 30), clip(0, 4, { fixed: 'outro' })])).toEqual({ from: 5, to: 25 });
   expect(logoRange([clip(0, 5, { fixed: 'intro' })])).toBeNull();
+});
+
+describe('mozgó átmenetek', () => {
+  it('csúszásnál a két kép szélei végig összeérnek, és a közepén folytonos', () => {
+    for (const kind of ['slide', 'whip'] as const) {
+      const [a, b] = placeDissolves([clip(0, 10), clip(20, 30, { dissolve: { kind, length: 1 } })]);
+      for (const t of [9.5, 9.7, 9.99]) expect(ghostMotion(a, t).ghost.x - ghostMotion(a, t).base.x).toBeCloseTo(1);
+      for (const t of [10, 10.2, 10.49]) expect(ghostMotion(b, t).base.x - ghostMotion(b, t).ghost.x).toBeCloseTo(1);
+      expect(ghostMotion(a, 9.5).base.x).toBeCloseTo(0);
+      expect(ghostMotion(a, 9.9999).base.x).toBeCloseTo(ghostMotion(b, 10).ghost.x, 2);
+      expect(ghostMotion(b, 10.5).base.x).toBeCloseTo(0);
+    }
+  });
+  it('közelítésnél a távozó kép nő és elhalványul, a következő egy helyben áll', () => {
+    const [a, b] = placeDissolves([clip(0, 10), clip(20, 30, { dissolve: { kind: 'zoom', length: 1 } })]);
+    expect(ghostMotion(a, 9.5)).toMatchObject({ alpha: 0, base: { scale: 1 } });
+    expect(ghostMotion(b, 10).alpha).toBeCloseTo(0.5);
+    expect(ghostMotion(b, 10.5)).toMatchObject({ alpha: 0, base: { x: 0, scale: 1 } });
+    expect(ghostMotion(b, 10.3).ghost.scale).toBeGreaterThan(ghostMotion(a, 9.8).base.scale);
+    expect(b.base).toEqual({ sourceId: 'a', start: 20, speed: 1 });
+  });
 });

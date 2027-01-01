@@ -278,7 +278,7 @@ export function Timeline(props: Props) {
               );
             })}
             {clips.map((clip, i) => i > 0 && clip.dissolve && (
-              <button type="button" key={`d${clip.id}`} className="tl-dissolve" aria-label={`Átúszás módosítása a ${i + 1}. darab előtt`}
+              <button type="button" key={`d${clip.id}`} className="tl-dissolve" aria-label={`Átmenet módosítása a ${i + 1}. darab előtt`}
                 style={{ left: pad + clipStart(clips, i) * pps }} onPointerDown={(e) => e.stopPropagation()} onClick={() => onDissolve(i)}><Icon name="dissolve" size={16} /></button>
             ))}
             {!centered && clips.length > 0 && (

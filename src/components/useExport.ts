@@ -8,7 +8,8 @@ import { formatBytes } from '../model/format';
 import { clipLength, mainSourceId } from '../model/timeline';
 import type { Segment, Source } from '../model/types';
 import type { PlacedCover } from '../model/covers';
-import { placeDissolves } from '../model/dissolves';
+import type { Matrix34 } from '../model/grade';
+import { isMoving, placeDissolves } from '../model/dissolves';
 import type { PlacedLogo } from '../model/logo';
 import type { PlacedInsert } from '../model/inserts';
 import { duckOf, type PlacedSound } from '../model/sounds';
@@ -48,6 +49,7 @@ export interface ExportRequest {
   picture: boolean;
   zoom: Zoom | null;
   look: string | null;
+  grades: Record<string, Matrix34>;
   focuses: PlacedFocus[];
   blurEdges: boolean;
   bar: ProgressBar | null;
@@ -191,7 +193,7 @@ export function useExport() {
         }), ...(request.logo ? [{
           ...request.logo.range, place: request.logo.place, start: 0, still: true, logo: request.logo, file: request.sources.get(request.logo.mediaId)!.file,
         }] : [])],
-        ghosts: placeDissolves(segments).map((ghost) => ({ ...ghost, file: ghost.sourceId ? request.sources.get(ghost.sourceId)!.file : null })),
+        ghosts: placeDissolves(segments).map((ghost) => ({ ...ghost, file: ghost.sourceId ? request.sources.get(ghost.sourceId)!.file : null, ...(isMoving(ghost) && { baseFile: request.sources.get(ghost.base.sourceId)!.file }) })),
         sounds: [...request.sounds.map(({ from, to, item }) => (
           { from, to, start: item.start, file: request.sources.get(item.mediaId)!.file, gain: item.gain, duck: duckOf(item) })),
         ...request.inserts.filter(({ insert }) => insert.sound).map(({ from, to, insert: { mediaId, start } }) => (

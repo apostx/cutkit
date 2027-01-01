@@ -42,7 +42,7 @@ function outside(ranges: readonly Range[], total: number): Range[] {
   return out;
 }
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, transcript, onWrite, spokenColor, onSpokenColor, captionStyle, onCaptionStyle, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, grades, transcript, onWrite, spokenColor, onSpokenColor, captionStyle, onCaptionStyle, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -168,7 +168,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       covers: sliceRange(covers, range.from, range.to).map((c) => ({ ...c, path: shiftPath(c.path, range.from) })),
       sounds: sliceRange(sounds, range.from, range.to),
       logo: logo && { ...logo, range: { from: logo.range.from - range.from, to: logo.range.to - range.from } },
-      zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null, look,
+      zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null, look, grades,
       focuses: sliceRange(focuses, range.from, range.to), blurEdges: false, bar,
       precise: { ...output, bitrate: rate, crop: { x: range.x, ratio: shape.ratio, ...(fit && { fit }), ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
     };

@@ -1,7 +1,7 @@
 import { VideoSampleSink, type Input, type VideoSample } from 'mediabunny';
 import { openMedia } from '../media/open';
 import type { PlacedCover } from '../model/covers';
-import { ghostAlpha, type Ghost } from '../model/dissolves';
+import { ghostMotion, isMoving, type Ghost, type GhostMotion, type Shift } from '../model/dissolves';
 import type { InsertPlace } from '../model/inserts';
 import type { Logo } from '../model/logo';
 import { coverCanvas, coversAt } from '../picture/covers';
@@ -27,10 +27,12 @@ export interface InsertJob {
 /** Átúszás a mentéshez. */
 export interface GhostJob extends Ghost {
   file: File | null;
+  /** Mozgó átmenetnél az alatta menő felvétel fájlja, a gyors mentéshez. */
+  baseFile?: File;
 }
 
 /** Egy bevágott videó kockái, sorban előre olvasva. */
-class Film {
+export class Film {
   private frames: AsyncGenerator<VideoSample, void, unknown> | null = null;
   private current: VideoSample | null = null;
   private next: VideoSample | null = null;
@@ -149,15 +151,30 @@ export class InsertReel {
   }
 }
 
+const BLUR_STEPS = 9;
+/** Eltolt, nagyított, és ha kell, oldalirányban elmosott kép. */
+function drawShifted(context: OffscreenCanvasRenderingContext2D, image: OffscreenCanvas, { x, scale }: Shift, blur: number, alpha: number, width: number, height: number) {
+  const steps = blur * width > 2 ? BLUR_STEPS : 1;
+  for (let i = 0; i < steps; i++) {
+    const offset = steps > 1 ? (i / (steps - 1) - 0.5) * blur * width : 0;
+    // Egymásra rajzolva az n. réteg 1/n súllyal kerül fel: így minden példány egyformán számít.
+    context.globalAlpha = alpha / (i + 1);
+    context.drawImage(image, x * width + (width * (1 - scale)) / 2 + offset, (height * (1 - scale)) / 2, width * scale, height * scale);
+  }
+  context.globalAlpha = 1;
+}
+
 /** Az átúszások derengő képei. A felvételhez tartoznak, tehát a közelítés és a kivágás előtt kerülnek a képre. */
 export class GhostReel {
   private readonly films = new Map<GhostJob, Film>();
+  private readonly bases = new Map<GhostJob, Film>();
   private paper: OffscreenCanvasRenderingContext2D | null = null;
+  private under: OffscreenCanvasRenderingContext2D | null = null;
 
   constructor(private readonly items: readonly GhostJob[], private readonly covers: readonly PlacedCover[]) {}
 
   /** Az épp derengő kép teljes méretben; üres, ha most nincs átúszás. */
-  private async shown(time: number, width: number, height: number): Promise<{ canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D; alpha: number } | null> {
+  private async shown(time: number, width: number, height: number): Promise<{ canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D; motion: GhostMotion; item: GhostJob } | null> {
     let found: GhostJob | null = null;
     for (const item of this.items) {
       if (time >= item.from && time < item.to) found = item;
@@ -177,27 +194,59 @@ export class GhostReel {
       if (picture) paintWhole(context, picture, width, height);
       coverCanvas(context, coversAt(this.covers, found.coverAt, width, height));
     }
-    return { canvas: context.canvas, context, alpha: ghostAlpha(found, time) };
+    return { canvas: context.canvas, context, motion: ghostMotion(found, time), item: found };
   }
 
-  async draw(target: OffscreenCanvasRenderingContext2D, time: number, width: number, height: number) {
+  /** Üres lap az alsó képnek. */
+  private sheet(width: number, height: number): OffscreenCanvasRenderingContext2D {
+    if (this.under?.canvas.width !== width || this.under.canvas.height !== height) this.under = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
+    this.under.fillStyle = '#000';
+    this.under.fillRect(0, 0, width, height);
+    return this.under;
+  }
+
+  /** `recolor` a másik felvétel kockáját a mostani színeihez igazítja, mert a kettőt utána együtt javítjuk. */
+  async draw(target: OffscreenCanvasRenderingContext2D, time: number, width: number, height: number, recolor?: (canvas: OffscreenCanvas, sourceId: string) => OffscreenCanvas) {
     const ghost = await this.shown(time, width, height);
     if (!ghost) return;
-    target.globalAlpha = ghost.alpha;
-    target.drawImage(ghost.canvas, 0, 0);
-    target.globalAlpha = 1;
+    const { motion, item } = ghost;
+    if (isMoving(item)) {
+      const base = this.sheet(width, height);
+      base.drawImage(target.canvas, 0, 0);
+      target.fillStyle = '#000';
+      target.fillRect(0, 0, width, height);
+      drawShifted(target, base.canvas, motion.base, motion.blur, 1, width, height);
+    }
+    drawShifted(target, recolor && item.sourceId ? recolor(ghost.canvas, item.sourceId) : ghost.canvas, motion.ghost, motion.blur, motion.alpha, width, height);
   }
 
   async rasters(time: number, width: number, height: number): Promise<TitleRaster[]> {
     const ghost = await this.shown(time, width, height);
     if (!ghost) return [];
+    const { motion, item } = ghost;
+    if (isMoving(item) && item.baseFile) {
+      // A mozgó átmenetnél az alsó kép is elmozdul, ezért a két felvételből együtt rakjuk össze a teljes kockát.
+      let film = this.bases.get(item);
+      if (!film) this.bases.set(item, film = new Film(item.baseFile));
+      const picture = await film.at(item.base.start + (time - item.from) * item.base.speed);
+      const clean = new OffscreenCanvas(width, height).getContext('2d')!;
+      if (picture) paintWhole(clean, picture, width, height);
+      coverCanvas(clean, coversAt(this.covers, time, width, height));
+      const paper = this.sheet(width, height);
+      drawShifted(paper, clean.canvas, motion.base, motion.blur, 1, width, height);
+      drawShifted(paper, ghost.canvas, motion.ghost, motion.blur, motion.alpha, width, height);
+      const { data } = paper.getImageData(0, 0, width, height);
+      return [{ from: -Infinity, to: Infinity, still: true, x: 0, y: 0, width, height, data: data as Uint8ClampedArray<ArrayBuffer> }];
+    }
     const { data } = ghost.context.getImageData(0, 0, width, height);
-    return [{ from: -Infinity, to: Infinity, still: true, opacity: ghost.alpha, x: 0, y: 0, width, height, data: data as Uint8ClampedArray<ArrayBuffer> }];
+    return [{ from: -Infinity, to: Infinity, still: true, opacity: motion.alpha, x: 0, y: 0, width, height, data: data as Uint8ClampedArray<ArrayBuffer> }];
   }
 
   private async drop(item: GhostJob) {
-    await this.films.get(item)?.close();
-    this.films.delete(item);
+    for (const films of [this.films, this.bases]) {
+      await films.get(item)?.close();
+      films.delete(item);
+    }
   }
 
   async close() {

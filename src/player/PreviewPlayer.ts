@@ -2,7 +2,9 @@ import { isPhone } from '../device';
 import { clipStart, gainOf, isMuted, locate, speedOf, totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { WHOLE_VIEW, combine, isWhole, viewMatrix, type View } from '../model/view';
+import { ghostMotion, isMoving, type Ghost } from '../model/dissolves';
 import { focusView, type PlacedFocus } from '../model/focus';
+import { PLAIN_TINT, type Tint } from '../model/grade';
 import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 
 interface Slot {
@@ -50,8 +52,11 @@ export class PreviewPlayer {
   private zoom: Zoom = NO_ZOOM;
   /** Színstílus; az intrót és az outrót nem érinti. */
   private look: string | null = null;
+  /** Ezekhez a felvételekhez saját, összeszínezett szűrő van. */
+  private graded: Tint['grades'] = {};
   private plan: boolean[] = [];
   private near: readonly PlacedFocus[] = [];
+  private moving: readonly Ghost[] = [];
   private readonly resize = new ResizeObserver(() => this.slots.forEach((slot) => this.frame(slot)));
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
@@ -144,9 +149,15 @@ export class PreviewPlayer {
     this.frame(this.slots[this.active]);
   }
 
+  /** Átmenetek, amelyek közben a videó képe is elmozdul. */
+  set ghosts(placed: readonly Ghost[]) {
+    this.moving = placed.filter(isMoving);
+    this.frame(this.slots[this.active]);
+  }
+
   /** Szól, hol tart; előtte a mozgó ráközelítést is a helyére teszi. */
   private report() {
-    if (this.near.length > 0) this.frame(this.slots[this.active]);
+    if (this.near.length > 0 || this.moving.length > 0) this.frame(this.slots[this.active]);
     this.onTime(this.time);
   }
 
@@ -159,9 +170,10 @@ export class PreviewPlayer {
     return this.playing;
   }
 
-  setTimeline(clips: readonly Clip[], sources: Map<string, Source>, time: number, zoom: Zoom, look: string | null = null) {
+  setTimeline(clips: readonly Clip[], sources: Map<string, Source>, time: number, zoom: Zoom, { look, grades }: Tint = PLAIN_TINT) {
     this.clips = clips;
     this.look = look;
+    this.graded = grades;
     this.zoom = zoom;
     this.plan = zoom.on ? zoomPlan(clips) : [];
     this.sources = sources;
@@ -346,7 +358,7 @@ export class PreviewPlayer {
     this.loudness(slot, this.slots.indexOf(slot));
     slot.zoomed = this.plan[index] ?? false;
     slot.view = clip.view;
-    slot.el.style.filter = this.look && !clip.fixed ? `url(#look-${this.look})` : '';
+    slot.el.style.filter = clip.fixed ? '' : this.graded[clip.sourceId] ? `url(#grade-${clip.sourceId})` : this.look ? `url(#look-${this.look})` : '';
     this.frame(slot);
   }
 
@@ -354,7 +366,8 @@ export class PreviewPlayer {
   private frame({ el, zoomed, view }: Slot) {
     const { clientWidth, clientHeight, videoWidth, videoHeight, style } = el;
     const near = focusView(this.near, this.time);
-    if ((!zoomed && !near && isWhole(view)) || !videoWidth || !clientWidth) {
+    const ghost = this.moving.find(({ from, to }) => this.time >= from && this.time < to);
+    if ((!zoomed && !near && !ghost && isWhole(view)) || !videoWidth || !clientWidth) {
       style.transform = '';
       style.clipPath = '';
       return;
@@ -366,7 +379,9 @@ export class PreviewPlayer {
     const own = viewMatrix(view ?? WHOLE_VIEW, width, height);
     const seen = near ? combine(viewMatrix(near, width, height), own) : own;
     const jump = zoomed ? ZOOM : 1;
-    const { a, b, c, d, e, f } = combine({ a: jump, b: 0, c: 0, d: jump, e: this.zoom.x * width * (1 - jump), f: this.zoom.y * height * (1 - jump) }, seen);
+    const placed = combine({ a: jump, b: 0, c: 0, d: jump, e: this.zoom.x * width * (1 - jump), f: this.zoom.y * height * (1 - jump) }, seen);
+    const { x, scale } = ghost ? ghostMotion(ghost, this.time).base : { x: 0, scale: 1 };
+    const { a, b, c, d, e, f } = ghost ? combine({ a: scale, b: 0, c: 0, d: scale, e: x * width + (width * (1 - scale)) / 2, f: (height * (1 - scale)) / 2 }, placed) : placed;
     style.transformOrigin = '0 0';
     style.transform = `matrix(${a}, ${b}, ${c}, ${d}, ${left + e - a * left - c * top}, ${top + f - b * left - d * top})`;
     // A vágást a böngésző az átalakítás előtt végzi: a keret sarkait vissza kell számolni a képre.

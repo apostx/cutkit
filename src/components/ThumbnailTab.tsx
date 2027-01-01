@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { combineGrades } from '../model/grade';
 import { lookOf } from '../model/looks';
 import { MOST_TEXTS, MOST_THUMBS, THUMB_COLORS, copyDesign, isPlain, newDesign, newText, type ThumbDesign, type ThumbText } from '../model/thumbs';
 import { anchor, locate } from '../model/timeline';
@@ -23,7 +24,7 @@ interface Props extends SaveProps {
 
 const NAMES = ['A', 'B', 'C'];
 
-export function ThumbnailTab({ clips, sources, time, covers, look, size, blurEdges, canPicture, designs, onDesigns, onReady }: Props) {
+export function ThumbnailTab({ clips, sources, time, covers, look, grades, size, blurEdges, canPicture, designs, onDesigns, onReady }: Props) {
   const player = useRef<MiniPlayerHandle>(null);
   const here = (t: number) => {
     const { index, sourceTime } = locate(clips, t)!;
@@ -60,7 +61,8 @@ export function ThumbnailTab({ clips, sources, time, covers, look, size, blurEdg
     const frame = await thumbnailFrame(sources.get(spot.sourceId)!, spot.time, width);
     coverCanvas(frame.getContext('2d')!, coversAt(covers, at, frame.width, frame.height));
     const { view, fixed } = clips[locate(clips, at)!.index];
-    const style = fixed ? null : lookOf(look);
+    const [own, grade] = [lookOf(look), grades[spot.sourceId]];
+    const style = fixed ? null : grade ? { id: '', name: '', matrix: own ? combineGrades(own.matrix, grade) : grade } : own;
     let done = frame;
     if (!isWhole(view) || style) {
       done = new OffscreenCanvas(frame.width, frame.height);
