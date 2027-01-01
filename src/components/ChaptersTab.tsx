@@ -6,7 +6,7 @@ import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 import { Icon } from './icons';
 
-export function ChaptersTab({ clips, sources, time, value, onChange }: SaveProps & { value: Chapters; onChange: (value: Chapters) => void }) {
+export function ChaptersTab({ clips, sources, time, value, onChange }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void }) {
   const [now, setNow] = useState(time);
   const [copied, setCopied] = useState(false);
   const list = useMemo(() => placeChapters(value, clips), [value, clips]);
@@ -14,13 +14,13 @@ export function ChaptersTab({ clips, sources, time, value, onChange }: SaveProps
   const problems = chapterProblems(list, totalDuration(clips));
   const taken = list.some(({ at }) => Math.abs(at - now) < 1);
 
-  const change = (next: Chapters) => {
+  const change = (next: Chapters, merge?: string) => {
     setCopied(false);
-    onChange(next);
+    onChange(next, merge);
   };
   const rename = (id: string | null, title: string) => change(id === null
     ? { ...value, intro: title }
-    : { ...value, items: value.items.map((c) => (c.id === id ? { ...c, title } : c)) });
+    : { ...value, items: value.items.map((c) => (c.id === id ? { ...c, title } : c)) }, `fejezet ${id}`);
   const add = () => {
     const chapter = chapterAt(clips, now);
     if (chapter) change({ ...value, items: [...value.items, chapter] });

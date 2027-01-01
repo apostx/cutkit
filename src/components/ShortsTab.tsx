@@ -73,7 +73,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, captions,
           <CaptionPanel sound={sliceSound(placeSound(toSegments(clips)), from, to)} sources={sources} lines={drafts} time={now} onBusy={setWriting}
             onSeek={(t) => player.current?.seek(t)}
             onLines={(lines) => onCaptions((old) => [...old.filter((c) => !drafts.some((d) => d.title.id === c.id)), ...captionsFrom(lines, clips, from)])}
-            onText={(id, text) => onCaptions((old) => old.map((c) => (c.id === id ? { ...c, text, unsure: false } : c)))}
+            onText={(id, text) => onCaptions((old) => old.map((c) => (c.id === id ? { ...c, text, unsure: false } : c)), `felirat ${id}`)}
             onClear={() => onCaptions((old) => old.filter((c) => !drafts.some((d) => d.title.id === c.id)))} />
         ))}
       <div className="sheet-foot">

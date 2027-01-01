@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { formatRemaining, formatTime, formatWhen, resolutionLabel } from '../src/model/format';
-import { emptyHistory, historyReducer } from '../src/model/history';
+import { emptyHistory, historyReducer, type HistoryAction } from '../src/model/history';
+import { EMPTY_PROJECT } from '../src/model/project';
+import type { Title } from '../src/model/titles';
 import { append, canSplit, clipStart, locate, mainSourceId, move, remove, removeRanges, split, toSegments, totalDuration, trim } from '../src/model/timeline';
-import type { Clip } from '../src/model/types';
+import type { Clip, Music } from '../src/model/types';
 import { countJumps, zoomPlan, zoomWindow } from '../src/model/zoom';
 
 const clip = (id: string, sourceId: string, from: number, to: number): Clip => ({ id, sourceId, in: from, out: to, muted: false });
@@ -101,16 +103,47 @@ describe('intró és outró', () => {
   });
 });
 
-it('visszavonás és mégis', () => {
-  let h = historyReducer(emptyHistory, { type: 'commit', clips });
-  h = historyReducer(h, { type: 'commit', clips: [clips[0]] });
-  h = historyReducer(h, { type: 'undo' });
-  expect(h.present).toBe(clips);
-  h = historyReducer(h, { type: 'redo' });
-  expect(h.present).toEqual([clips[0]]);
-  expect(historyReducer(h, { type: 'redo' })).toBe(h);
-  h = historyReducer(h, { type: 'open', clips });
-  expect(historyReducer(historyReducer(h, { type: 'commit', clips: [] }), { type: 'undo' }).present).toBe(clips);
+describe('visszavonás', () => {
+  const run = (...actions: HistoryAction[]) => actions.reduce(historyReducer, emptyHistory);
+  const cut: HistoryAction = { type: 'commit', change: { clips } };
+
+  it('visszavonás és mégis', () => {
+    let h = run(cut, { type: 'commit', change: { clips: [clips[0]] } }, { type: 'undo' });
+    expect(h.present.clips).toBe(clips);
+    h = historyReducer(h, { type: 'redo' });
+    expect(h.present.clips).toEqual([clips[0]]);
+    expect(historyReducer(h, { type: 'redo' })).toBe(h);
+  });
+
+  it('a címek, a zene és a többi is visszavonható, egymás után', () => {
+    const title = { id: 't' } as Title;
+    let h = run(cut, { type: 'commit', change: ({ titles }) => ({ titles: [...titles, title] }) }, { type: 'commit', change: { music: { name: 'dal' } as Music } });
+    h = historyReducer(h, { type: 'undo' });
+    expect([h.present.music, h.present.titles]).toEqual([null, [title]]);
+    h = historyReducer(h, { type: 'undo' });
+    expect([h.present.titles, h.present.clips]).toEqual([[], clips]);
+  });
+
+  it('a gépelés egy lépés, de másik mező vagy visszavonás után újat kezd', () => {
+    const write = (intro: string, merge = 'bevezető'): HistoryAction => ({ type: 'commit', change: { chapters: { intro, items: [] } }, merge });
+    let h = run(cut, write('E'), write('El'), write('Eleje'), write('Más', 'másik'));
+    expect(h.past).toHaveLength(3);
+    h = historyReducer(historyReducer(h, { type: 'undo' }), { type: 'undo' });
+    expect(h.present.chapters.intro).toBe('Bevezető');
+    expect(run(cut, write('E'), { type: 'undo' }, write('F')).past).toHaveLength(2);
+  });
+
+  it('a változatlan módosítás nem lépés', () => {
+    const h = run(cut);
+    expect(historyReducer(h, cut)).toBe(h);
+  });
+
+  it('a megnyitott projekt az első lépés, azon túl nincs visszavonás a kezdőlapig', () => {
+    const h = run({ type: 'open', project: { ...EMPTY_PROJECT, clips } });
+    expect(h.past).toHaveLength(1);
+    expect(historyReducer(historyReducer(h, { type: 'commit', change: { clips: [] } }), { type: 'undo' }).present.clips).toBe(clips);
+    expect(historyReducer(h, { type: 'open', project: null })).toBe(emptyHistory);
+  });
 });
 
 it('formázás', () => {

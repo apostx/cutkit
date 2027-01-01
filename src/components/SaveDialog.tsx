@@ -27,7 +27,8 @@ export interface SaveProps {
   titles: PlacedTitle[];
   /** A Shorts felirata, a felvételhez kötve. */
   captions: Title[];
-  onCaptions: (change: (old: Title[]) => Title[]) => void;
+  /** Azonos `merge` jelű módosítások egy lépésben vonhatók vissza. */
+  onCaptions: (change: (old: Title[]) => Title[], merge?: string) => void;
 }
 
 /** Amit minden mentés közösen használ: mit tud a böngésző, és mit kért a felhasználó. */
@@ -65,7 +66,7 @@ const TABS = [['video', 'Videó'], ['shorts', 'Shorts'], ['thumbnail', 'Bélyegk
 
 interface Props extends SaveProps {
   chapters: Chapters;
-  onChapters: (chapters: Chapters) => void;
+  onChapters: (chapters: Chapters, merge?: string) => void;
   onClose: () => void;
 }
 

@@ -879,6 +879,11 @@ test('cím a képen: a lejátszóban és mindkét mentésben, a videó többi r�
   await expect(page.getByRole('button', { name: 'Nagy cím' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Törlés' }).last().click();
   await expect(page.getByRole('button', { name: /Cím módosítása/ })).toHaveCount(0);
+  // A törlés és a szerkesztés is visszavonható.
+  await page.getByRole('button', { name: 'Visszavonás' }).click();
+  await expect(page.getByRole('button', { name: 'Cím módosítása: Balaton' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mégis' }).click();
+  await expect(page.getByRole('button', { name: /Cím módosítása/ })).toHaveCount(0);
 });
 
 test('Shorts felirata: javítás után a képre kerül, és megmarad a projekttel', async ({ page }, info) => {

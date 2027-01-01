@@ -1,7 +1,5 @@
 import type { Clip, Music, Source } from '../model/types';
-import type { Chapters } from '../model/chapters';
-import type { Title } from '../model/titles';
-import type { Zoom } from '../model/zoom';
+import { EMPTY_PROJECT, type Project } from '../model/project';
 import { reopen } from './files';
 
 export interface SavedSource {
@@ -13,19 +11,19 @@ export interface SavedSource {
   handle?: FileSystemFileHandle;
 }
 
-export interface SavedProject {
+/** A régebben mentett vágásokból a később bevezetett részek hiányozhatnak. */
+export interface SavedProject extends Partial<Omit<Project, 'clips' | 'music'>> {
   id: string;
   savedAt: number;
   clips: Clip[];
   time: number;
   sources: SavedSource[];
-  zoom?: Zoom;
-  chapters?: Chapters;
-  titles?: Title[];
-  captions?: Title[];
   /** A zenefájl külön, a videók mellett van eltéve. */
   music?: Omit<Music, 'file'> | null;
 }
+
+export const restoreProject = ({ id: _id, savedAt: _at, time: _time, sources: _sources, music: _music, ...edits }: SavedProject, song: Music | null): Project =>
+  ({ ...EMPTY_PROJECT, ...edits, music: song });
 
 /** Állandó intró vagy outró: egyszer kell beállítani, utána bármelyik videóba egy gombbal bekerül. */
 export interface LibraryItem {
@@ -94,17 +92,15 @@ const finished = (transaction: IDBTransaction) => new Promise<void>((resolve, re
   transaction.onabort = () => reject(transaction.error);
 });
 
-export async function saveProject(
-  id: string, clips: readonly Clip[], sources: Map<string, Source>, song: Music | null, extras: Pick<Required<SavedProject>, 'time' | 'zoom' | 'chapters' | 'titles' | 'captions'>,
-) {
+export async function saveProject(id: string, { music: song, ...edits }: Project, sources: Map<string, Source>, time: number) {
   const db = await open();
   // A visszavonással még visszahozható forrásokat is megtartjuk, ezért nem csak a használtakat mentjük.
   const all = [...sources.values()];
   const project: SavedProject = {
     id,
     savedAt: Date.now(),
-    clips: [...clips],
-    ...extras,
+    time,
+    ...edits,
     music: song && { id: song.id, name: song.name, volume: song.volume, duration: song.duration, loudness: song.loudness },
     sources: all.map(({ id: sourceId, name, file, duration, handle }) => ({
       id: sourceId, name, fileName: file.name, size: file.size, duration, ...(handle && { handle }),

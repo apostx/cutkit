@@ -1,37 +1,45 @@
-import type { Clip } from './types';
+import { EMPTY_PROJECT, type Project } from './project';
 
 export interface History {
-  past: Clip[][];
-  present: Clip[];
-  future: Clip[][];
+  past: Project[];
+  present: Project;
+  future: Project[];
+  /** Az utolsó módosítás fajtája, ha a következő ugyanolyan egy lépésnek számít vele. */
+  merge: string | null;
 }
 
+export type Change = Partial<Project> | ((project: Project) => Partial<Project>);
+
 export type HistoryAction =
-  | { type: 'commit'; clips: Clip[] }
-  /** Másik vágás megnyitása, vagy üres listával visszatérés a kezdőlapra. */
-  | { type: 'open'; clips: Clip[] }
+  /** Azonos `merge` jelű, egymást követő módosítások (gépelés, csúszka húzása) egyszerre vonhatók vissza. */
+  | { type: 'commit'; change: Change; merge?: string }
+  /** Másik vágás megnyitása, vagy null-lal visszatérés a kezdőlapra. */
+  | { type: 'open'; project: Project | null }
   | { type: 'undo' }
   | { type: 'redo' };
 
 const LIMIT = 200;
-export const emptyHistory: History = { past: [], present: [], future: [] };
+export const emptyHistory: History = { past: [], present: EMPTY_PROJECT, future: [], merge: null };
 
 export function historyReducer(state: History, action: HistoryAction): History {
+  const { past, present, future } = state;
   switch (action.type) {
-    case 'commit':
-      if (action.clips === state.present) return state;
-      return { past: [...state.past, state.present].slice(-LIMIT), present: action.clips, future: [] };
+    case 'commit': {
+      const change = typeof action.change === 'function' ? action.change(present) : action.change;
+      if ((Object.keys(change) as (keyof Project)[]).every((key) => change[key] === present[key])) return state;
+      const merge = action.merge ?? null;
+      const same = merge !== null && merge === state.merge;
+      return { past: same ? past : [...past, present].slice(-LIMIT), present: { ...present, ...change }, future: [], merge };
+    }
     case 'open':
-      return action.clips.length ? { past: [[]], present: action.clips, future: [] } : emptyHistory;
+      return action.project ? { past: [EMPTY_PROJECT], present: action.project, future: [], merge: null } : emptyHistory;
     case 'undo': {
-      const previous = state.past[state.past.length - 1];
-      if (!previous) return state;
-      return { past: state.past.slice(0, -1), present: previous, future: [state.present, ...state.future] };
+      const previous = past[past.length - 1];
+      return previous ? { past: past.slice(0, -1), present: previous, future: [present, ...future], merge: null } : state;
     }
     case 'redo': {
-      const [next, ...rest] = state.future;
-      if (!next) return state;
-      return { past: [...state.past, state.present], present: next, future: rest };
+      const [next, ...rest] = future;
+      return next ? { past: [...past, present], present: next, future: rest, merge: null } : state;
     }
   }
 }
