@@ -213,7 +213,7 @@ Kipróbálva, a teljes körrel (megnyitás, vágás, mindkét mentés, megfordí
 - Firefox 162, Linuxon.
 - A Safari motorja (WebKitGTK 2.52), Linuxon. Ez nem maga a Safari: a videót ott az Apple saját kódolója dolgozza fel. Valódi iPhone-on, Macen és androidos telefonon még nincs tesztelve; a kezdőlap „Eszközpróba” gombja megmutatja, ott mi megy.
 
-Hosszú anyaggal: egy 12 perces, 2,5 GB-os 4K felvétel 53 szünetének kivágása 12, a gyors mentése 82 másodperc egy négymagos gépen, videókártya nélkül. A memória közben végig 1 GB körül marad, a kép és a hang a végén is kb. egy ezredmásodpercre együtt van.
+Hosszú anyaggal: egy 12 perces, 2,5 GB-os 4K felvétel 53 szünetének kivágása 12, a gyors mentése 82 másodperc egy négymagos gépen, videókártya nélkül. Full HD-ban a teljes újrakódolása 111 másodperc. A memória közben végig 1 GB körül marad, a kép és a hang a végén is kb. egy ezredmásodpercre együtt van.
 
 Ahol a böngésző eltér a szabványtól, a program nem a nevét nézi, hanem megméri: a vászon színeit (`src/export/colors.ts`), a hangkódoló idejét (`src/export/sound.ts`), a HDR-kép fényerejét (`src/picture/hdr.ts`). Ha a gyors mentés menet közben elakad, magától újrakódolva készül el.
 
