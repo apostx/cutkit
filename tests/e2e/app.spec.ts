@@ -1687,7 +1687,11 @@ test('felirat a teljes videóhoz: SRT-fájlban a vágás szerinti idővel, és a
   const path = info.outputPath('felirat.srt');
   await download.saveAs(path);
   const srt = readFileSync(path, 'utf8');
-  expect(srt).toMatch(/^1\r\n00:00:00,[12]\d\d --> 00:00:01,\d{3}\r\nSzép napot mindenkinek!\r\n\r\n2\r\n00:00:0[12],\d{3} --> /);
+  expect(srt).toMatch(/^1\r\n[\d:,]+ --> [\d:,]+\r\nSzép napot mindenkinek!\r\n\r\n2\r\n[\d:,]+ --> /);
+  // A szavak 0,5 és 2,3 mp-nél kezdődnek, és a kész videó pontosan 0,3 mp-cel rövidebb az elején.
+  const starts = [...srt.matchAll(/00:00:(\d\d),(\d{3}) -->/g)].map(([, s, ms]) => Number(s) + Number(ms) / 1000);
+  expect(starts[0]).toBeCloseTo(0.2, 1.9);
+  expect(starts[1]).toBeCloseTo(2, 1.9);
   expect(srt).toContain('Kezdjük el.');
   await page.keyboard.press('Escape');
 
