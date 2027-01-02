@@ -12,7 +12,9 @@ import { derive } from './export/derive';
 import { turnFile, type Turn } from './media/turn';
 import { EMPTY_PROJECT, oneCamera, swapClip, turnSource, twoCameras } from './model/project';
 import { saveEnhance } from './project/settings';
-import { ALL_TOOLS, usePins, type ToolId, type ToolState } from './components/tools';
+import { ALL_TOOLS, useHabits, usePins, type ToolId, type ToolState } from './components/tools';
+import { ReportContext } from './components/Trouble';
+import { noteProblem } from './log';
 import type { SaveTab } from './components/SaveDialog';
 import { ProxyPill } from './components/ProxyPill';
 import { SpeechPill } from './components/SpeechModule';
@@ -63,6 +65,7 @@ import { CoverLayer } from './player/CoverLayer';
 import { StageLayer } from './player/StageLayer';
 import { isBundle, packProject, unpackProject } from './project/bundle';
 import { applyStyle, styleOf } from './project/style';
+import { receiveFiles } from './project/incoming';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
 import { OldTabOpen, addVersion, deleteProject, findFiles, findSong, listProjects, loadLibrary, loadStyle, matchSource, restoreProject, saveProject, storeFile, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
 
@@ -85,6 +88,8 @@ const ReorderDialog = lazily(() => import('./components/ReorderDialog').then((m)
 const TeaserDialog = lazily(() => import('./components/TeaserDialog').then((m) => m.TeaserDialog));
 const PaceDialog = lazily(() => import('./components/PaceDialog').then((m) => m.PaceDialog));
 const StepsDialog = lazily(() => import('./components/StepsDialog').then((m) => m.StepsDialog));
+const DeviceDialog = lazily(() => import('./components/DeviceDialog').then((m) => m.DeviceDialog));
+const ReportDialog = lazily(() => import('./components/ReportDialog').then((m) => m.ReportDialog));
 const StorageDialog = lazily(() => import('./components/StorageDialog').then((m) => m.StorageDialog));
 const VersionsDialog = lazily(() => import('./components/VersionsDialog').then((m) => m.VersionsDialog));
 const ProxyDialog = lazily(() => import('./components/ProxyDialog').then((m) => m.ProxyDialog));
@@ -165,11 +170,12 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pins, setPins] = usePins();
+  const habits = useHabits();
   const [guide, setGuide] = useState<GuideKind | null>(null);
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
   /** A javaslatok közül jött: a képjavítás már bekapcsolva várja. */
   const [savePicture, setSavePicture] = useState(false);
-  const [dialog, setDialog] = useState<'tools' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'device' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -183,6 +189,14 @@ export function App() {
   const [speech, setSpeech] = useState<ReadonlyMap<string, Speech>>(() => new Map());
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  /** A legutóbbi hibaüzenet: abból, ellentétben a tájékoztatókkal, jelenteni is lehet. */
+  const complaint = useRef<string | null>(null);
+  const complain = (text: string, error: unknown = text) => {
+    noteProblem('szerkesztő', error);
+    complaint.current = text;
+    setMessage(text);
+  };
+  const [reporting, setReporting] = useState(false);
   const [noPreview, setNoPreview] = useState<ReadonlySet<string>>(() => new Set());
   const [thumbs, setThumbs] = useState(() => new ThumbStore());
   const [waves, setWaves] = useState(() => new WaveStore());
@@ -431,7 +445,7 @@ export function App() {
       failed.push(...await addSources(added));
     }
     if (failed.length > 0) {
-      setMessage(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
+      complain(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
     } else if (photos > 0) {
       setMessage('Fotót és hangot egy videóhoz lehet tenni: előbb nyisd meg a videót, aztán keresd a Több eszköz alatt.');
     } else if (strangers.length > 0) {
@@ -505,13 +519,18 @@ export function App() {
       if (saved.music && song) await storeFile(saved.music.id, song);
       await resumeProject(saved, files);
     } catch (error) {
-      setMessage((error as Error).message);
+      complain((error as Error).message, error);
       setBusy(false);
     }
   };
   const openBundleRef = useRef(openBundle);
   openBundleRef.current = openBundle;
   const bundleInput = useRef<HTMLInputElement>(null);
+
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  // Megosztás menüből vagy a telepített programmal megnyitott fájlok.
+  useEffect(() => receiveFiles((files) => void addFilesRef.current(files)), []);
 
   // Fájlok behúzása bárhová az oldalon.
   useEffect(() => {
@@ -675,14 +694,14 @@ export function App() {
       setEditedInsert({ ...(await probe(file)), ...(handle && { handle }) });
       setDialog('insert');
     } catch (error) {
-      setMessage((error as Error).message);
+      complain((error as Error).message, error);
     }
   };
   const insertInput = useRef<HTMLInputElement>(null);
   const pickInsert = () => {
     setDialog(null);
     if (!canPickHandles() || isPhone()) return insertInput.current?.click();
-    pickWithHandles({ photos: true, multiple: false }).then(([picked]) => picked && openInsert(picked)).catch((error) => setMessage((error as Error).message));
+    pickWithHandles({ photos: true, multiple: false }).then(([picked]) => picked && openInsert(picked)).catch((error) => complain((error as Error).message, error));
   };
 
   const pickMusic = async (file: File) => {
@@ -721,6 +740,7 @@ export function App() {
   }, [saving]);
 
   const seek = useCallback((t: number) => player.current?.seek(t), []);
+  const openReport = useCallback(() => setReporting(true), []);
   const pause = useCallback(() => player.current?.pause(), []);
   const toggle = useCallback(() => {
     const p = player.current;
@@ -846,7 +866,7 @@ export function App() {
     // Gépen olyan választót nyitunk, ami hivatkozást is ad a fájlra, így legközelebb magától megnyílik.
     // Telefonon a galéria a kényelmesebb.
     if (canPickHandles() && !isPhone()) {
-      pickWithHandles({ photos: !!missing, sounds: !!missing }).then(addFiles).catch((error) => setMessage(`Nem sikerült megnyitni: ${(error as Error).message}`));
+      pickWithHandles({ photos: !!missing, sounds: !!missing }).then(addFiles).catch((error) => complain(`Nem sikerült megnyitni: ${(error as Error).message}`, error));
     } else {
       fileInput.current?.click();
     }
@@ -868,7 +888,7 @@ export function App() {
   );
   const notice = message && (
     <div className="toast" role="alert">
-      <span>{message}</span>
+      <span>{message}{complaint.current === message && <> <button type="button" className="link" onClick={() => setReporting(true)}>Hibajelentés</button></>}</span>
       <button type="button" className="icon-btn" aria-label="Üzenet bezárása" onClick={() => setMessage(null)}><Icon name="close" /></button>
     </div>
   );
@@ -879,6 +899,12 @@ export function App() {
     gone.forEach(([, url]) => URL.revokeObjectURL(url));
     await removeProxies([...finishedProxies()]);
   };
+  const helpers = (
+    <>
+      {dialog === 'device' && <DeviceDialog onReport={() => { setDialog(null); setReporting(true); }} onClose={() => setDialog((open) => (open === 'device' ? null : open))} />}
+      {reporting && <ReportDialog project={project} sources={library} onClose={() => setReporting(false)} />}
+    </>
+  );
   const storage = dialog === 'storage' && (
     <StorageDialog projectId={projectId.current} onClose={() => setDialog(null)} onRemoveProxies={dropProxies}
       onDeleteProject={async (id) => {
@@ -903,7 +929,7 @@ export function App() {
       if (file) void openBundle(file);
     }} /><Start busy={busy} recent={recent} missing={missing} onPick={() => { setGuide(null); pick(); }} onSample={() => { setGuide('tour'); addSample(); }} onGuide={(kind) => { setGuide(kind); pick(); }} onRecord={canRecordScreen() ? () => setDialog('record') : undefined} onPrompter={canRecordCamera() ? () => setDialog('prompter') : undefined} onBundle={() => bundleInput.current?.click()}
       onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
-      onCancelResume={() => { resuming.current = null; setMissing(null); }} onStorage={() => setDialog('storage')} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{storage}{notice}</>;
+      onCancelResume={() => { resuming.current = null; setMissing(null); }} onStorage={() => setDialog('storage')} onDevice={() => setDialog('device')} onReport={() => setReporting(true)} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{storage}{helpers}{notice}</>;
   }
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
@@ -985,6 +1011,8 @@ export function App() {
     steps: { run: () => openTool('steps'), blocked: history.past.length + history.future.length < 2 ? 'Még nem módosítottál semmit.' : undefined },
     versions: { run: () => openTool('versions') },
     storage: { run: () => openTool('storage') },
+    device: { run: () => openTool('device') },
+    report: { run: () => { setDialog(null); setReporting(true); } },
     proxy: { run: () => openTool('proxy'), blocked: bulky.length > 0 || proxies.size > 0 ? undefined : 'Nincs rá szükség: ezek a felvételek nem nagyok.', used: proxies.size > 0 },
     ...(!phone && { keys: { run: () => openTool('keys') } }),
     tidy: { run: () => openTool('tidy'), blocked: quiet },
@@ -1073,6 +1101,7 @@ export function App() {
   const usedSources = [...new Set(clips.map((c) => c.sourceId))].sort((a, b) => Number(b === mainId) - Number(a === mainId)).map((id) => sources.get(id)!);
 
   return (
+    <ReportContext value={openReport}>
     <LookContext value={tint}>
     <div className="editor">
       <LookFilters tint={tint} />
@@ -1137,7 +1166,7 @@ export function App() {
         <Tool icon="trimEnd" long="Vége le" title="A darab vége a lejátszófejtől lekerül" onClick={actions.trimEnd} disabled={atEnd || position!.sourceTime - currentClip!.in < MIN_CLIP * speedOf(currentClip!)} />
         <Tool icon="trash" long="Törlés" title="Az aktuális darab törlése (Delete)" onClick={actions.remove} disabled={!currentClip} />
         {pinned.map(({ id, icon, name, short, about, state }) => (
-          <Tool key={id} icon={state.icon ?? icon} long={state.name ?? name} short={state.short ?? short} title={state.blocked ?? about} onClick={state.run} disabled={!!state.blocked} />
+          <Tool key={id} icon={state.icon ?? icon} long={state.name ?? name} short={state.short ?? short} title={state.blocked ?? about} onClick={() => { habits.open(id); state.run(); }} disabled={!!state.blocked} />
         ))}
         <Tool icon="plus" long="Videó hozzáadása" short="Videó" title="Újabb videó a mostani után" onClick={() => { pause(); pick(); }} disabled={busy} />
         <Tool icon="more" long="Több eszköz" short="Több" title="Minden más eszköz, leírással" onClick={() => openTool('tools')} />
@@ -1499,8 +1528,9 @@ export function App() {
           german={german} onGerman={(next, merge) => change(({ german: old }) => ({ german: next(old) }), merge)}
           shown={showSubtitles} onShown={(on) => change({ showSubtitles: on })} onClose={() => setDialog(null)} />
       )}
+      {helpers}
       {dialog === 'tools' && (
-        <ToolsDialog clips={clips} sources={sources} states={tools} pins={pins} onPins={setPins} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} onSaveTab={openSave}
+        <ToolsDialog clips={clips} sources={sources} states={tools} pins={pins} onPins={setPins} habits={habits} onClose={() => setDialog((open) => (open === 'tools' ? null : open))} onSaveTab={openSave}
           facts={{ bars: !!tools.frame && !tools.frame.blocked && !tools.frame.used && hasOddClip(clips, sources, frame), bulky: bulky[0]?.id ?? null, single: clips.length < 3 ? total : 0 }}
           onAdvice={(cure, sourceId) => {
             if (cure === 'light') {
@@ -1694,6 +1724,7 @@ export function App() {
       )}
     </div>
     </LookContext>
+    </ReportContext>
   );
 }
 

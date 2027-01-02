@@ -14,6 +14,7 @@ import { Icon } from './icons';
 import { shortMaker, shortPath } from './shortMaker';
 import { THUMB_NAMES, thumbFiles } from './thumbFiles';
 import { useVideoPlan, type VideoChoice } from './videoPlan';
+import { Trouble } from './Trouble';
 
 interface Props extends SaveProps, SaveSettings {
   choice: VideoChoice;
@@ -93,7 +94,7 @@ export function PackageTab({ choice, chapters, about, thumbs, scripts, ...props 
         ))}
       </div>
       <div className="sheet-foot">
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <Trouble text={error} />}
         <button type="button" className="btn primary big" disabled={count === 0 || (!plan.fast && !skipped.includes('video'))} onClick={make}><Icon name="save" />Elkészítem mindet</button>
       </div>
     </>

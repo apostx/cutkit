@@ -1,6 +1,7 @@
 import { CanvasSink, EncodedPacketSink, type InputVideoTrack } from 'mediabunny';
 import type { Range } from '../audio/silence';
 import { measureGrain } from './grain';
+import { fixPixels, hdrFix, hdrOf } from './hdr';
 import { measureShake } from './shake';
 
 /** Egy felvétel képe pár rövid minta alapján. */
@@ -37,6 +38,7 @@ export function shakiness(moves: readonly { dx: number; dy: number; agree: numbe
 
 /** Kulcskockától indul, hogy 4K-nál se kelljen hozzá sokat kicsomagolni. */
 export async function inspectPicture(track: InputVideoTrack, windows: readonly Range[], onStep: () => void, signal: AbortSignal): Promise<Look> {
+  const fix = hdrFix(await hdrOf(track));
   const packets = new EncodedPacketSink(track);
   const full = new CanvasSink(track, { poolSize: 1 });
   const [shakes, lights, grains]: number[][] = [[], [], []];
@@ -54,6 +56,7 @@ export async function inspectPicture(track: InputVideoTrack, windows: readonly R
       const small = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true })!;
       small.drawImage(canvas, 0, 0, 32, 18);
       const { data } = small.getImageData(0, 0, 32, 18);
+      fixPixels(data, fix);
       let sum = 0;
       for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
       lights.push(sum / (data.length / 4) / 255);

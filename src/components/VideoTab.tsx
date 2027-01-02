@@ -7,6 +7,7 @@ import type { SaveProps, SaveSettings } from './SaveDialog';
 import { SoundOptions } from './SoundOptions';
 import { ZoomOptions } from './ZoomOptions';
 import { useVideoPlan, type VideoChoice } from './videoPlan';
+import { Trouble } from './Trouble';
 
 export function VideoTab({ choice, onChoice, ...props }: SaveProps & SaveSettings & { choice: VideoChoice; onChoice: (choice: VideoChoice) => void }) {
   const { sources, time, zoom, onZoom, music, sounds, logo, look, grades, focuses, reframed, bar, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start } = props;
@@ -56,6 +57,9 @@ export function VideoTab({ choice, onChoice, ...props }: SaveProps & SaveSetting
           </label>
         )}
       </div>
+      {props.clips.some((c) => sources.get(c.sourceId)?.hdr) && mode !== 'sound' && (
+        <p className="note">{mode === 'fast' ? 'HDR-felvétel: gyors mentéssel HDR marad, a YouTube is így mutatja.' : 'HDR-felvétel: így hagyományos színű videó lesz belőle, kicsit más fényekkel, mint a lejátszóban. Gyors mentéssel maradna HDR.'}</p>
+      )}
       {mode === 'precise' && (
         <fieldset className="sizes">
           <legend>Mekkora lehet a fájl?</legend>
@@ -83,7 +87,7 @@ export function VideoTab({ choice, onChoice, ...props }: SaveProps & SaveSetting
         <SoundOptions segments={segments} sources={sources} time={time} value={wanted} onChange={onWanted} />
       )}
       <div className="sheet-foot">
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <Trouble text={error} />}
         <p className="note">Várható méret: kb. {formatBytes(estimate)}. Hagyd nyitva az oldalt, amíg elkészül.</p>
         <button type="button" className="btn primary big" disabled={blocked} onClick={() => start(request())}>
           {mode === 'sound' ? 'Hangfájl elkészítése' : mode === 'draft' ? 'Nézőpéldány elkészítése' : 'Videó elkészítése'}

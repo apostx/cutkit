@@ -34,8 +34,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/** A telefon Megosztás menüjéből jött fájlok: a megnyíló oldal kapja meg őket, ha szól, hogy kész. Nem másoljuk őket sehová. */
+let handOver = null;
+self.addEventListener('message', (event) => {
+  if (event.data === 'megosztva?' && handOver) handOver(event.source);
+});
+
+async function shared(request) {
+  const files = (await request.formData()).getAll('fajl').filter((f) => typeof f !== 'string');
+  await new Promise((done) => {
+    const timer = setTimeout(done, 60_000);
+    handOver = (client) => {
+      handOver = null;
+      clearTimeout(timer);
+      client.postMessage({ type: 'megosztva', files });
+      done();
+    };
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/megosztas')) {
+    event.respondWith(Response.redirect('./?megosztva', 303));
+    event.waitUntil(shared(request));
+    return;
+  }
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
   if (request.mode === 'navigate') {
     // Az oldal mindig friss, ha van net; különben a mentett változat indul.

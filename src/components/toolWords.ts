@@ -13,6 +13,8 @@ export const TOOL_WORDS: Partial<Record<ToolId, string>> = {
   copy: 'másol ugyanaz mindegyik',
   versions: 'korábbi régi visszaállít másolat biztonsági',
   steps: 'visszavonás undo előzmények történet',
+  device: 'teszt képesség támogatott kodek lassú gyors telefon',
+  report: 'hiba bug rossz jelentés segítség nem működik',
   storage: 'hely betelt memória törlés letöltött letöltés modell gigabájt',
   proxy: 'akad akadozik lassú szaggat lag 4k proxy',
   keys: 'billentyűzet shortcut parancs',

@@ -7,6 +7,7 @@ import { Icon } from './icons';
 import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 import { THUMB_NAMES as NAMES, thumbFiles, thumbFrame } from './thumbFiles';
+import { Trouble } from './Trouble';
 
 const BACKS = [['#ffd23f', 'sárga'], ['#ff5a36', 'piros'], ['#2fc7a1', 'zöld'], ['#4aa8ff', 'kék'], ['#15212b', 'sötét']] as const;
 
@@ -254,7 +255,7 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
         </div>
       </section>
       <div className="sheet-foot">
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <Trouble text={error} />}
         <div className="title-actions stack">
           {list.length > 1 && <button type="button" className="btn big" disabled={busy} onClick={() => save(all)}>Mind a {list.length} változat</button>}
           <button type="button" className="btn primary big" disabled={busy} onClick={() => save([current])}>{busy ? 'Készül…' : 'Bélyegkép elkészítése'}</button>

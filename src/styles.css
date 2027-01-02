@@ -707,3 +707,16 @@ kbd { padding: 2px 8px; border-radius: 6px; background: var(--sunken); font: 600
 .sizes button small { display: block; font-size: 0.8125rem; font-weight: 500; opacity: 0.75; }
 .sheet:has(.spare) .sheet-foot { z-index: 3; }
 .swatches .none { display: grid; place-items: center; background: var(--surface); color: var(--muted); }
+
+.abilities { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.abilities li { display: flex; gap: 12px; padding: 12px 14px; border-radius: var(--radius); background: var(--sunken); }
+.abilities li > span:last-child { display: grid; gap: 2px; }
+.abilities strong em { margin-left: 8px; font-style: normal; font-weight: 500; font-size: 0.875rem; color: var(--muted); }
+.ability-sign { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #dcefe7; color: #0f5f43; }
+[data-level='part'] .ability-sign { background: #f9ecc8; color: #6b4e00; }
+[data-level='bad'] .ability-sign { background: #fbe9e4; color: #8f2508; }
+.report { max-height: 180px; margin: 8px 0 0; padding: 12px 14px; overflow: auto; border-radius: var(--radius); background: var(--sunken); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.report-actions .btn { flex: 1; }
+.hidden-tools { display: flex; gap: 10px; align-items: flex-start; }
+.toast .link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

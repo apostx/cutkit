@@ -95,6 +95,10 @@ const paths = {
   zoomIn: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5M11 8.5v5M8.5 11h5" /></>,
   zoomOut: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5M8.5 11h5" /></>,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  partly: <path d="M12 6v8M12 17.500v.5" />,
+  report: <><path d="M4 5h16v11h-9l-4 4v-4H4z" /><path d="M12 8v3.500M12 13.500v.2" /></>,
+  device: <><path d="M3 5h13v10H3zM7 19h5" /><path d="M17 10h4v9h-4z" /></>,
+  hide: <><path d="M3 12s3.500-6 9-6c1.500 0 2.800.400 4 1M21 12s-3.500 6-9 6c-1.500 0-2.800-.400-4-1" /><path d="M4 20 20 4" /></>,
   copy: <><path d="M9 9h11v11H9z" /><path d="M15 9V4H4v11h5" /></>,
   close: <path d="M6 6l12 12M18 6 6 18" />,
 };

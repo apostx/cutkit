@@ -5,7 +5,8 @@ import { ghostMotion, isMoving, type Ghost, type GhostMotion, type Shift } from 
 import type { InsertPlace, InsertSpot } from '../model/inserts';
 import type { Logo } from '../model/logo';
 import { coverCanvas, coversAt } from '../picture/covers';
-import { insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Box, type Picture } from '../picture/inserts';
+import { hdrPainter, type HdrPainter } from '../picture/hdr';
+import { asPicture, insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Box, type Picture } from '../picture/inserts';
 import type { TitleRaster } from '../picture/titles';
 
 /** Bevágott videó vagy fotó a mentéshez. */
@@ -40,6 +41,10 @@ export class Film {
   private input: Input | null = null;
   private sink: VideoSampleSink | null = null;
   private last = -Infinity;
+  private lift: HdrPainter | null = null;
+  /** HDR-felvételnél a javított kocka. */
+  private paper: OffscreenCanvasRenderingContext2D | null = null;
+  private lifted: VideoSample | null = null;
 
   constructor(private readonly file: File) {}
 
@@ -50,6 +55,7 @@ export class Film {
       if (!(await video.canDecode())) throw new Error('Az egyik bevágott videót ez a böngésző nem tudja kicsomagolni.');
       this.input = input;
       this.sink = new VideoSampleSink(video);
+      this.lift = await hdrPainter(video);
     }
     if (!this.frames || time < this.last - 1e-3 || time > this.last + 2) {
       await this.rewind();
@@ -63,6 +69,16 @@ export class Film {
       this.next = (await this.frames!.next()).value ?? null;
     }
     const sample = this.current; // a videó végén az utolsó kocka marad kint
+    if (sample && this.lift) {
+      const { displayWidth: w, displayHeight: h } = sample;
+      if (this.paper?.canvas.width !== w || this.paper.canvas.height !== h) this.paper = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
+      if (this.lifted !== sample) {
+        sample.draw(this.paper, 0, 0, w, h);
+        this.lift.apply(this.paper);
+        this.lifted = sample;
+      }
+      return asPicture(this.paper.canvas, w, h);
+    }
     return sample && { width: sample.displayWidth, height: sample.displayHeight, draw: (context, ...box) => sample.draw(context, ...box) };
   }
 
@@ -75,6 +91,7 @@ export class Film {
 
   async close() {
     await this.rewind();
+    this.lift?.close();
     this.input?.dispose();
   }
 }

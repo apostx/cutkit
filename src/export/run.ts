@@ -27,6 +27,7 @@ import { focusView, type PlacedFocus } from '../model/focus';
 import { warpTime, type WarpKind } from '../model/warp';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { drawStamp } from '../picture/stamp';
+import { hdrPainter, type HdrPainter } from '../picture/hdr';
 import { drawFitted, hasBars } from '../picture/fill';
 import { behindMotion } from '../picture/behind';
 import { MattePainter, type MatteBack } from '../picture/matte';
@@ -385,16 +386,23 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   let part = 0;
   const covers = options.covers ?? [];
   const ghosts = options.ghosts?.length ? new GhostReel(options.ghosts, covers) : null;
+  /** HDR-felvételek javítása: a böngésző átalakítása után túl sötétek volnának. */
+  const lifts = new Map<string, HdrPainter>();
+  for (const id of new Set(segments.map((s) => s.sourceId))) {
+    const painter = await hdrPainter(media.get(id)!.video);
+    if (painter) lifts.set(id, painter);
+  }
   let plain: OffscreenCanvasRenderingContext2D | null = null;
   let straight: OffscreenCanvasRenderingContext2D | null = null;
   let blurred: OffscreenCanvasRenderingContext2D | null = null;
   /** A kitakarás és az átúszás a felvételhez tartozik, ezért még a kivágás és a közelítés előtt kerül rá. Ha van ilyen, minden kocka ezen az úton megy. */
   const cover = async (sample: VideoSample): Promise<OffscreenCanvas | null> => {
     while (part < placed.length - 1 && placed[part + 1].outStart <= sample.timestamp + 1e-4) part++;
-    if (covers.length === 0 && !ghosts && !framed) return null;
+    if (covers.length === 0 && !ghosts && !framed && lifts.size === 0) return null;
     const { displayWidth: w, displayHeight: h } = sample;
     if (plain?.canvas.width !== w || plain.canvas.height !== h) plain = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
     sample.draw(plain, 0, 0, w, h);
+    lifts.get(placed[part].sourceId)?.apply(plain);
     const ratio = ratios.get(placed[part].sourceId);
     if (ratio) {
       if (blurred?.canvas.width !== w || blurred.canvas.height !== h) blurred = new OffscreenCanvas(w, h).getContext('2d', { alpha: false })!;
@@ -488,7 +496,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     if (options.stamp) drawStamp(paper, sample.timestamp, width, height);
     return paper.canvas as OffscreenCanvas;
   };
-  const redraw = !!(renderer || portrait || paper || covers.length || ghosts || framed);
+  const redraw = !!(renderer || portrait || paper || covers.length || ghosts || framed || lifts.size);
   const video = new VideoSampleSource({
     codec,
     quality,
@@ -544,4 +552,5 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   await reel?.close();
   await ghosts?.close();
   await parts?.close();
+  lifts.forEach((painter) => painter.close());
 }

@@ -24,9 +24,11 @@ interface Props {
   onDelete: (project: SavedProject) => void;
   onCancelResume: () => void;
   onStorage: () => void;
+  onDevice: () => void;
+  onReport: () => void;
 }
 
-export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onPrompter, onResume, onDelete, onCancelResume, onStorage }: Props) {
+export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onPrompter, onResume, onDelete, onCancelResume, onStorage, onDevice, onReport }: Props) {
   if (missing) {
     return (
       <main className="start">
@@ -89,6 +91,7 @@ export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBund
         )}
         <p className="hint">Másik gépen kezdted el? <button type="button" className="link" onClick={onBundle} disabled={busy}>Projektfájl megnyitása</button></p>
         {recent.length > 0 && <p className="hint">Betelt a hely? <button type="button" className="link" onClick={onStorage} disabled={busy}>Tárhely megtekintése</button></p>}
+        <p className="hint">Nem tudod, bírja-e az eszközöd? <button type="button" className="link" onClick={onDevice}>Eszközpróba</button> · <button type="button" className="link" onClick={onReport}>Valami nem ment?</button></p>
       </div>
       <div className="start-strip" aria-hidden="true">
         <img src={naplemente} alt="" /><img src={vitorlas} alt="" /><img src={bringa} alt="" />

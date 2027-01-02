@@ -27,6 +27,7 @@ import { Icon } from './icons';
 import type { SaveProps, SaveSettings } from './SaveDialog';
 import { bitrateFor } from './videoPlan';
 import { shortMaker, shortPath } from './shortMaker';
+import { Trouble } from './Trouble';
 
 /** Az idősáv azon részei, amik egyik részletbe sem esnek. */
 function outside(ranges: readonly Range[], total: number): Range[] {
@@ -229,7 +230,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
             onClear={() => onCaptions((old) => old.filter((c) => !drafts.some((d) => d.title.id === c.id)))} />
         ))}
       <div className="sheet-foot">
-        {(error || problem) && <p className="error" role="alert">{error ?? problem}</p>}
+        {(error || problem) && <Trouble text={(error ?? problem)!} />}
         {!canEncode && <p className="error">Ez a böngésző nem tudja a videót újrakódolni. Frissítsd, vagy próbáld Chrome-mal.</p>}
         <p className="note">
           {size.width}×{size.height}, kb. {formatBytes(estimate)}.

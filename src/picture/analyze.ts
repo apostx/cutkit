@@ -3,6 +3,7 @@ import { sourceTimeAt, type PlacedSegment } from '../audio/pcm';
 import type { AnalysisOptions } from '../audio/enhance';
 import type { OpenMedia } from '../media/open';
 import { NEUTRAL, blend, suggest, type Correction } from './correction';
+import { fixPixels, hdrFix, hdrOf } from './hdr';
 
 /** Ennyi mintakockánál többet egy felvételből nem nézünk meg. */
 const MAX_SAMPLES = 60;
@@ -30,6 +31,7 @@ interface Sample {
 async function look(track: InputVideoTrack, times: number[], onSample: () => void, signal?: AbortSignal): Promise<Sample[]> {
   const canvases = new CanvasSink(track, { width: 160 });
   const packets = new EncodedPacketSink(track);
+  const fix = hdrFix(await hdrOf(track));
   const samples: Sample[] = [];
   const seen = new Set<number>();
   for (const time of times) {
@@ -44,6 +46,7 @@ async function look(track: InputVideoTrack, times: number[], onSample: () => voi
     if (!canvas) continue;
     const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
     const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+    fixPixels(data, fix);
     const correction = suggest(data, width, height);
     if (correction) samples.push({ time, correction });
   }

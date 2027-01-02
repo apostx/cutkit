@@ -4,7 +4,7 @@ import { search } from '../model/search';
 import type { Clip, Source } from '../model/types';
 import { Icon, type IconName } from './icons';
 import type { SaveTab } from './SaveDialog';
-import { ALL_TOOLS, TOOL_GROUPS, type ToolId, type ToolInfo, type ToolState } from './tools';
+import { ALL_TOOLS, TOOL_GROUPS, type ToolId, type ToolInfo, type Habits, type ToolState } from './tools';
 import { IN_SAVE, TOOL_WORDS } from './toolWords';
 import { useInspections } from './useAdvice';
 
@@ -15,6 +15,7 @@ interface Props {
   states: Partial<Record<ToolId, ToolState>>;
   pins: readonly ToolId[];
   onPins: (pins: readonly ToolId[]) => void;
+  habits: Habits;
   /** Ami a videóról ránézésre is tudható. */
   facts: Parameters<typeof adviceFor>[1];
   /** A javaslat elfogadása; `sourceId`, ha egy felvételről szól. */
@@ -34,13 +35,18 @@ const CURES: Record<Cure, { icon: IconName; name: string; tool: ToolId | null }>
 };
 
 /** Az összes eszköz egy helyen, elmagyarázva. Amit gyakran használ valaki, azt innen kiteheti az eszköztárra. */
-export function ToolsDialog({ clips, sources, states, pins, onPins, facts, onAdvice, onSaveTab, onClose }: Props) {
+export function ToolsDialog({ clips, sources, states, pins, onPins, habits, facts, onAdvice, onSaveTab, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   useEffect(() => dialog.current?.showModal(), []);
   const here = ALL_TOOLS.filter(({ id }) => states[id]).map(({ id }) => id);
   const all = here.every((id) => pins.includes(id));
   const found = useInspections(clips, sources);
+  /** Amit sosem nyitott meg, nincs kitűzve, és ebben a videóban sincs benne. */
+  const unused = here.filter((id) => !habits.opened.includes(id) && !pins.includes(id) && !states[id]!.used);
+  const away = new Set(here.filter((id) => habits.hidden.includes(id) && !pins.includes(id) && !states[id]!.used));
+  const [asked, setAsked] = useState(true);
+  const offer = asked && habits.hidden.length === 0 && unused.length >= 10 && habits.settled();
   const hits = useMemo(() => search([
     ...ALL_TOOLS.filter(({ id }) => states[id]).map((tool) => ({ ...tool, words: TOOL_WORDS[tool.id] })),
     ...IN_SAVE.map((item, i) => ({ ...item, id: `mentes-${i}` as const })),
@@ -53,7 +59,7 @@ export function ToolsDialog({ clips, sources, states, pins, onPins, facts, onAdv
     const pinned = pins.includes(id);
     return (
       <li key={id}>
-        <button type="button" className="tool-row" disabled={!!state.blocked} aria-labelledby={`tool-${id}`} aria-describedby={`about-${id}`} onClick={state.run}>
+        <button type="button" className="tool-row" disabled={!!state.blocked} aria-labelledby={`tool-${id}`} aria-describedby={`about-${id}`} onClick={() => { habits.open(id); state.run(); }}>
           <Icon name={state.icon ?? icon} />
           <span>
             <strong><span id={`tool-${id}`}>{state.name ?? name}</span>{state.used && <em>Használod</em>}</strong>
@@ -92,15 +98,28 @@ export function ToolsDialog({ clips, sources, states, pins, onPins, facts, onAdv
       ) : (
         <>
           <Suggestions found={found} facts={facts} states={states} busy={clips.length > 0} onAdvice={onAdvice} />
+          {offer && (
+            <section className="advice" aria-label="Rendrakás">
+              <h3>Túl hosszú a lista?</h3>
+              <p className="note">{unused.length} eszközt még sosem nyitottál meg. Elrejthetem őket; a kereső ezután is megtalálja mindet.</p>
+              <div className="report-actions">
+                <button type="button" className="choice" onClick={() => habits.hide(unused)}>Elrejtem, amit nem használok</button>
+                <button type="button" className="choice" onClick={() => setAsked(false)}>Most nem</button>
+              </div>
+            </section>
+          )}
           <p className="note">Koppints arra, amit használnál. Amit gyakran kell, azt a gombostűvel kiteheted az eszköztárra.</p>
           <div className="tool-groups">
-            {TOOL_GROUPS.map(({ name: group, tools }) => (
+            {TOOL_GROUPS.map(({ name: group, tools }) => ({ group, shown: tools.filter(({ id }) => states[id] && !away.has(id)) })).map(({ group, shown }) => shown.length > 0 && (
               <section key={group} aria-label={group}>
                 <h3>{group}</h3>
-                <ul>{tools.map(row)}</ul>
+                <ul>{shown.map(row)}</ul>
               </section>
             ))}
           </div>
+          {away.size > 0
+            ? <p className="note hidden-tools"><Icon name="hide" size={20} /><span>{away.size} eszköz rejtve, mert még sosem használtad. A kereső ezeket is megtalálja. <button type="button" className="link" onClick={() => habits.hide([])}>Mindet mutasd</button></span></p>
+            : !offer && unused.length > 0 && unused.length < here.length && <button type="button" className="choice" onClick={() => habits.hide(unused)}>Elrejtem, amit még sosem nyitottam meg ({unused.length})</button>}
           <button type="button" className="choice" onClick={() => onPins(all ? [] : here)}>{all ? 'Csak az alapgombok maradjanak kint' : 'Mindet kiteszem az eszköztárra'}</button>
         </>
       )}

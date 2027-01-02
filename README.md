@@ -19,6 +19,9 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Könnyű előnézet:** nagy (jellemzően 4K-s) felvételről kisebb, 960 képpontos másolat készül a háttérben, sűrű kulcskockákkal; a lejátszó azt mutatja, a mentés mindig az eredetiből készül
 - **Lépések:** minden módosítás névvel, sorban; bármelyikre vissza lehet ugrani, és onnan előre is
 - **Tárhely:** mi mennyi helyet foglal a böngészőben (letöltött modellek, félbehagyott vágások, előnézetek), és onnan törölhető
+- **Eszközpróba:** egy koppintással kiderül, mit tud a telefon vagy a gép (formátumok, kódolási sebesség, tárhely, képhatások, felirat), és mi nem fog menni rajta
+- **Valami nem ment?** Összeírja egy hiba adatait (változat, böngésző, a videók formátuma, az utolsó hibák), a fájlnevek és a beírt szövegek nélkül. A felhasználó másolja ki és küldi el; a program magától semmit sem küld
+- **Rejtett eszközök:** amit valaki sosem nyit meg, azt elrejtheti a listából; a kereső továbbra is megtalálja
 - **Nézőpéldány és vélemények:** kis méretű (480p, percenként kb. 7 MB) videó, az idővel a képen. A visszaküldött „1:23 ez hosszú” sorok bemásolva jegyzetté válnak az idősávon, akkor is a jó jelenetnél, ha közben tovább vágtál
 - **Mentett változatok:** a vágás korábbi állapotai, névvel; folytatáskor a program magától is eltesz egyet
 - **Gyorsbillentyűk:** J-K-L, ugrás vágásról vágásra, szélek levágása; a `?` mutatja a listát
@@ -96,6 +99,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Saját stílus:** a logó, a zene és a címek színe elmenthető, és új videónál magától bekerül (kikapcsolható)
 - **Projektfájl:** a félkész vágás egy `.cutkit` fájlban átvihető másik gépre vagy telefonra, a videókkal együtt vagy nélkülük
 - **Automatikus mentés:** az utolsó öt félkész vágás a kezdőlapról folytatható. Gépen, Chrome-ban a videó magától megnyílik; máshol a 200 MB-nál nagyobb fájlt újra ki kell választani
+- **HDR-felvételek:** gyors mentéssel HDR maradnak. Újrakódolva hagyományos színű videó lesz belőlük: a böngésző saját átalakítása a középtónusokat kb. 30%-kal sötétebbre veszi, ezt a program egy próbaábrával megméri, és visszaállítja (ITU-R BT.2408 szerinti fehér, a csúcsfények lágyan simulnak)
+- **Megnyitás a galériából:** ha Androidon telepítve van, a telefon Megosztás menüjéből is indítható; gépen a „Megnyitás ezzel” listában is ott van
 - Telefonon külön elrendezés, telepíthető az asztalra, net nélkül is elindul
 
 ## Fejlesztés

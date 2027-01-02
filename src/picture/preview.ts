@@ -4,6 +4,7 @@ import { openMedia } from '../media/open';
 import type { Source } from '../model/types';
 import { correctionAt } from './analyze';
 import { impact } from './correction';
+import { hdrPainter } from './hdr';
 import { PictureRenderer } from './renderer';
 
 export interface PicturePreview {
@@ -20,7 +21,11 @@ export async function grabFrame(track: InputVideoTrack, time: number, maxWidth: 
   const frame = (await new CanvasSink(track, { width }).getCanvas(time))?.canvas;
   if (!frame) throw new Error('Ez a képkocka nem olvasható.');
   const copy = new OffscreenCanvas(frame.width, frame.height);
-  copy.getContext('2d')!.drawImage(frame, 0, 0);
+  const context = copy.getContext('2d')!;
+  context.drawImage(frame, 0, 0);
+  const lift = await hdrPainter(track);
+  lift?.apply(context);
+  lift?.close();
   return copy;
 }
 

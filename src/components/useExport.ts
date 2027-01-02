@@ -19,6 +19,8 @@ import type { PlacedFocus } from '../model/focus';
 import type { ProgressBar } from '../picture/bar';
 import { tighten } from '../model/limit';
 import { renderTitles } from '../picture/titles';
+import { noteProblem } from '../log';
+import { countSave } from './tools';
 
 export type Stage =
   | { name: 'setup'; error?: string }
@@ -223,6 +225,7 @@ export function useExport(/** Elkészült egy nézőpéldány. */ onStamped?: (s
       });
       running.current = job;
       const file = await job.result;
+      countSave();
       if (request.stamp) onStamped?.(request.segments);
       const { limit, precise } = request;
       const bytes = (file ?? (destination.kind === 'file' ? await destination.handle.getFile() : null))?.size ?? 0;
@@ -239,7 +242,10 @@ export function useExport(/** Elkészült egy nézőpéldány. */ onStamped?: (s
     stage,
     /** `extras`: a videók után elkészülő kis fájlok (felirat, bélyegkép), amik melléjük kerülnek. */
     start: (request: ExportRequest | ExportRequest[], extras?: () => Promise<File[]>) => {
-      run([request].flat(), extras).catch((error) => setStage({ name: 'setup', error: error instanceof ExportCanceled ? undefined : (error as Error).message }));
+      run([request].flat(), extras).catch((error) => {
+        if (!(error instanceof ExportCanceled)) noteProblem('mentés', error);
+        setStage({ name: 'setup', error: error instanceof ExportCanceled ? undefined : (error as Error).message });
+      });
     },
     cancel: () => running.current?.cancel(),
     /** Nem videó, hanem már kész fájl (pl. bélyegkép) átadása. */

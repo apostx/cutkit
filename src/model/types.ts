@@ -2,6 +2,9 @@ import type { MusicVolume, Song } from '../audio/music';
 import type { Turn } from '../media/turn';
 import type { View } from './view';
 
+/** Az iPhone HLG-t vesz fel, más eszközök és a letöltött filmek inkább PQ-t. */
+export type Hdr = 'hlg' | 'pq';
+
 /** Egy behozott videófájl. A fájl a lemezen marad, csak hivatkozunk rá. */
 export interface Source {
   id: string;
@@ -17,6 +20,8 @@ export interface Source {
   height: number;
   frameRate: number;
   hasAudio: boolean;
+  /** Nagy fényességtartományú (HDR) felvétel, és a fajtája. */
+  hdr?: Hdr;
   /** Fotó; csak a videó fölé tehető, darab nem lehet belőle. */
   still?: boolean;
   /** Csak hang: narráció, effekt vagy külön mikrofon felvétele. */

@@ -1,4 +1,4 @@
-import type { Source } from '../model/types';
+import type { Hdr, Source } from '../model/types';
 import { newId } from '../model/timeline';
 import { reader } from './lazy';
 
@@ -30,11 +30,12 @@ export async function probe(file: File): Promise<Source> {
   if (isSound(file)) return probeSound(file);
   const { input, video, audio } = await (await reader()).openMedia(file);
   try {
-    const [width, height, duration, stats] = await Promise.all([
+    const [width, height, duration, stats, { transfer }] = await Promise.all([
       video.getDisplayWidth(),
       video.getDisplayHeight(),
       video.computeDuration(),
       video.computePacketStats(60),
+      video.getColorSpace(),
     ]);
     if (!(duration > 0)) throw new Error('A videó hossza nem olvasható ki.');
     return {
@@ -47,6 +48,7 @@ export async function probe(file: File): Promise<Source> {
       height,
       frameRate: Math.min(240, Math.max(1, Math.round(stats.averagePacketRate * 1000) / 1000)) || 30,
       hasAudio: audio !== null,
+      ...(((transfer as string) === 'hlg' || (transfer as string) === 'pq') && { hdr: transfer as unknown as Hdr }),
     };
   } finally {
     input.dispose();

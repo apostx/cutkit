@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatRemaining } from '../model/format';
 import { Icon } from './icons';
+import { Trouble } from './Trouble';
 
 interface Props {
   title: string;
@@ -58,7 +59,7 @@ export function RenderDialog({ title, note, action, children, disabled, run, onC
         <>
           <p className="note">{note}</p>
           {children}
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && <Trouble text={error} />}
           <button type="button" className="btn accent big" disabled={disabled} onClick={start}>{action}</button>
         </>
       )}

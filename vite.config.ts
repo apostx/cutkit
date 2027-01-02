@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
@@ -21,7 +22,17 @@ function offline(): Plugin {
   };
 }
 
+/** Melyik változat fut: a hibajelentésbe kell. */
+function revision(): string {
+  try {
+    return process.env.GITHUB_SHA?.slice(0, 7) ?? execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    return 'ismeretlen';
+  }
+}
+
 export default defineConfig({
+  define: { __REVISION__: JSON.stringify(revision()) },
   // Relatív útvonalak: a GitHub Pages alkönyvtárából (/cutkit/) és saját domainről is működik.
   base: './',
   plugins: [react(), offline()],

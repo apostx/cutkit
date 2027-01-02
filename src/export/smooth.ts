@@ -2,6 +2,7 @@ import { Quality, VideoSample, VideoSampleSink, VideoSampleSource, getFirstEncod
 import { warpTime, type WarpKind } from '../model/warp';
 import { agreement, denseFlow, pyramidOf, type Pyramid } from '../picture/flow';
 import { toGray } from '../picture/follow';
+import { hdrPainter } from '../picture/hdr';
 import { Morpher } from '../picture/morph';
 import { frameRateOf } from './retime';
 
@@ -65,11 +66,13 @@ export async function exportSmooth(output: Output, track: InputVideoTrack, { sta
   };
   const blank = (): Frame => ({ time: 0, paper: new OffscreenCanvas(width, height).getContext('2d', { alpha: false })!, levels: null });
 
+  const lift = await hdrPainter(track);
   const samples = new VideoSampleSink(track).samples(start, end);
   const read = async (into: Frame): Promise<Frame | null> => {
     const { value: sample } = await samples.next();
     if (!sample) return null;
     sample.draw(into.paper, 0, 0, width, height);
+    lift?.apply(into.paper);
     sample.close();
     return Object.assign(into, { time: Math.max(start, sample.timestamp), levels: null });
   };
@@ -110,6 +113,7 @@ export async function exportSmooth(output: Output, track: InputVideoTrack, { sta
   } finally {
     await samples.return(undefined);
     morpher?.close();
+    lift?.close();
   }
   video.close();
 }

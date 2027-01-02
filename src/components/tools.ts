@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { IconName } from './icons';
 
 export type ToolId =
-  | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'steps' | 'storage' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
+  | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'steps' | 'storage' | 'device' | 'report' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'chart' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'light' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
   | 'end' | 'bookends' | 'style';
@@ -33,6 +33,8 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'versions', icon: 'versions', name: 'Mentett változatok', short: 'Változat', about: 'Eltett korábbi állapotok, amikhez bármikor visszatérhetsz.' },
       { id: 'proxy', icon: 'proxy', name: 'Könnyű előnézet', short: 'Előnézet', about: 'Ha a 4K-s videó akadozik vágás közben, kisebb másolatot játszik le helyette.' },
       { id: 'storage', icon: 'storage', name: 'Tárhely', about: 'Mi mennyi helyet foglal a böngészőben, és mit törölhetsz belőle.' },
+      { id: 'device', icon: 'device', name: 'Eszközpróba', short: 'Próba', about: 'Megnézi, mit tud ez a telefon vagy gép, és mi nem fog menni rajta.' },
+      { id: 'report', icon: 'report', name: 'Valami nem ment?', short: 'Hiba', about: 'Összeírja egy hiba adatait, hogy elküldhesd. Magától semmit sem küld.' },
       { id: 'keys', icon: 'keys', name: 'Gyorsbillentyűk', short: 'Billentyű', about: 'Melyik gomb mit csinál a billentyűzeten.' },
     ],
   },
@@ -147,3 +149,55 @@ export function usePins(): [readonly ToolId[], (pins: readonly ToolId[]) => void
     } catch { /* privát ablakban csak erre az alkalomra szól */ }
   }];
 }
+
+const OPENED = 'cutkit-hasznalt';
+const HIDDEN = 'cutkit-rejtett';
+const SAVES = 'cutkit-mentesek';
+const readIds = (key: string): string[] => {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+const keep = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Privát ablakban csak most érvényes.
+  }
+};
+
+/** Ennyi elkészült videó után már látszik, mit használ valaki, és mit nem. */
+const ENOUGH = 3;
+
+export function countSave() {
+  keep(SAVES, Number(localStorage.getItem(SAVES) ?? 0) + 1);
+}
+
+/** Mit nyitott már meg valaha, és mit rejtett el. A később érkező új eszközök nem lesznek rejtve. */
+export function useHabits() {
+  const [opened, setOpened] = useState<readonly string[]>(() => readIds(OPENED));
+  const [hidden, setHidden] = useState<readonly string[]>(() => readIds(HIDDEN));
+  const hide = (ids: readonly string[]) => {
+    setHidden(ids);
+    keep(HIDDEN, ids);
+  };
+  return {
+    opened,
+    hidden,
+    hide,
+    /** Amit megnyit, az onnantól a használt eszközei közé tartozik, és előkerül, ha rejtve volt. */
+    open: (id: ToolId) => {
+      if (!opened.includes(id)) {
+        setOpened([...opened, id]);
+        keep(OPENED, [...opened, id]);
+      }
+      if (hidden.includes(id)) hide(hidden.filter((h) => h !== id));
+    },
+    /** Ideje felajánlani a rendrakást. */
+    settled: () => Number(localStorage.getItem(SAVES) ?? 0) >= ENOUGH,
+  };
+}
+export type Habits = ReturnType<typeof useHabits>;

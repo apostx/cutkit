@@ -4047,3 +4047,86 @@ test('német felirat: az átnézett angolból készül, külön fájlba', async 
   expect(file.suggestedFilename()).toBe('h264-aac-de.srt');
   expect(readFileSync(await file.path(), 'utf8')).toMatch(/DE Have a nice day,\s+and hit the like button!/);
 });
+
+// Az iPhone-ok HDR-formátuma (HLG, 10 bit); a kép 8 × 4 folt: szürkelépcső, bőrszínek, tiszta és halvány színek.
+const hdr = join(import.meta.dirname, '../fixtures/hdr-hlg.mp4');
+
+test('HDR-felvétel: újrakódolva is világos marad, gyors mentéssel HDR marad', async ({ page }, info) => {
+  test.skip(!hasFfmpeg || info.project.name !== 'gep');
+  await open(page, [hdr]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('gyors mentéssel HDR marad')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const path = await save(page, info, 'Újrakódolás', 'hdr-hlg-vagott.mp4');
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', 'select=eq(n\\,20),format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+  const at = (i: number) => [...raw.subarray(3 * ((Math.floor(i / 8) * 180 + 90) * 1280 + (i % 8) * 160 + 80)).subarray(0, 3)];
+  // Az eredeti szürkék: 128, 160, 192; a bőrszín 224, 172, 105. Javítás nélkül a 128-ból 92 lenne.
+  [[4, 128], [5, 160], [6, 192]].forEach(([i, wanted]) => expect(Math.abs(at(i)[1] - wanted)).toBeLessThan(12));
+  expect(at(10)[0]).toBeGreaterThan(195);
+  expect(at(10)[1]).toBeGreaterThan(160);
+});
+
+test('eszközpróba a kezdőlapról, és onnan hibajelentés a fájlnevek nélkül', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Eszközpróba' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Eszközpróba' });
+  await expect(dialog.getByRole('listitem')).toHaveCount(7, { timeout: 20_000 });
+  await expect(dialog.getByText(/10 percnyi Full HD videó újrakódolása legalább \d+ perc/)).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('file-input').setInputFiles([video]);
+  await expect(page.locator('.clip')).toHaveCount(1);
+  // Rossz fájl: a hibaüzenetből egy koppintás a jelentés.
+  await page.getByTestId('file-input').setInputFiles({ name: 'titkos-nev.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nem videó') });
+  await page.getByRole('alert').getByRole('button', { name: 'Hibajelentés' }).click();
+  const report = page.getByRole('dialog', { name: 'Valami nem ment?' });
+  await report.getByLabel('Mi történt').fill('Nem nyílt meg a videóm.');
+  await report.getByRole('button', { name: 'Kimásolom' }).click({ timeout: 20_000 });
+  await expect(report.getByText('Kimásoltam.')).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('Nem nyílt meg a videóm.');
+  expect(text).toMatch(/1\. felvétel: avc1\.\w+, mp4a/);
+  expect(text).toContain('szerkesztő: Nem sikerült megnyitni');
+  expect(text).not.toContain('h264-aac');
+});
+
+test('a telefon Megosztás menüjéből jött videó egyből megnyílik', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  await page.reload();
+  await page.evaluate(() => {
+    const form = Object.assign(document.createElement('form'), { method: 'POST', enctype: 'multipart/form-data', action: './megosztas' });
+    form.innerHTML = '<input type="file" name="fajl" multiple id="megosztott">';
+    document.body.append(form);
+  });
+  await page.locator('#megosztott').setInputFiles([video, intro]);
+  await Promise.all([page.waitForURL((url) => url.pathname === '/'), page.evaluate(() => (document.querySelector('#megosztott') as HTMLInputElement).form!.submit())]);
+  await expect(page.locator('.clip')).toHaveCount(2);
+  // Frissítés után nem jön be még egyszer.
+  expect(new URL(page.url()).search).toBe('');
+});
+
+test('rejtett eszközök: amit sosem nyitott meg, eltűnik, de a kereső megtalálja és visszahozza', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('cutkit-mentesek')) localStorage.setItem('cutkit-mentesek', '3'); });
+  await open(page);
+  await useTool(page, 'Cím');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Több eszköz' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Elrejtem, amit nem használok' }).click();
+  await expect(dialog.getByRole('button', { name: 'Cím', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Kimerevítés' })).toHaveCount(0);
+  await expect(dialog.getByText(/\d+ eszköz rejtve/)).toBeVisible();
+  await dialog.getByRole('searchbox').fill('kimerevít');
+  await dialog.getByRole('button', { name: 'Kimerevítés' }).click();
+  await page.keyboard.press('Escape');
+
+  // A böngésző megjegyzi, és amit közben megnyitott, az előkerült.
+  await page.getByRole('button', { name: 'Több eszköz' }).click();
+  await expect(dialog.getByRole('button', { name: 'Kimerevítés' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Logó' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Mindet mutasd' }).click();
+  await expect(dialog.getByRole('button', { name: 'Logó' })).toBeVisible();
+});
