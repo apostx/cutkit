@@ -104,5 +104,7 @@ export function useVideoPlan({
     smart: mode === 'fast' && fast?.ok === true && fast.smart,
   });
 
-  return { segments, fast, fastOk, mode, redraw, zooming, jumps, sizes, fit, estimate, canListen, request, blocked: !fast || (mode === 'sound' ? false : mode === 'fast' ? !fastOk : !canEncode) };
+  /** Amíg a gyors mentés vizsgálata tart, egyik mód sincs kijelölve: különben a kijelölés magától átugrana, és a koppintás sem számítana választásnak. */
+  const settled = choice !== null || redraw || fast !== null;
+  return { segments, fast, fastOk, mode, settled, redraw, zooming, jumps, sizes, fit, estimate, canListen, request, blocked: !fast || (mode === 'sound' ? false : mode === 'fast' ? !fastOk : !canEncode) };
 }

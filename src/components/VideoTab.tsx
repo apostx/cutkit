@@ -11,7 +11,8 @@ import { Trouble } from './Trouble';
 
 export function VideoTab({ choice, onChoice, ...props }: SaveProps & SaveSettings & { choice: VideoChoice; onChoice: (choice: VideoChoice) => void }) {
   const { sources, time, zoom, onZoom, music, sounds, logo, look, grades, focuses, reframed, bar, audible, canVideo, canSound, canEncode, canPicture, wanted, onWanted, enhance, picture, onPicture, error, start } = props;
-  const { segments, fast, fastOk, mode, redraw, zooming, jumps, sizes, fit, estimate, canListen, request, blocked } = useVideoPlan(props, choice);
+  const { segments, fast, fastOk, mode: planned, settled, redraw, zooming, jumps, sizes, fit, estimate, canListen, request, blocked } = useVideoPlan(props, choice);
+  const mode = settled ? planned : null;
   const { limit, sizeIndex } = choice;
   const [custom, setCustom] = useState(() => (limit !== null && !(LIMITS as readonly number[]).includes(limit) ? String(limit) : ''));
   const setChoice = (mode: VideoChoice['mode']) => onChoice({ ...choice, mode });

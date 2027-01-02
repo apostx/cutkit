@@ -4678,3 +4678,29 @@ test.describe('ha a gyors mentés menet közben leáll', () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/gyors mentés: .*A kódoló menet közben beállítást váltott/);
   });
 });
+
+test('a mentés módja nem ugrik át magától, ha a vizsgálat közben választottak', async ({ page }, info) => {
+  // A vizsgálat itt egy másodpercig tart, mint egy hosszú, sok darabból álló videónál telefonon.
+  await page.addInitScript(() => {
+    const supported = VideoEncoder.isConfigSupported.bind(VideoEncoder);
+    VideoEncoder.isConfigSupported = async (config) => {
+      if (config.width === 128) await new Promise((resolve) => setTimeout(resolve, 1000));
+      return supported(config);
+    };
+  });
+  await open(page);
+  await step(page, 20);
+  await page.keyboard.press('s');
+  await page.keyboard.press('Delete');
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  const [fast, precise] = ['Gyors', 'Újrakódolás'].map((name) => page.getByRole('radio', { name }));
+  await expect(precise).toBeEnabled();
+  await expect(precise).not.toBeChecked();
+  await precise.click();
+  await expect(fast).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(precise).toBeChecked();
+  await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+  await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 45_000 });
+  expect((await inspect(await collect(page, info, 'h264-aac-vagott.mp4'))).count).toBe(20);
+});
