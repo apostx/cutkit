@@ -10,7 +10,7 @@ import type { PlacedCover } from '../model/covers';
 import type { PlacedInsert } from '../model/inserts';
 import type { PlacedLogo } from '../model/logo';
 import type { FaceMap } from '../model/faces';
-import type { PlacedFocus } from '../model/focus';
+import type { PlacedMove } from '../model/focus';
 import type { ProgressBar } from '../picture/bar';
 import type { PathPoint } from '../model/path';
 import type { Project } from '../model/project';
@@ -60,13 +60,15 @@ export interface SaveProps {
   look: string | null;
   /** Felvételenként az összeszínezés. */
   grades: Record<string, Matrix34>;
-  focuses: PlacedFocus[];
+  focuses: PlacedMove[];
   /** A kész videó mérete, és hogy a más alakú darabok széle elmosott legyen-e. */
   size: { width: number; height: number };
   /** Ha nem a fő felvétel alakja, vagy elmosott szél kell, mindent újra kell kódolni. */
   reframed: boolean;
   blurEdges: boolean;
   bar: ProgressBar | null;
+  /** Mozgó hanghullám, és a hangok, amikből készül. */
+  wave: ExportRequest['wave'];
   /** A Shorts a teljes képet mutatja, elmosott háttérrel. */
   fitShort: boolean;
   onFitShort: (on: boolean) => void;

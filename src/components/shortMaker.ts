@@ -17,11 +17,11 @@ type Path = ReturnType<typeof compilePath>;
 export const shortPath = ({ follow, faces, framePath, clips }: Pick<SaveProps, 'follow' | 'faces' | 'framePath' | 'clips'>, width: number, first: Source): Path =>
   (follow ? followFaces(faces, clips, follow.picks, width, first.width / first.height) : compilePath(framePath, clips));
 
-type Needed = Pick<SaveProps, 'clips' | 'sources' | 'zoom' | 'music' | 'titles' | 'inserts' | 'covers' | 'logo' | 'sounds' | 'focuses' | 'bar' | 'fitShort' | 'format' | 'captions' | 'look' | 'grades' | 'spokenColor' | 'captionStyle'>
+type Needed = Pick<SaveProps, 'clips' | 'sources' | 'zoom' | 'music' | 'titles' | 'inserts' | 'covers' | 'logo' | 'sounds' | 'focuses' | 'bar' | 'wave' | 'fitShort' | 'format' | 'captions' | 'look' | 'grades' | 'spokenColor' | 'captionStyle'>
   & Pick<SaveSettings, 'canPicture' | 'enhance' | 'picture'>;
 
 /** Részletek kimentése a teljes videóból, más alakban. */
-export function shortMaker({ clips, sources, zoom, music, titles, inserts, covers, logo, sounds, focuses, bar, fitShort, format, captions, look, grades, spokenColor, captionStyle, canPicture, enhance, picture }: Needed, path: Path) {
+export function shortMaker({ clips, sources, zoom, music, titles, inserts, covers, logo, sounds, focuses, bar, wave, fitShort, format, captions, look, grades, spokenColor, captionStyle, canPicture, enhance, picture }: Needed, path: Path) {
   const total = totalDuration(clips);
   const shape = FORMATS.find(({ id }) => id === format)!;
   /** A címek és a felirat. A rajzolt jelek a jelenethez tartoznak, ezért a kivágással együtt kell őket áthelyezni. */
@@ -64,7 +64,7 @@ export function shortMaker({ clips, sources, zoom, music, titles, inserts, cover
       sounds: sliceRange(sounds, range.from, range.to),
       logo: logo && { ...logo, range: { from: logo.range.from - range.from, to: logo.range.to - range.from } },
       zoom: zoom.on && countJumps(pieces) > 0 ? zoom : null, look, grades,
-      focuses: sliceRange(focuses, range.from, range.to), blurEdges: false, bar,
+      focuses: sliceRange(focuses, range.from, range.to), blurEdges: false, bar, wave,
       precise: { ...output, bitrate: rate, crop: { x: range.x, ratio: shape.ratio, ...(fit && { fit }), ...(path.length > 0 && { path: shiftPath(path, range.from) }) } },
     };
   };

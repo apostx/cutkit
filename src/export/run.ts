@@ -23,10 +23,12 @@ import { gradedLook, lookOf, type Look } from '../model/looks';
 import { GrainCleaner, type GrainStrength } from '../picture/grain';
 import { SplitReel, type SplitJob } from './split';
 import { WHOLE_VIEW, combine, isWhole, viewMatrix } from '../model/view';
-import { focusView, type PlacedFocus } from '../model/focus';
+import { focusView, type PlacedMove } from '../model/focus';
 import { warpTime, type WarpKind } from '../model/warp';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { drawStamp } from '../picture/stamp';
+import { drawWave } from '../picture/wave';
+import type { SoundWave } from '../model/wave';
 import { hdrPainter, type HdrPainter } from '../picture/hdr';
 import { drawFitted, hasBars } from '../picture/fill';
 import { behindMotion } from '../picture/behind';
@@ -43,6 +45,11 @@ import { BrowserCoder } from './coder';
 import { GhostReel, InsertReel, type GhostJob, type InsertJob } from './reel';
 import { planSmart, smartPackets } from './smart';
 import { snapSegments } from './snap';
+
+export interface WaveJob {
+  look: SoundWave;
+  levels: Uint8Array;
+}
 
 export interface PreciseSettings {
   width: number;
@@ -69,7 +76,9 @@ export interface RunOptions {
   /** Zöld háttér cseréje. */
   key?: KeyJob | null;
   /** Ráközelítések egy-egy részletre. */
-  focuses?: PlacedFocus[];
+  focuses?: PlacedMove[];
+  /** Mozgó hanghullám, a kész videó hangerejével. */
+  wave?: WaveJob | null;
   /** A más alakú darabok szélén a kép elmosott mása legyen fekete sáv helyett. */
   blurEdges?: boolean;
   /** Haladásjelző csík. */
@@ -382,7 +391,8 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, grow: raster.grow, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const bar = options.bar ?? null;
-  const paper = titles.length || reel || bar || options.stamp ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
+  const wave = options.wave ?? null;
+  const paper = titles.length || reel || bar || wave || options.stamp ? new OffscreenCanvas(width, height).getContext('2d', { alpha: false })! : null;
   let part = 0;
   const covers = options.covers ?? [];
   const ghosts = options.ghosts?.length ? new GhostReel(options.ghosts, covers) : null;
@@ -491,6 +501,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     if (picture) paper.drawImage(picture, 0, 0, width, height);
     else sample.draw(paper, 0, 0, width, height);
     await reel?.draw(paper, sample.timestamp, width, height);
+    if (wave) drawWave(paper, wave.look, wave.levels, sample.timestamp, width, height);
     drawTitles(paper, titles, sample.timestamp, width, height);
     if (bar) drawBar(paper, bar, sample.timestamp / duration, width, height);
     if (options.stamp) drawStamp(paper, sample.timestamp, width, height);

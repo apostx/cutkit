@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MusicTrack } from '../export/audio';
 import type { PlacedSound } from '../model/sounds';
-import { toSrt } from '../model/srt';
-import { toSegments, totalDuration } from '../model/timeline';
+import { decodeSubtitles, linesForSource, parseSubtitles, toSrt, type Cue } from '../model/srt';
+import { clipLength, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts, placeTitles, type Title } from '../model/titles';
 import { placeWords, type Transcript } from '../model/transcript';
 import type { Clip, Segment, Source } from '../model/types';
 import { LONG_LINES, toLines } from '../speech/lines';
+import { speechPossible } from '../speech/manager';
 import { toWrite } from '../speech/writer';
 import { CaptionLines } from './CaptionLines';
 import { TranslatedSubtitles } from './TranslatedSubtitles';
@@ -54,6 +55,34 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
   const doubtful = drafts.filter(({ title }) => title.unsure).length;
   const words = useMemo(() => placeWords(transcript, clips).filter(({ word }) => !word.hum), [transcript, clips]);
 
+  /** Behozott feliratfájl; `original`: a vágatlan felvételhez készült, nem a mostani videóhoz. */
+  const [brought, setBrought] = useState<{ cues: Cue[]; original: boolean } | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const total = totalDuration(clips);
+  /** Az a felvétel, amiből a legtöbb van a videóban. */
+  const main = useMemo(() => {
+    const sums = new Map<string, number>();
+    for (const c of clips) if (!c.fixed && !c.freeze) sums.set(c.sourceId, (sums.get(c.sourceId) ?? 0) + clipLength(c));
+    return [...sums].sort(([, a], [, b]) => b - a)[0]?.[0] ?? clips[0]?.sourceId;
+  }, [clips]);
+  /** Ha nem vágtak még a felvételbe, mindegy, mihez készült a felirat. */
+  const trimmed = clips.length > 1 || (!!clips[0] && (clips[0].in > 0.1 || Math.abs(clips[0].out - sources.get(clips[0].sourceId)!.duration) > 0.1 || !!clips[0].speed));
+  const place = (cues: readonly Cue[], original: boolean) => onLines(() => (original
+    ? linesForSource(cues, main) : captionsFrom(cues.filter((c) => c.from < total).map((c) => ({ ...c, unsure: false, spoken: [] })), clips, 0, 'subtitle').map(({ spoken: _, ...line }) => line)), 'feliratfájl');
+  const bring = async (file: File) => {
+    const cues = parseSubtitles(decodeSubtitles(await file.arrayBuffer()));
+    if (cues.length === 0) {
+      setTrouble('Ebben a fájlban nem találtam feliratot. SRT vagy VTT fájlt válassz.');
+      return;
+    }
+    setTrouble(null);
+    // Ami a videó végén túl is szól, az a vágatlan felvételhez készült.
+    const original = trimmed && cues[cues.length - 1].to > total + 1;
+    setBrought({ cues, original });
+    place(cues, original);
+  };
+
   const make = () => {
     const found = toLines(words.map(({ at, word }) => ({ ...word, ...at })), totalDuration(clips), LONG_LINES);
     onLines(() => captionsFrom(found, clips, 0, 'subtitle'));
@@ -71,15 +100,16 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
         <h2 id="subtitle-title">Felirat</h2>
         <button type="button" className="icon-btn" aria-label="Bezárás" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
       </div>
+      <input ref={picker} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip,text/plain" hidden data-testid="subtitle-input" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void bring(file); }} />
       {drafts.length > 0 && (
         <>
           <MiniPlayer ref={player} clips={clips} sources={sources} time={now} onTime={setNow} />
-          <fieldset className="sizes">
+          {speechPossible() && <fieldset className="sizes">
             <legend>Nyelv</legend>
             <button type="button" aria-pressed={language === 'hu'} onClick={() => setLanguage('hu')}>Magyar</button>
             <button type="button" aria-pressed={language === 'en'} onClick={() => setLanguage('en')}>Angol</button>
             <button type="button" aria-pressed={language === 'de'} onClick={() => setLanguage('de')}>Német</button>
-          </fieldset>
+          </fieldset>}
         </>
       )}
       {translated && language === 'de' ? (englishDrafts.length === 0 && german.length === 0 ? (
@@ -93,6 +123,13 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
         <TranslatedSubtitles key="en" language="en" clips={clips} original={drafts} lines={english} onLines={onEnglish} time={now} onSeek={(at) => player.current?.seek(at)} onDownload={(list) => download(list, '-en')} sound={{ sources, music, sounds, name }} />
       ) : drafts.length > 0 && (
         <>
+          {brought && trimmed && (
+            <fieldset className="sizes">
+              <legend>Mihez készült a feliratfájl?</legend>
+              <button type="button" aria-pressed={!brought.original} onClick={() => { setBrought({ ...brought, original: false }); place(brought.cues, false); }}>A megvágott videóhoz</button>
+              <button type="button" aria-pressed={brought.original} onClick={() => { setBrought({ ...brought, original: true }); place(brought.cues, true); }}>A vágatlan felvételhez</button>
+            </fieldset>
+          )}
           <p className="note">
             {doubtful > 0 ? `Javítsd ki, ami hibás. ${doubtful} sort sárgával megjelöltem, ott a legvalószínűbb a hiba, de a többit is olvasd el.` : 'Javítsd ki, ami hibás. Az üresen hagyott sor nem jelenik meg.'}
           </p>
@@ -100,13 +137,20 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
             onText={(id, text) => onLines((old) => old.map((line) => (line.id === id ? { ...line, text, unsure: false } : line)), `felirat ${id}`)} />
         </>
       )}
-      {!translated && <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="A felirathoz" />}
+      {!translated && (drafts.length === 0 || !brought) && <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="A felirathoz" />}
       {drafts.length === 0 && complete && (words.length === 0 ? <p className="note">Nem hallottam beszédet a videóban.</p> : (
         <>
           <p className="note">A szöveg megvan. Sorokra tördelem, utána át kell nézned: nagyjából minden hatodik szó hibás lehet.</p>
           <button type="button" className="btn primary big" onClick={make}><Icon name="captions" size={20} />Felirat készítése</button>
         </>
       ))}
+      {drafts.length === 0 && (
+        <>
+          <p className="note">{speechPossible() ? 'Van már kész feliratod? ' : ''}Behozhatod fájlból is, például a YouTube Studióból letöltve.</p>
+          <button type="button" className={speechPossible() ? 'choice' : 'btn primary big'} onClick={() => picker.current?.click()}><Icon name="captions" size={20} />Feliratfájl behozása (SRT)</button>
+        </>
+      )}
+      {trouble && <p className="error" role="alert">{trouble}</p>}
       {!translated && <SpeechInfo />}
       {drafts.length > 0 && !translated && (
         <div className="sheet-foot">
@@ -117,8 +161,9 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
           <button type="button" className="btn primary big" onClick={() => download(lines)}><Icon name="save" />Feliratfájl letöltése (SRT)</button>
           <p className="note">A YouTube Studióban a videó Feliratok menüjében töltheted fel.</p>
           <div className="caption-tools">
-            <button type="button" className="choice" disabled={!complete} onClick={make}>Újrakezdem</button>
-            <button type="button" className="choice" onClick={() => { onLines(() => []); onShown(false); }}><Icon name="trash" size={18} />Felirat törlése</button>
+            {speechPossible() && <button type="button" className="choice" disabled={!complete} onClick={() => { setBrought(null); make(); }}>Újrakezdem</button>}
+            <button type="button" className="choice" onClick={() => picker.current?.click()}>Másik feliratfájl</button>
+            <button type="button" className="choice" onClick={() => { onLines(() => []); onShown(false); setBrought(null); }}><Icon name="trash" size={18} />Felirat törlése</button>
           </div>
         </div>
       )}

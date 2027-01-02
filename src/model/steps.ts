@@ -35,7 +35,7 @@ const LISTS: [keyof Project, string, (item: never) => string][] = [
   ['thumbs', 'Bélyegkép', () => ''],
 ];
 const SETTINGS: [(keyof Project)[], string][] = [
-  [['music'], 'Háttérzene'], [['logo'], 'Logó'], [['zoom'], 'Vágások elrejtése'], [['look', 'lut'], 'Színstílus'], [['grades'], 'Összeszínezés'], [['frame'], 'Kép alakja'], [['bar'], 'Haladásjelző csík'],
+  [['music'], 'Háttérzene'], [['logo'], 'Logó'], [['zoom'], 'Vágások elrejtése'], [['look', 'lut'], 'Színstílus'], [['grades'], 'Összeszínezés'], [['frame'], 'Kép alakja'], [['bar'], 'Haladásjelző csík'], [['wave'], 'Hanghullám'],
   [['chapters'], 'Fejezetek'], [['about'], 'Leírás'], [['hideFaces'], 'Arcok kitakarása'], [['endCard'], 'Záróképernyő'], [['dubs'], 'Külön mikrofon vagy kamera'],
   [['format', 'follow', 'framePath', 'fitShort'], 'Shorts kerete'], [['showSubtitles', 'spokenColor', 'captionStyle', 'titleColors'], 'Felirat kinézete'],
 ];
@@ -50,7 +50,7 @@ function describeClips(before: readonly Clip[], after: readonly Clip[]): string 
   const gone = before.filter((c) => !after.some((a) => a.id === c.id));
   const gain = totalDuration(after) - totalDuration(before);
   const known = new Set(before.map((c) => c.sourceId));
-  if (fresh.some((c) => !known.has(c.sourceId)) && gain > 0.01 && gone.length === 0) return fresh.some((c) => c.fixed) ? 'Intró vagy outró' : fresh.some((c) => c.freeze) ? 'Állókép' : 'Videó hozzáadása';
+  if (fresh.some((c) => !known.has(c.sourceId)) && gain > 0.01 && gone.length === 0) return fresh.some((c) => c.fixed) ? 'Intró vagy outró' : fresh.some((c) => c.card) ? 'Címkártya' : fresh.some((c) => c.freeze) ? (fresh.some((c) => c.drift) ? 'Fotók' : 'Állókép') : 'Videó hozzáadása';
   if (fresh.some((c) => c.freeze)) return 'Kimerevítés';
   if (gain < -0.01) {
     const shorter = `, ${formatTime(-gain)} kikerült`;
@@ -70,6 +70,7 @@ function describeClips(before: readonly Clip[], after: readonly Clip[]): string 
   if (differs('muted')) return kept.some(([a, b]) => !a.muted && b.muted) ? 'Némítás' : 'Hang vissza';
   if (differs('gain')) return 'Hangerő';
   if (differs('view')) return 'Kép igazítása';
+  if (differs('drift')) return 'Élő közelítés';
   if (differs('dissolve')) return 'Átmenet';
   if (differs('freeze')) return 'Állókép hossza';
   if (differs('in') || differs('out')) return gain > 0.01 ? 'Darab hosszabbítása' : 'Vágás igazítása';

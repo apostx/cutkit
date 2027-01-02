@@ -18,15 +18,15 @@ const SHORTEST = 0.35;
 
 /**
  * A vágásokat a zene ütemére teszi azzal, hogy a darabok végét hosszabbítja vagy rövidíti. `every`: ennyi ütemenként
- * vált; ha null, mindegyik a hozzá legközelebbi ütemre kerül. Amihez nincs elég felvétel, az rövidebb lesz.
+ * vált; ha null, mindegyik a hozzá legközelebbi ütemre kerül. Ami nem `movable`, annak a hossza marad. Amihez nincs elég felvétel, az rövidebb lesz.
  */
-export function cutToBeats(clips: readonly Clip[], beats: readonly number[], sources: ReadonlyMap<string, Pick<Source, 'duration'>>, every: number | null): Clip[] {
+export function cutToBeats(clips: readonly Clip[], beats: readonly number[], sources: ReadonlyMap<string, Pick<Source, 'duration'>>, every: number | null, movable: (clip: Clip) => boolean = () => true): Clip[] {
   let start = 0;
   return clips.map((clip, i) => {
     const length = clipLength(clip);
     const begin = start;
     start += length;
-    if (clip.fixed || i === clips.length - 1) return clip;
+    if (clip.fixed || i === clips.length - 1 || !movable(clip)) return clip;
     const speed = speedOf(clip);
     const most = clip.freeze ? Infinity : ((sources.get(clip.sourceId)?.duration ?? clip.out) - clip.in) / speed;
     const fits = beats.filter((b) => b - begin >= SHORTEST && b - begin <= most + 1e-6);

@@ -28,6 +28,11 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Képes áttekintő:** a darabok képpel, húzással átrendezve, több darab egyszerre is kijelölhető (áthelyezés, hangerő, némítás, törlés); **jegyzetek** az idősávon; **beállítás átvitele** a többi darabra
 - **Gyors válogatás:** nézés közben (akár 2×-es sebességgel) két gombbal jelölhető, mi kell és mi nem
 - **Jelenetekre darabolás:** ott vágja ketté az anyagot, ahol a kép vált. Próbán, 30 valódi felvételből összevágott videóban mind a 29 váltást megtalálta, téves nélkül; a lassú átúszást nem ismeri fel
+- **Videó fotókból:** a kiválasztott képekből lassan közelítő-távolodó, átúszó összeállítás készül, fekvő, álló vagy négyzetes alakban; zenével a váltások ütemre esnek. Kész videó végére is tehetők fotók
+- **Videó hangból:** podcastból vagy más hangfelvételből egy állóképes videó, előtte a beszédre mozgó hanghullámmal; utána ugyanúgy vágható. Az M4A hang változatlanul kerül bele, 20 percnyi MP3 átalakítása kb. fél perc
+- **Mozgó hanghullám:** rendes videóra is rátehető; a videó saját hangjára mozog, a zenére nem
+- **Címkártya:** színes lap nagy szöveggel két jelenet között; a színe, a szövege és a hossza később is módosítható
+- **Feliratfájl behozása:** kész SRT vagy VTT, telefonon is; a régi, nem UTF-8-as magyar fájlok is jók. Ha a vágatlan felvételhez készült, a sorok a jelenetekkel együtt a helyükre kerülnek
 - **Csendek kivágása:** megkeresi a beszéd szüneteit zajos felvételen is, és egy gombnyomásra kiveszi őket
 - **Bakik kivágása:** felvétel közben dupla tapssal jelölhető az elrontott mondat. A program megkeresi, hol kezdődött ugyanaz a mondat először, és onnan az újrakezdésig vág
 - **Ismételt mondatok (gépen):** a leírt szövegből megkeresi, mit mondtál el többször, és mondatonként kiválasztható, melyik maradjon. Próbán, két különböző beszélő felismert szövegéből összerakva 19 ismétlésből 17–18-at talált meg, 131 különböző mondaton téves riasztás nem volt

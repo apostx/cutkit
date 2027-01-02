@@ -27,6 +27,13 @@ export interface AudioOutput {
   pump: AudioPump;
 }
 
+/** Linuxos Chrome-ban és Firefoxban nincs beépített AAC-kódoló, ott a WASM-os változat ugrik be. */
+export async function prepareAac(sampleRate: number) {
+  if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate })) return;
+  const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+  registerAacEncoder();
+}
+
 /** A hang változatlan átmásolása. */
 export async function copyAudio(segments: PlacedSegment[], media: Map<string, OpenMedia>): Promise<AudioOutput> {
   const firstTrack = media.get(segments[0].sourceId)!.audio!;
@@ -85,11 +92,7 @@ export async function encodeAudio(
     plan: planMusic(segments, speech, song, song.volume, enhance?.level === true, [...sounds.filter((s) => s.duck === true), ...spoken], song),
   })));
 
-  if (!(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate }))) {
-    // Linuxos Chrome-ban és Firefoxban nincs beépített AAC-kódoló, ott a WASM-os változat ugrik be.
-    const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
-    registerAacEncoder();
-  }
+  await prepareAac(sampleRate);
   const codec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate });
   if (!codec) throw new Error('Ez a böngésző nem tud hangot kódolni.');
   const source = new AudioSampleSource({ codec, quality: new Quality({ bitrate }) });

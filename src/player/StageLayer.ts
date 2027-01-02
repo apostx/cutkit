@@ -5,10 +5,16 @@ import type { Logo } from '../model/logo';
 import type { Grow, PlacedTitle, Still } from '../model/titles';
 import type { Source } from '../model/types';
 import { drawBar, type ProgressBar } from '../picture/bar';
+import { drawWave } from '../picture/wave';
+import { drawView } from '../picture/view';
+import { focusView, type PlacedMove } from '../model/focus';
+import type { SoundWave } from '../model/wave';
 import { coverCanvas, coversAt } from '../picture/covers';
 import { asPicture, insertBox, logoBox, paintInsert, paintWhole, readPhoto, type Picture } from '../picture/inserts';
 import { drawTitles, loadTitleFonts, paintPlaced, type TitleImage } from '../picture/titles';
 
+/** Ennél lassabban a böngészők nem játszanak le videót. */
+const SLOWEST = 0.0625;
 /** Ennyivel a megjelenése előtt kezdjük betölteni a bevágott képet. */
 const AHEAD = 2;
 
@@ -38,10 +44,15 @@ class Insertion {
     }
     const video = document.createElement('video');
     Object.assign(video, { muted: !placed.sound, playsInline: true, preload: 'auto', src: source.url });
-    video.defaultPlaybackRate = video.playbackRate = placed.speed;
+    if (!this.frozen) video.defaultPlaybackRate = video.playbackRate = placed.speed;
     video.addEventListener('seeked', onReady);
     video.addEventListener('loadeddata', onReady);
     this.video = video;
+  }
+
+  /** Álló kép: a böngésző ilyen lassú lejátszást el sem fogad, elég a helyére állítani. */
+  private get frozen() {
+    return this.placed.speed < SLOWEST;
   }
 
   /** A videó a helyére áll; lejátszáskor együtt megy a többivel. */
@@ -50,7 +61,7 @@ class Insertion {
     if (!video || video.readyState < 1) return;
     const active = time >= placed.from && time < placed.to;
     const wanted = Math.max(0, placed.start + Math.max(0, time - placed.from) * placed.speed);
-    if (playing && active && wanted < video.duration) {
+    if (playing && active && !this.frozen && wanted < video.duration) {
       if (video.paused) video.play().catch(() => {});
       if (!video.seeking && Math.abs(video.currentTime - wanted) > 0.25) video.currentTime = wanted;
     } else {
@@ -84,6 +95,10 @@ export interface StageContent {
   logo?: { from: number; to: number; logo: Logo } | null;
   /** Haladásjelző csík a [from, to) részhez. */
   bar?: (ProgressBar & { from: number; to: number }) | null;
+  /** Mozgó hanghullám, a teljes videó hangerejével. */
+  wave?: { look: SoundWave; levels: Uint8Array } | null;
+  /** Közelítések: az átúszó képet is velük együtt kell mozgatni. */
+  moves?: readonly PlacedMove[];
   sources: ReadonlyMap<string, Source>;
 }
 
@@ -167,11 +182,11 @@ export class StageLayer {
   private paint() {
     const { time, context, canvas: { width, height } } = this;
     const active = (item: { from: number; to: number }) => time >= item.from && time < item.to;
-    const { inserts, ghosts = [], covers = [], logo, bar } = this.content;
+    const { inserts, ghosts = [], covers = [], logo, bar, wave, moves = [] } = this.content;
     const shown = inserts.filter(active);
     const ghost = ghosts.find(active);
     const marked = logo && active(logo) ? logo.logo : null;
-    const visible = shown.length > 0 || bar || ghost || marked || this.images.some(({ from, to }) => time >= from && time < to);
+    const visible = shown.length > 0 || bar || wave || ghost || marked || this.images.some(({ from, to }) => time >= from && time < to);
     if (!visible && this.empty) return;
     context.clearRect(0, 0, width, height);
     if (ghost) {
@@ -184,8 +199,11 @@ export class StageLayer {
       }
       if (picture || !ghost.sourceId) {
         const { alpha, ghost: { x, scale } } = ghostMotion(ghost, time);
+        const near = focusView(moves, time);
+        const moved = new OffscreenCanvas(width, height);
+        drawView(moved.getContext('2d', { alpha: false })!, paper.canvas, near, width, height);
         context.globalAlpha = alpha;
-        context.drawImage(paper.canvas, x * width + (width * (1 - scale)) / 2, (height * (1 - scale)) / 2, width * scale, height * scale);
+        context.drawImage(moved, x * width + (width * (1 - scale)) / 2, (height * (1 - scale)) / 2, width * scale, height * scale);
         context.globalAlpha = 1;
       }
     }
@@ -201,6 +219,7 @@ export class StageLayer {
       emblem.draw(context, 0, 0, emblem.width, emblem.height, box.x, box.y, box.width, box.height);
       context.globalAlpha = 1;
     }
+    if (wave) drawWave(context, wave.look, wave.levels, time, width, height);
     drawTitles(context, this.images, time, width, height);
     if (bar) drawBar(context, bar, (time - bar.from) / Math.max(0.1, bar.to - bar.from), width, height);
     this.empty = !visible;

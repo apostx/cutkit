@@ -3,7 +3,7 @@ import { clipStart, gainOf, isMuted, locate, speedOf, totalDuration } from '../m
 import type { Clip, Source } from '../model/types';
 import { WHOLE_VIEW, combine, isWhole, viewMatrix, type View } from '../model/view';
 import { ghostMotion, isMoving, type Ghost } from '../model/dissolves';
-import { focusView, type PlacedFocus } from '../model/focus';
+import { focusView, type PlacedMove } from '../model/focus';
 import { PLAIN_TINT, type Tint } from '../model/grade';
 import { NO_ZOOM, ZOOM, zoomPlan, type Zoom } from '../model/zoom';
 
@@ -55,7 +55,7 @@ export class PreviewPlayer {
   /** Ezekhez a felvételekhez saját, összeszínezett szűrő van. */
   private graded: Tint['grades'] = {};
   private plan: boolean[] = [];
-  private near: readonly PlacedFocus[] = [];
+  private near: readonly PlacedMove[] = [];
   private moving: readonly Ghost[] = [];
   private readonly resize = new ResizeObserver(() => this.slots.forEach((slot) => this.frame(slot)));
 
@@ -144,7 +144,7 @@ export class PreviewPlayer {
   }
 
   /** Ráközelítések egy-egy részletre; lejátszás közben kockánként mozdul. */
-  set focuses(placed: readonly PlacedFocus[]) {
+  set focuses(placed: readonly PlacedMove[]) {
     this.near = placed;
     this.frame(this.slots[this.active]);
   }

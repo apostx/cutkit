@@ -49,7 +49,7 @@ const draftSize = ({ width, height }: { width: number; height: number }) => {
 
 /** Hogyan készül el a teljes videó: gyorsan vagy újrakódolva, mekkora lesz, és mit kell kérni hozzá. */
 export function useVideoPlan({
-  clips, sources, zoom, music, titles, subtitles, inserts, covers, logo, sounds, look, grades, focuses, size: frame, reframed, blurEdges, bar, audible, canSound, canEncode, canPicture, enhance, picture,
+  clips, sources, zoom, music, titles, subtitles, inserts, covers, logo, sounds, look, grades, focuses, size: frame, reframed, blurEdges, bar, wave, audible, canSound, canEncode, canPicture, enhance, picture,
 }: SaveProps & SaveSettings, { mode: choice, limit, sizeIndex }: VideoChoice) {
   const texts = useMemo(() => [...titles, ...subtitles], [titles, subtitles]);
   const [fast, setFast] = useState<FastCheck | null>(null);
@@ -71,7 +71,7 @@ export function useVideoPlan({
   const zooming = zoom.on && jumps > 0 && canPicture && canEncode;
   /** Ezekhez minden képkockát át kell rajzolni. */
   const framed = clips.some((c) => !isWhole(c.view));
-  const redraw = picture || zooming || framed || look !== null || Object.keys(grades).length > 0 || logo !== null || focuses.length > 0 || reframed || bar !== null;
+  const redraw = picture || zooming || framed || look !== null || Object.keys(grades).length > 0 || logo !== null || focuses.length > 0 || reframed || bar !== null || wave !== null;
   const fastOk = !redraw && fast?.ok === true && ((fast.audio !== 'encode' && !music && sounds.length === 0 && !inserts.some(({ insert }) => insert.sound)) || canSound);
   // Ha a gyors mentés majdnem pontos, az a jobb választás: nem romlik a minőség, és nem kell várni.
   // Hosszú vagy 4K anyagnál nagyobb eltérést is megér, mert ott az újrakódolás akár órákig tarthat.
@@ -96,7 +96,7 @@ export function useVideoPlan({
   const request = (): ExportRequest => ({
     segments, sources, estimate, enhance, picture, music, titles: texts, inserts, covers, logo, sounds,
     fileName: mode === 'sound' ? `${main.name}-hang.m4a` : mode === 'draft' ? `${main.name}-nezopeldany.mp4` : `${main.name}-vagott.mp4`,
-    zoom: zooming ? zoom : null, look, grades, focuses, blurEdges, bar,
+    zoom: zooming ? zoom : null, look, grades, focuses, blurEdges, bar, wave,
     ...(mode === 'draft' && { stamp: true }),
     precise: mode === 'draft' ? { ...draft, bitrate: DRAFT_BITRATE, audioBitrate: 96_000 } : mode === 'precise' ? { width: size.width, height: size.height, bitrate, ...(fit && { audioBitrate: fit.audio }) } : null,
     ...(mode === 'sound' && { soundOnly: true }), ...(megabytes && { limit: megabytes * 1e6 }),

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import bringa from '../assets/bringa-strip.jpg';
 import naplemente from '../assets/naplemente-strip.jpg';
 import vitorlas from '../assets/vitorlas-strip.jpg';
@@ -24,11 +25,16 @@ interface Props {
   onDelete: (project: SavedProject) => void;
   onCancelResume: () => void;
   onStorage: () => void;
+  /** Videó fotókból. */
+  onPhotos: () => void;
+  /** Videó hangfelvételből. */
+  onSound: (file: File) => void;
   onDevice: () => void;
   onReport: () => void;
 }
 
-export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onPrompter, onResume, onDelete, onCancelResume, onStorage, onDevice, onReport }: Props) {
+export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBundle, onRecord, onPrompter, onResume, onDelete, onCancelResume, onStorage, onPhotos, onSound, onDevice, onReport }: Props) {
+  const sound = useRef<HTMLInputElement>(null);
   if (missing) {
     return (
       <main className="start">
@@ -64,6 +70,11 @@ export function Start({ busy, recent, missing, onPick, onSample, onGuide, onBund
           {onRecord && <button type="button" className="btn big desktop-only" onClick={onRecord} disabled={busy}><Icon name="screen" />Képernyőfelvétel</button>}
           {onPrompter && <button type="button" className="btn big" onClick={onPrompter} disabled={busy}><Icon name="prompter" />Felvétel súgógéppel</button>}
         </div>
+        {typeof VideoEncoder !== 'undefined' && (
+          <p className="hint">Nincs videód? Készíthetsz <button type="button" className="link" onClick={onPhotos} disabled={busy}>fotókból</button> vagy <button type="button" className="link" onClick={() => sound.current?.click()} disabled={busy}>hangfelvételből</button>.
+            <input ref={sound} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" hidden data-testid="sound-input" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onSound(file); }} />
+          </p>
+        )}
         <p className="hint">Vezesselek végig? <button type="button" className="link" onClick={() => onGuide('youtube')} disabled={busy}>YouTube-videó</button> vagy <button type="button" className="link" onClick={() => onGuide('shorts')} disabled={busy}>Shorts</button></p>
         {recent.length === 0 ? (
           <>

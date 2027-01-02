@@ -50,3 +50,26 @@ export function useTitlePreview(canvas: RefObject<HTMLCanvasElement | null>, loo
   }, [key, length, picture, width, height]);
   return { width, height };
 }
+
+/** Álló előnézet: a videó egy kockája, és amit a `draw` fölé rajzol. */
+export function useStage(canvas: RefObject<HTMLCanvasElement | null>, frame: { source: Source; time: number }, size: { width: number; height: number }, draw: (context: CanvasRenderingContext2D) => void, deps: readonly unknown[]) {
+  const [picture, setPicture] = useState<OffscreenCanvas | null>(null);
+  useEffect(() => {
+    let stale = false;
+    thumbnailFrame(frame.source, frame.time, 960).then((found) => { if (!stale) setPicture(found); }, () => {});
+    return () => { stale = true; };
+  }, [frame.source, frame.time]);
+  const [width, height] = [960, Math.round((960 * size.height) / size.width / 2) * 2];
+  useEffect(() => {
+    const context = canvas.current?.getContext('2d');
+    if (!context) return;
+    context.fillStyle = '#0d151b';
+    context.fillRect(0, 0, width, height);
+    if (picture) {
+      const box = containBox(picture.width / picture.height, width, height);
+      context.drawImage(picture, box.x, box.y, box.width, box.height);
+    }
+    draw(context);
+  }, [picture, height, ...deps]);
+  return { width, height };
+}

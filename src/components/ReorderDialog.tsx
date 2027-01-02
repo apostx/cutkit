@@ -46,7 +46,13 @@ export function ReorderDialog({ clips, sources, transcript, onWrite, onSave, onC
     Math.min(high, sentences[sentences.length - 1].to + 0.3),
   ]), [sentences, low, high]);
   const [order, setOrder] = useState<number[]>([]);
+  /** Ami a mostani sorrendhez tartozik. Ha a leírás közben új mondatok jönnek a végére, az addigi átrendezés megmarad. */
+  const arranged = useRef<typeof sentences>([]);
   useEffect(() => {
+    const before = arranged.current;
+    arranged.current = sentences;
+    const grown = before.length > 0 && before.length <= sentences.length && before.every(({ text, from, to }, i) => text === sentences[i].text && Math.abs(from - sentences[i].from) < 1e-3 && Math.abs(to - sentences[i].to) < 1e-3);
+    if (grown) return setOrder((old) => [...old, ...sentences.slice(before.length).map((_, i) => before.length + i)]);
     setOrder(sentences.map((_, i) => i));
     setChosen(new Set());
   }, [sentences]);

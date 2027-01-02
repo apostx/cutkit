@@ -4,8 +4,8 @@ import { anchor, clipLength, locate, newId, speedOf, totalDuration } from './tim
 import type { ChartKind } from './chart';
 import type { Clip, Segment } from './types';
 
-/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel, a `list` soronként megjelenő lista, a `count` visszaszámláló, a `sticker` a Tetszik és a Feliratkozás gomb, a `chart` animált diagram. */
-export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign' | 'list' | 'count' | 'sticker' | 'chart';
+/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel, a `list` soronként megjelenő lista, a `count` visszaszámláló, a `sticker` a Tetszik és a Feliratkozás gomb, a `chart` animált diagram, a `card` a címkártya szövege. */
+export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign' | 'list' | 'count' | 'sticker' | 'chart' | 'card';
 
 export type StickerKind = 'subscribe' | 'like' | 'both';
 /** Hogyan jelenik meg: egyszerre (true), csak beúszva, csak kiúszva, vagy mindkettő (false). */
@@ -72,7 +72,7 @@ export interface PlacedTitle {
 export type CaptionStyle = 'plain' | 'pop' | 'box' | 'band';
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
-export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36', list: '#ff5a36', count: '#ffffff', sticker: '#ff5a36', chart: '#4aa8ff' };
+export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36', list: '#ff5a36', count: '#ffffff', sticker: '#ff5a36', chart: '#4aa8ff', card: '#ffffff' };
 export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */

@@ -40,19 +40,19 @@ import { commandOf, fasterPace, type Command } from './model/keys';
 import { formatTime, resolutionLabel } from './model/format';
 import { emptyHistory, historyReducer, type Change } from './model/history';
 import { MIN_CLIP, append, canSplit, clipLength, clipStart, stillClip, freeze, gainOf, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setFreeze, gentlePace, setGain, setSpeed, speedOf, split, toSegments, totalDuration, trim } from './model/timeline';
-import type { Clip, Source, Segment } from './model/types';
+import type { Clip, Source, Segment, Music } from './model/types';
 import { placeCovers } from './model/covers';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
 import { logoRange } from './model/logo';
 import { WARPS, warpTime, type WarpKind } from './model/warp';
-import { focusAtTime, placeFocuses } from './model/focus';
+import { placeDrifts, focusAtTime, placeFocuses } from './model/focus';
 import { canWiden, frameSize, hasOddClip } from './model/frame';
 import { copySettings, copyTargets } from './model/copy';
 import { noteAt, placeNotes } from './model/notes';
 import { insertAt, joinParts, placeInserts } from './model/inserts';
 import { placeSounds, soundAt, withDubs } from './model/sounds';
 import { placeShorts } from './model/shorts';
-import { DEFAULT_COLOR, placeTitles, titleAt, type TitleLook } from './model/titles';
+import { DEFAULT_COLOR, placeTitles, titleAt, type TitleLook, type Title } from './model/titles';
 import { chapterCards } from './model/chapters';
 import { hushed } from './model/transcript';
 import { beepSound, toWav } from './audio/effects';
@@ -65,6 +65,9 @@ import { CoverLayer } from './player/CoverLayer';
 import { StageLayer } from './player/StageLayer';
 import { isBundle, packProject, unpackProject } from './project/bundle';
 import { applyStyle, styleOf } from './project/style';
+import { cutToBeats, songBeats } from './model/beat';
+import { waveLevels, type SoundWave } from './model/wave';
+import type { PhotoFilm } from './components/PhotosDialog';
 import { receiveFiles } from './project/incoming';
 import { canPickHandles, droppedFiles, pickWithHandles, type PickedFile } from './project/files';
 import { OldTabOpen, addVersion, deleteProject, findFiles, findSong, listProjects, loadLibrary, loadStyle, matchSource, restoreProject, saveProject, storeFile, type LibraryItem, type SavedProject, type SavedSource } from './project/store';
@@ -88,6 +91,10 @@ const ReorderDialog = lazily(() => import('./components/ReorderDialog').then((m)
 const TeaserDialog = lazily(() => import('./components/TeaserDialog').then((m) => m.TeaserDialog));
 const PaceDialog = lazily(() => import('./components/PaceDialog').then((m) => m.PaceDialog));
 const StepsDialog = lazily(() => import('./components/StepsDialog').then((m) => m.StepsDialog));
+const PhotosDialog = lazily(() => import('./components/PhotosDialog').then((m) => m.PhotosDialog));
+const SoundVideoDialog = lazily(() => import('./components/SoundVideoDialog').then((m) => m.SoundVideoDialog));
+const CardDialog = lazily(() => import('./components/CardDialog').then((m) => m.CardDialog));
+const WaveDialog = lazily(() => import('./components/WaveDialog').then((m) => m.WaveDialog));
 const DeviceDialog = lazily(() => import('./components/DeviceDialog').then((m) => m.DeviceDialog));
 const ReportDialog = lazily(() => import('./components/ReportDialog').then((m) => m.ReportDialog));
 const StorageDialog = lazily(() => import('./components/StorageDialog').then((m) => m.StorageDialog));
@@ -175,7 +182,7 @@ export function App() {
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
   /** A javaslatok közül jött: a képjavítás már bekapcsolva várja. */
   const [savePicture, setSavePicture] = useState(false);
-  const [dialog, setDialog] = useState<'tools' | 'device' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'device' | 'photos' | 'soundvideo' | 'card' | 'wave' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -197,6 +204,8 @@ export function App() {
     setMessage(text);
   };
   const [reporting, setReporting] = useState(false);
+  /** Fotók vagy hang, amikből épp videó készül. */
+  const [brought, setBrought] = useState<File[]>([]);
   const [noPreview, setNoPreview] = useState<ReadonlySet<string>>(() => new Set());
   const [thumbs, setThumbs] = useState(() => new ThumbStore());
   const [waves, setWaves] = useState(() => new WaveStore());
@@ -220,7 +229,7 @@ export function App() {
   /** Folytatás, ami arra vár, hogy a felhasználó újra kiválassza a hiányzó fájlokat. */
   const resuming = useRef<{ project: SavedProject; found: Map<string, Source>; missing: SavedSource[] } | null>(null);
   const project = history.present;
-  const { clips, zoom, chapters, titles, captions, music, songs, captionStyle, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, english, german, showSubtitles, format, look, grades, notes, endCard, focuses, frame, bar } = project;
+  const { clips, zoom, chapters, titles, captions, music, songs, captionStyle, inserts, covers, framePath, logo, sounds, dubs, titleColors, shorts, transcript, spokenColor, faces, follow, hideFaces, subtitles, english, german, showSubtitles, format, look, grades, notes, endCard, focuses, frame, bar, wave } = project;
   const sources = useMemo(() => {
     const all = new Map(withDubs(library, dubs));
     for (const [id, url] of proxies) if (all.has(id)) all.set(id, { ...all.get(id)!, url });
@@ -362,12 +371,12 @@ export function App() {
     refreshRecent();
   };
 
-  /** Új felvételek a videó végére. Visszaadja, amit az állandó részekből nem sikerült betölteni. `drop`: az új rész elejétől mérve ezek kimaradnak. */
-  const addSources = useCallback(async (added: readonly Source[], drop: readonly { from: number; to: number }[] = []): Promise<string[]> => {
-    const media: Source[] = added.map((s) => ({ ...s, footage: true }));
+  /** Új felvételek a videó végére. Visszaadja, amit az állandó részekből nem sikerült betölteni. `drop`: az új rész elejétől mérve ezek kimaradnak; `ready`: ha nem egészben kerülnek be, a belőlük készült darabok. */
+  const addSources = useCallback(async (added: readonly Source[], drop: readonly { from: number; to: number }[] = [], ready?: readonly Clip[]): Promise<string[]> => {
+    const media: Source[] = added.map((s) => (ready ? s : { ...s, footage: true }));
     const failed: string[] = [];
     const before = clipsRef.current;
-    const whole = added.map((s): Clip => ({ id: newId(), sourceId: s.id, in: 0, out: s.duration, muted: false }));
+    const whole: readonly Clip[] = ready ?? added.map((s): Clip => ({ id: newId(), sourceId: s.id, in: 0, out: s.duration, muted: false }));
     const trimmed = drop.length ? removeRanges(whole, drop) : whole;
     const fresh = trimmed.length ? trimmed : whole;
     let next = append(before, fresh);
@@ -409,13 +418,14 @@ export function App() {
     const added: Source[] = [];
     const failed: string[] = [];
     const strangers: string[] = [];
-    let photos = 0;
+    const photos: File[] = [];
+    const sounds: File[] = [];
     for (const { file, handle } of picked) {
       try {
         const source: Source = { ...(await probe(file)), ...(handle && { handle }) };
         if (!resume && (source.still || source.sound)) {
           URL.revokeObjectURL(source.url);
-          photos++;
+          (source.still ? photos : sounds).push(file);
           continue;
         }
         if (!resume) {
@@ -446,8 +456,14 @@ export function App() {
     }
     if (failed.length > 0) {
       complain(`Nem sikerült megnyitni: ${failed.join(', ')}. MP4, MOV, WebM és MKV videókkal működik.`);
-    } else if (photos > 0) {
-      setMessage('Fotót és hangot egy videóhoz lehet tenni: előbb nyisd meg a videót, aztán keresd a Több eszköz alatt.');
+    } else if (photos.length > 0) {
+      setBrought(photos);
+      setDialog('photos');
+    } else if (sounds.length > 0 && clipsRef.current.length > 0) {
+      setMessage('Hangot a Több eszköz alatt tehetsz a videóhoz: Háttérzene, Hangeffekt vagy Külön mikrofon.');
+    } else if (sounds.length > 0) {
+      setBrought(sounds.slice(0, 1));
+      setDialog('soundvideo');
     } else if (strangers.length > 0) {
       setMessage(`Ez nem ugyanaz a videó: ${strangers.join(', ')}.`);
     }
@@ -464,6 +480,23 @@ export function App() {
     if (length < 0.2) return;
     setSources((old) => new Map([...old, [source.id, source]]));
     change(({ inserts: old }) => ({ inserts: [...old, { id: newId(), sourceId: screen.id, time: Math.max(0, lag), length, mediaId: source.id, start: Math.max(0, -lag), place: 'bottom-right', sound: false, linked: true }] }));
+  };
+
+  /** Fotókból készült darabok a videó végére, ha kell, a zene ütemére igazítva. */
+  const addPhotos = async ({ media, clips: fresh, song, onBeat }: PhotoFilm) => {
+    setDialog(null);
+    await addSources(media, [], fresh);
+    const tune = song ? await pickMusic(song) : projectRef.current.music;
+    if (!onBeat || !tune) return;
+    const beats = await findBeats(tune.file, new AbortController().signal).catch(() => []);
+    if (beats.length < 4) return setMessage('Ebben a zenében nem találtam egyenletes ütemet, ezért a képek egyforma ideig látszanak.');
+    const own = new Set(fresh.map((c) => c.id));
+    change((now) => ({ clips: cutToBeats(now.clips, songBeats(beats, tune, totalDuration(now.clips) * 2 + 60), sourcesRef.current, null, (c) => own.has(c.id)) }));
+  };
+  const addSoundVideo = async (media: Source, look: SoundWave | null) => {
+    setDialog(null);
+    await addSources([media]);
+    if (look) change({ wave: look });
   };
 
   const addBookend = async (item: LibraryItem) => {
@@ -672,7 +705,19 @@ export function App() {
   const size = useMemo(() => (mainSource ? frameSize(mainSource, frame) : { width: 1920, height: 1080 }), [mainSource, frame]);
   const ratio = size.width / size.height;
   const placedFocuses = useMemo(() => placeFocuses(focuses, clips), [focuses, clips]);
-  useEffect(() => { if (player.current) player.current.focuses = placedFocuses; }, [placedFocuses]);
+  /** Ráközelítések és a darabok lassú mozgása együtt. */
+  const moves = useMemo(() => [...placedFocuses, ...placeDrifts(clips)], [placedFocuses, clips]);
+  useEffect(() => { if (player.current) player.current.focuses = moves; }, [moves]);
+  /** A hanghullámhoz a videó hangereje; ahogy a mérés halad, egyre több része van meg. */
+  const [heardWaves, setHeardWaves] = useState(0);
+  const waveWanted = wave !== null || dialog === 'wave';
+  useEffect(() => {
+    if (!waveWanted) return;
+    const cancel = toSegments(clips).filter((c) => !isMuted(c)).map((c) => waves.request(sources.get(c.sourceId)!, c.in, c.out, () => setHeardWaves((n) => n + 1)));
+    return () => cancel.forEach((stop) => stop());
+  }, [waveWanted, clips, sources, waves]);
+  const levels = useMemo(() => (waveWanted ? waveLevels(toSegments(clips), sources, waves) : null), [waveWanted, clips, sources, waves, heardWaves]);
+  const waveJob = useMemo(() => wave && { look: wave, waves }, [wave, waves]);
   const placedGhosts = useMemo(() => placeDissolves(toSegments(clips)), [clips]);
   useEffect(() => { if (player.current) player.current.ghosts = placedGhosts; }, [placedGhosts]);
   useEffect(() => {
@@ -683,9 +728,9 @@ export function App() {
   useEffect(() => {
     stageLayer.current?.set({
       titles: [...placedTitles, ...placedSubtitles], inserts: placedInserts, sources, covers: placedCovers, ghosts: placedGhosts,
-      logo: placedLogo && { ...placedLogo.range, logo: placedLogo }, bar: bar && { ...bar, from: 0, to: total },
+      logo: placedLogo && { ...placedLogo.range, logo: placedLogo }, bar: bar && { ...bar, from: 0, to: total }, moves, wave: wave && levels && { look: wave, levels },
     }, ratio);
-  }, [placedTitles, placedSubtitles, placedInserts, placedCovers, placedLogo, placedGhosts, sources, ratio, bar, total]);
+  }, [placedTitles, placedSubtitles, placedInserts, placedCovers, placedLogo, placedGhosts, sources, ratio, bar, total, moves, wave, levels]);
   useEffect(() => coverLayer.current?.set(placedCovers, ratio), [placedCovers, ratio]);
 
   /** Videó vagy fotó kiválasztása, ami a kép fölé kerül. */
@@ -707,7 +752,9 @@ export function App() {
   const pickMusic = async (file: File) => {
     pause();
     const song = await measureSong(file, new AbortController().signal);
-    change(({ music: old }) => ({ music: { ...song, id: newId(), file, name: file.name.replace(/\.[^.]+$/, ''), volume: old?.volume ?? 'medium' } }));
+    const added: Music = { ...song, id: newId(), file, name: file.name.replace(/\.[^.]+$/, ''), volume: projectRef.current.music?.volume ?? 'medium' };
+    change({ music: added });
+    return added;
   };
 
   // Ha nagy felvételnél sorra maradnak ki a kockák, egyszer szólunk, hogy van rá megoldás.
@@ -902,6 +949,8 @@ export function App() {
   const helpers = (
     <>
       {dialog === 'device' && <DeviceDialog onReport={() => { setDialog(null); setReporting(true); }} onClose={() => setDialog((open) => (open === 'device' ? null : open))} />}
+      {dialog === 'photos' && <PhotosDialog first={brought} size={clips.length ? size : null} music={music} onDone={addPhotos} onClose={() => { setBrought([]); setDialog((open) => (open === 'photos' ? null : open)); }} />}
+      {dialog === 'soundvideo' && brought[0] && <SoundVideoDialog file={brought[0]} onDone={addSoundVideo} onClose={() => { setBrought([]); setDialog((open) => (open === 'soundvideo' ? null : open)); }} />}
       {reporting && <ReportDialog project={project} sources={library} onClose={() => setReporting(false)} />}
     </>
   );
@@ -929,7 +978,7 @@ export function App() {
       if (file) void openBundle(file);
     }} /><Start busy={busy} recent={recent} missing={missing} onPick={() => { setGuide(null); pick(); }} onSample={() => { setGuide('tour'); addSample(); }} onGuide={(kind) => { setGuide(kind); pick(); }} onRecord={canRecordScreen() ? () => setDialog('record') : undefined} onPrompter={canRecordCamera() ? () => setDialog('prompter') : undefined} onBundle={() => bundleInput.current?.click()}
       onResume={resumeProject} onDelete={(p) => void deleteProject(p.id).then(refreshRecent, refreshRecent)}
-      onCancelResume={() => { resuming.current = null; setMissing(null); }} onStorage={() => setDialog('storage')} onDevice={() => setDialog('device')} onReport={() => setReporting(true)} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{storage}{helpers}{notice}</>;
+      onCancelResume={() => { resuming.current = null; setMissing(null); }} onStorage={() => setDialog('storage')} onPhotos={() => { setBrought([]); setDialog('photos'); }} onSound={(file) => { setBrought([file]); setDialog('soundvideo'); }} onDevice={() => setDialog('device')} onReport={() => setReporting(true)} />{dialog === 'record' && <RecordDialog onDone={(r) => void addRecording(r)} onClose={() => setDialog(null)} />}{prompter}{storage}{helpers}{notice}</>;
   }
 
   const atStart = !position || position.sourceTime - currentClip!.in < 0.001;
@@ -1027,9 +1076,8 @@ export function App() {
       retakes: { run: () => openTool('retakes'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
       text: { run: () => openTool('text'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet },
     }),
-    ...((speechPossible() || transcript.words.length > 0) && {
-      subtitles: { run: () => openTool('subtitles'), blocked: clips.some((c) => !c.fixed && heard(c)) ? undefined : quiet, used: subtitles.length > 0 },
-    }),
+    // Feliratfájlt telefonon és néma videóhoz is be lehet hozni.
+    subtitles: { run: () => openTool('subtitles'), blocked: noClip, used: subtitles.length > 0 },
     speed: { run: () => openTool('speed'), blocked: noClip ?? (currentClip?.fixed ? 'Az intró és az outró tempója nem változtatható.' : currentClip?.freeze ? 'Álló képnek nincs sebessége.' : undefined), used: clips.some((c) => c.speed && !c.freeze) },
     freeze: { run: () => openTool('freeze'), blocked: noClip ?? (currentClip?.fixed ? 'Az intróban és az outróban nem állítható meg a kép.' : undefined), used: clips.some((c) => c.freeze) },
     left: { run: now(() => actions.move(-1)), blocked: pair ?? (current <= 0 ? 'Ez már az első darab.' : undefined) },
@@ -1050,6 +1098,9 @@ export function App() {
     look: { run: () => openTool('look'), blocked: noClip ?? (PictureRenderer.supported() ? undefined : 'Ehhez grafikus gyorsítás kell, ami itt nem érhető el.'), used: look !== null },
     dissolve: { run: () => { setEditedCut(nearestCut(clips, time)); openTool('dissolve'); }, blocked: pair, used: clips.some((c) => c.dissolve) },
     title: { run: () => { setEditedTitle(null); setNewTitle('name'); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style !== 'sign' && t.style !== 'sticker' && t.style !== 'chart') },
+    card: { run: () => openTool('card'), blocked: noClip ?? (typeof VideoEncoder === 'undefined' ? 'Ez a böngésző nem tud videót kódolni.' : undefined), used: clips.some((c) => c.card), ...(currentClip?.card && { name: 'Címkártya módosítása', short: 'Kártya' }) },
+    photos: { run: () => { setBrought([]); openTool('photos'); }, blocked: typeof VideoEncoder === 'undefined' ? 'Ez a böngésző nem tud videót kódolni.' : undefined, used: clips.some((c) => c.freeze && c.drift) },
+    wave: { run: () => openTool('wave'), blocked: noClip ?? (clips.some(heard) ? undefined : 'Nincs olyan darab, aminek szól a saját hangja.'), used: wave !== null },
     chart: { run: () => { setEditedTitle(null); setNewTitle('chart'); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style === 'chart') },
     sticker: { run: () => { setEditedTitle(null); openTool('sticker'); }, blocked: noClip, used: titles.some((t) => t.style === 'sticker') },
     focus: { run: () => { setEditedFocus(null); openTool('focus'); }, blocked: noClip, used: focuses.length > 0 },
@@ -1180,8 +1231,8 @@ export function App() {
           { icon: 'chapter' as const, name: 'Fejezet', marks: cards.map(({ from, to, title }) => ({ id: CHAPTERS, from, to, label: title.text })) },
           { icon: 'arrow' as const, name: 'Jel', marks: ownTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
           { icon: 'focus' as const, name: 'Ráközelítés', marks: placedFocuses.map(({ from, to, focus }) => ({ id: focus.id, from, to, label: `${focus.zoom.toLocaleString('hu', { maximumFractionDigits: 1 })}×` })) },
-          ...(['name', 'big', 'list', 'count', 'sticker', 'chart'] as const).map((style) => ({
-            icon: style === 'sticker' || style === 'chart' ? style : 'title' as const, name: style === 'sticker' ? 'Gomb' : style === 'chart' ? 'Diagram' : 'Cím',
+          ...(['name', 'big', 'card', 'list', 'count', 'sticker', 'chart'] as const).map((style) => ({
+            icon: style === 'sticker' || style === 'chart' || style === 'card' ? style : 'title' as const, name: style === 'sticker' ? 'Gomb' : style === 'chart' ? 'Diagram' : style === 'card' ? 'Címkártya' : 'Cím',
             marks: ownTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' || title.style === 'chart' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
           })),
           ...[true, false].map((full) => ({
@@ -1206,7 +1257,8 @@ export function App() {
           } else if (titles.some((t) => t.id === id)) {
             setEditedTitle(id);
             const { style } = titles.find((t) => t.id === id)!;
-            setDialog(style === 'sign' || style === 'sticker' ? style : 'title');
+            if (style === 'card') seek((ownTitles.find(({ title }) => title.id === id)?.from ?? 0) + 0.001);
+            setDialog(style === 'sign' || style === 'sticker' || style === 'card' ? style : 'title');
           } else if (focuses.some((f) => f.id === id)) {
             setEditedFocus(id);
             setDialog('focus');
@@ -1254,6 +1306,35 @@ export function App() {
         return (
           <FrameDialog value={frame} main={mainSource} frame={{ source: sources.get(odd.sourceId)!, time: odd.id === currentClip.id ? Math.min(position!.sourceTime, currentClip.out - 0.01) : (odd.in + odd.out) / 2 }}
             onSave={(next) => change({ frame: next })} onClose={() => setDialog(null)} />
+        );
+      })()}
+      {dialog === 'wave' && currentClip && (
+        <WaveDialog value={wave} size={size} levels={levels} time={time} frame={{ source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onSave={(next) => change({ wave: next })} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'card' && currentClip && (() => {
+        const shown = currentClip.card ? currentClip : null;
+        const text = shown && titles.find((t) => t.style === 'card' && t.sourceId === shown.sourceId);
+        // Új kártya a lejátszófejhez legközelebbi vágáshoz, a videó elejéhez vagy a végéhez kerül.
+        const edges = clips.reduce((all, c) => [...all, all[all.length - 1] + clipLength(c)], [0]);
+        const first = clips[0].fixed === 'intro' ? 1 : 0;
+        const last = clips[clips.length - 1].fixed === 'outro' ? clips.length - 1 : clips.length;
+        const index = Math.min(last, Math.max(first, edges.reduce((best, at, i) => (Math.abs(at - time) < Math.abs(edges[best] - time) ? i : best), 0)));
+        return (
+          <CardDialog size={size} place={index === 0 ? 'A videó elejére' : index === clips.length ? 'A videó végére' : `Ide: ${formatTime(edges[index])}`}
+            value={shown && { text: text?.text ?? '', sub: text?.sub ?? '', color: shown.card!, length: Math.round(clipLength(shown)) }} onClose={() => setDialog(null)}
+            onRemove={() => commit(clips.filter((c) => c !== shown), Math.max(0, clipStart(clips, clips.indexOf(shown!)) - 0.01))}
+            onSave={({ text: words, sub, color, length }, ink, media) => {
+              if (media) addMedia(media);
+              const sourceId = media?.id ?? shown!.sourceId;
+              const clip: Clip = { ...stillClip(sourceId, length), ...(shown && { id: shown.id, ...(shown.dissolve && { dissolve: shown.dissolve }) }), card: color };
+              const title: Title = { id: text?.id ?? newId(), sourceId, time: 0, length, style: 'card', text: words, sub, color: ink };
+              change((now) => ({
+                clips: shown ? now.clips.map((c) => (c.id === shown.id ? clip : c)) : [...now.clips.slice(0, index), clip, ...now.clips.slice(index)],
+                titles: [...now.titles.filter((t) => t.id !== text?.id), title],
+              }));
+              moveHead((shown ? clipStart(clips, clips.indexOf(shown)) : edges[index]) + Math.min(1, length / 2));
+            }} />
         );
       })()}
       {dialog === 'bar' && currentClip && (
@@ -1627,7 +1708,7 @@ export function App() {
           onFaces={openedCover ? undefined : () => setDialog('faces')} onClose={() => setDialog((open) => (open === 'cover' ? null : open))} />
       )}
       {dialog === 'music' && (
-        <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={pickMusic} onToggle={toggle}
+        <MusicDialog music={music} listening={unheard ? progress : null} playing={playing} onPick={async (file) => void await pickMusic(file)} onToggle={toggle}
           onVolume={(volume) => change(({ music: old }) => ({ music: old && { ...old, volume } }))} onRemove={() => { pause(); change({ music: null }); }}
           at={time} parts={placeParts(songs, clips)}
           onPart={async (file) => {
@@ -1659,7 +1740,7 @@ export function App() {
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
           about={project.about} onAbout={(about) => change({ about }, 'leiras')} thumbs={project.thumbs} onThumbs={(thumbs, merge) => change({ thumbs }, merge)}
           scripts={[{ end: '', name: 'Magyar', lines: subtitles }, { end: '-en', name: 'angol', lines: english }, { end: '-de', name: 'német', lines: german }]}
-          focuses={placedFocuses} size={size} reframed={frame.shape === 'wide' && !!mainSource && canWiden(mainSource) || (frame.edges === 'blur' && hasOddClip(clips, sources, frame))} blurEdges={frame.edges === 'blur'} bar={bar} fitShort={project.fitShort} onFitShort={(fitShort) => change({ fitShort })}
+          focuses={moves} wave={waveJob} size={size} reframed={frame.shape === 'wide' && !!mainSource && canWiden(mainSource) || (frame.edges === 'blur' && hasOddClip(clips, sources, frame))} blurEdges={frame.edges === 'blur'} bar={bar} fitShort={project.fitShort} onFitShort={(fitShort) => change({ fitShort })}
           onCheck={() => openTool('check')} onStamped={() => dispatch({ type: 'learn', learn: () => ({ review: { at: Date.now(), clips } }) })}
           onPack={(withFootage) => packProject(projectRef.current, library, timeRef.current, withFootage, mainSource?.name ?? 'projekt')}
           faces={faces} onSearch={search} look={look} grades={tint.grades} format={format} onFormat={(value) => change({ format: value })} follow={follow} onFollow={(value) => change({ follow: value })} uncheckedFaces={!!hideFaces && toSearch(toSegments(clips), faces).length > 0}

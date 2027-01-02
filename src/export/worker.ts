@@ -325,6 +325,7 @@ async function start(job: ExportJob) {
       reverse: job.reverse,
       soundOnly: job.soundOnly,
       focuses: job.focuses,
+      wave: job.wave,
       blurEdges: job.blurEdges,
       bar: job.bar,
       stamp: job.stamp,

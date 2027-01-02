@@ -1,4 +1,5 @@
-import type { PlacedTitle } from './titles';
+import { newId } from './timeline';
+import { DEFAULT_COLOR, type PlacedTitle, type Title } from './titles';
 
 const two = (n: number) => String(n).padStart(2, '0');
 /** 01:02:03,456 */
@@ -27,3 +28,41 @@ export const toSrt = (lines: readonly PlacedTitle[]): string => lines
   .filter(({ title }) => title.text.trim())
   .map(({ from, to, title }, i) => `${i + 1}\r\n${stamp(from)} --> ${stamp(to)}\r\n${balance(title.text).join('\r\n')}\r\n`)
   .join('\r\n');
+
+export interface Cue {
+  from: number;
+  to: number;
+  text: string;
+}
+
+const TIME = /(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})/;
+const seconds = (match: RegExpExecArray) => Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4].padEnd(3, '0')) / 1000;
+
+/** SRT vagy WebVTT sorai. A formázás (dőlt betű, hely) elmarad, a kétsoros felirat egy sorba kerül. */
+export function parseSubtitles(text: string): Cue[] {
+  const cues: Cue[] = [];
+  for (const block of text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)) {
+    const lines = block.split('\n');
+    const at = lines.findIndex((line) => line.includes('-->'));
+    if (at < 0) continue;
+    const [start, end] = lines[at].split('-->').map((part) => TIME.exec(part));
+    if (!start || !end) continue;
+    const words = lines.slice(at + 1).join(' ').replace(/<[^>]*>|\{[^}]*\}/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    const [from, to] = [seconds(start), seconds(end)];
+    if (words && to > from) cues.push({ from, to, text: words });
+  }
+  return cues.sort((a, b) => a.from - b.from);
+}
+
+/** A fájl szövege; a régi magyar feliratfájlok nem UTF-8-ban vannak. */
+export function decodeSubtitles(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1250').decode(bytes);
+  }
+}
+
+/** Az eredeti, vágatlan felvételhez készült sorok a felvétel idejéhez kötve. */
+export const linesForSource = (cues: readonly Cue[], sourceId: string): Title[] => cues.map(({ from, to, text }) => (
+  { id: newId(), sourceId, time: from, length: to - from, style: 'subtitle', text, sub: '', color: DEFAULT_COLOR.subtitle }));

@@ -271,6 +271,29 @@ export function paintTitle({ style, text, sub, color, sign }: TitleLook, width: 
     return image;
   }
 
+  if (style === 'card') {
+    const [font, small] = [(size: number) => `800 ${size}px ${DISPLAY}`, (size: number) => `600 ${size}px ${TEXT}`];
+    const { size, lines } = fitText(text, width * 0.84, unit * 0.5, (line, s) => measure(line, font(s)));
+    const under = sub.trim();
+    const minor = under ? Math.min(size * 0.45, (size * 0.45 * width * 0.84) / Math.max(1, measure(under, small(size * 0.45)))) : 0;
+    const step = size * 1.06;
+    const tall = step * lines.length + (under ? minor * 1.7 : 0);
+    const wide = Math.max(...lines.map((line) => measure(line, font(size))), under ? measure(under, small(minor)) : 0);
+    const edge = size * 0.1;
+    const top = (height - tall) / 2;
+    const { image, context } = sheet((width - wide) / 2 - edge, top - edge, (width + wide) / 2 + edge, top + tall + edge, width, height);
+    context.textAlign = 'center';
+    context.fillStyle = color;
+    context.font = font(size);
+    lines.forEach((line, i) => context.fillText(line, width / 2, top + i * step + size * 0.84));
+    if (under) {
+      context.font = small(minor);
+      context.globalAlpha = 0.85;
+      context.fillText(under, width / 2, top + step * lines.length + minor * 1.25);
+    }
+    return image;
+  }
+
   const main = text.trim();
   const second = sub.trim();
   const fonts = (size: number) => [`800 ${size}px ${DISPLAY}`, `600 ${size * 0.62}px ${TEXT}`] as const;

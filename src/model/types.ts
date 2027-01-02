@@ -55,6 +55,10 @@ export interface Clip {
   view?: View;
   /** Kimerevített kép: a [in, out) egyetlen kocka, a `speed` nyújtja a kívánt hosszra. */
   freeze?: true;
+  /** Lassú mozgás a teljes darabon, hogy egy fotó vagy egy hosszú beszéd ne álljon egy helyben. */
+  drift?: Drift;
+  /** Címkártya: egyszínű lap, ezzel a színnel. */
+  card?: string;
   /** Ízelítő a videó elején: ugyanaz a rész később is elhangzik, ezért a címek, hangok és jegyzetek csak ott jelennek meg. */
   teaser?: true;
   /** Átmenet az előző darabból. */
@@ -63,6 +67,14 @@ export interface Clip {
   follows?: true | { sourceId: string; out: number };
   /** Mentéskor: ennyivel jár a hang a kép előtt, mert a két kamera kockái nem egyszerre készültek. */
   slip?: number;
+}
+
+/** Lassan közelít, távolodik, vagy (`live`) a kettő között lélegzik; `x`, `y` a közepe a kép arányában. */
+export interface Drift {
+  kind: 'in' | 'out' | 'live';
+  zoom: number;
+  x: number;
+  y: number;
 }
 
 /** Egymásba úszás, elsötétülés és kivilágosodás, oldalra csúszás, közelítve átlépés, vagy gyors elrántás. */

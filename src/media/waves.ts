@@ -61,6 +61,20 @@ export class WaveStore {
     };
   }
 
+  /** Megvárja, amíg a [from, to) rész minden csúcsa megvan. */
+  async ready(source: Source, from: number, to: number): Promise<void> {
+    if (!source.hasAudio || typeof AudioDecoder === 'undefined') return;
+    const missing = () => {
+      for (let n = Math.floor(Math.max(0, from) / CHUNK); n * CHUNK < Math.min(to, source.duration); n++) if (!this.done.has(`${WaveStore.key(source)}@${n}`)) return true;
+      return false;
+    };
+    while (missing()) {
+      let cancel = () => {};
+      await new Promise<void>((resolve) => { cancel = this.request(source, from, to, resolve); });
+      cancel();
+    }
+  }
+
   /** Milyen magas a hullám a [from, to) részben, a felvétel hangos részeihez mérve; null, ha még nincs megmérve. */
   height(source: Source, from: number, to: number): number | null {
     const key = WaveStore.key(source);

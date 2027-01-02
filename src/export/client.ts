@@ -5,7 +5,7 @@ import type { Song, Speech } from '../audio/music';
 import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
 import type { Range } from '../audio/silence';
-import type { PlacedFocus } from '../model/focus';
+import type { PlacedMove } from '../model/focus';
 import type { WarpKind } from '../model/warp';
 import type { SmoothJob } from './smooth';
 import type { ProgressBar } from '../picture/bar';
@@ -24,7 +24,7 @@ import type { PlacedCover } from '../model/covers';
 import type { GhostJob, InsertJob } from './reel';
 import type { GrainStrength } from '../picture/grain';
 import type { Matrix34 } from '../model/grade';
-import type { BehindJob, KeyJob, MatteJob, PreciseSettings, SplitJob, SteadyJob } from './run';
+import type { BehindJob, KeyJob, MatteJob, PreciseSettings, SplitJob, SteadyJob, WaveJob } from './run';
 
 export type Destination =
   /** Közvetlenül a kiválasztott fájlba ír (asztali Chrome, Edge). */
@@ -41,7 +41,8 @@ export interface ExportJob {
   smart: boolean;
   reverse?: boolean;
   soundOnly?: boolean;
-  focuses?: PlacedFocus[];
+  focuses?: PlacedMove[];
+  wave?: WaveJob | null;
   blurEdges?: boolean;
   bar?: ProgressBar | null;
   stamp?: boolean;
@@ -207,7 +208,8 @@ export interface ExportSettings {
   smart: boolean;
   reverse?: boolean;
   soundOnly?: boolean;
-  focuses?: PlacedFocus[];
+  focuses?: PlacedMove[];
+  wave?: WaveJob | null;
   blurEdges?: boolean;
   bar?: ProgressBar | null;
   stamp?: boolean;
@@ -235,7 +237,7 @@ export interface ExportSettings {
   onAnalysis: (step: 'picture' | 'sound', ratio: number) => void;
 }
 
-export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, stamp, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, speech, onProgress, onAnalysis }: ExportSettings): RunningExport {
+export function startExport({ segments, sources, destination, precise, smart, reverse, soundOnly, focuses, wave, blurEdges, bar, stamp, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, music, titles, inserts, covers, ghosts, sounds, speech, onProgress, onAnalysis }: ExportSettings): RunningExport {
   const worker = startWorker();
   let cancel = () => {};
   const result = new Promise<File | null>((resolve, reject) => {
@@ -260,7 +262,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
     };
   });
   const files = filesOf(segments, sources);
-  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, focuses, blurEdges, bar, stamp, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, lut: lutOf(look), music, titles, inserts, covers, ghosts, sounds, speech } satisfies ExportJob);
+  worker.postMessage({ type: 'export', segments, files, destination, precise, smart, reverse, soundOnly, focuses, wave, blurEdges, bar, stamp, warp, smooth, steady, key, matte, behind, grain, split, grades, enhance, picture, zoom, look, lut: lutOf(look), music, titles, inserts, covers, ghosts, sounds, speech } satisfies ExportJob);
   return { result, cancel };
 }
 

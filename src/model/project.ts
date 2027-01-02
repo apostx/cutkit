@@ -10,6 +10,7 @@ import type { Review } from './review';
 import type { Focus } from './focus';
 import { PLAIN_FRAME, type Frame } from './frame';
 import type { ProgressBar } from '../picture/bar';
+import type { SoundWave } from './wave';
 import type { ThumbDesign } from './thumbs';
 import type { PathPoint } from './path';
 import type { Dub, SoundItem } from './sounds';
@@ -86,6 +87,8 @@ export interface Project {
   /** A kép alakja, és mi legyen a más alakú darabok szélén. */
   frame: Frame;
   bar: ProgressBar | null;
+  /** Mozgó hanghullám a képen. */
+  wave: SoundWave | null;
   /** A Shorts nem vág a képből, hanem elmosott háttér elé teszi az egészet. */
   fitShort: boolean;
   /** A YouTube-leírás eleje: miről szól ez a videó. */
@@ -102,7 +105,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], german: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], review: null, endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, fitShort: false };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], german: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], review: null, endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, wave: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 

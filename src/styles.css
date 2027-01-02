@@ -720,3 +720,9 @@ kbd { padding: 2px 8px; border-radius: 6px; background: var(--sunken); font: 600
 .report-actions .btn { flex: 1; }
 .hidden-tools { display: flex; gap: 10px; align-items: flex-start; }
 .toast .link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+
+.photos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.photos li { display: grid; border-radius: var(--radius); background: var(--sunken); overflow: hidden; }
+.photos img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.photos li > div { display: flex; justify-content: space-between; }
+.swatches .choice { width: auto; height: 48px; }

@@ -111,12 +111,19 @@ export class PictureRenderer {
     gl.uniform1f(this.uniform('cubeSize'), cube?.size ?? 0);
   }
 
+  private static able: boolean | null = null;
+
+  /** Egyszer próbáljuk ki: minden próba új kapcsolat a videókártyával, és azokból a böngésző csak keveset tart életben. */
   static supported(): boolean {
+    if (PictureRenderer.able !== null) return PictureRenderer.able;
     try {
-      return typeof OffscreenCanvas !== 'undefined' && new OffscreenCanvas(1, 1).getContext('webgl2') !== null;
+      const gl = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('webgl2') : null;
+      PictureRenderer.able = gl !== null;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
     } catch {
-      return false;
+      PictureRenderer.able = false;
     }
+    return PictureRenderer.able;
   }
 
   /** A kész kép a közös vászonra kerül; a következő hívás felülírja. */

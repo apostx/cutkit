@@ -15,8 +15,10 @@ import type { PlacedInsert } from '../model/inserts';
 import { duckOf, type PlacedSound } from '../model/sounds';
 import type { PlacedTitle } from '../model/titles';
 import type { Zoom } from '../model/zoom';
-import type { PlacedFocus } from '../model/focus';
+import type { PlacedMove } from '../model/focus';
 import type { ProgressBar } from '../picture/bar';
+import type { WaveStore } from '../media/waves';
+import { fullLevels, type SoundWave } from '../model/wave';
 import { tighten } from '../model/limit';
 import { renderTitles } from '../picture/titles';
 import { noteProblem } from '../log';
@@ -54,7 +56,8 @@ export interface ExportRequest {
   zoom: Zoom | null;
   look: string | null;
   grades: Record<string, Matrix34>;
-  focuses: PlacedFocus[];
+  focuses: PlacedMove[];
+  wave: { look: SoundWave; waves: WaveStore } | null;
   blurEdges: boolean;
   bar: ProgressBar | null;
   music: MusicTrack | null;
@@ -202,9 +205,11 @@ export function useExport(/** Elkészült egy nézőpéldány. */ onStamped?: (s
       // A szöveg képe itt készül, mert a betűtípusok a munkaszálban nem érhetők el.
       const size = request.precise ?? request.sources.get(mainSourceId(segments))!;
       const titles = await renderTitles(request.titles, size.width, size.height);
+      const { wave } = request;
       const job = startExport({
         ...request,
         titles,
+        wave: wave && !request.soundOnly ? { look: wave.look, levels: await fullLevels(segments, request.sources, wave.waves) } : null,
         inserts: [...request.inserts.map(({ from, to, part, speed, insert: { id, mediaId, place, spot, start } }) => {
           const { file, still = false } = request.sources.get(mediaId)!;
           return { from, to, place, ...(spot && { spot }), start, file, still, ...(speed && { speed }), ...(part && { group: id }) };

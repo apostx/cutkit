@@ -6,6 +6,7 @@ import type { Range } from '../audio/silence';
 import { faceAt, steady } from '../model/faces';
 import { mergePoints, pathAt, setPoint } from '../model/path';
 import { FORMATS, LONGEST_SHORT, cropAt, cropWindow, markShort, shortSize } from '../model/shorts';
+import { waveLevels } from '../model/wave';
 import { locate, mainSourceId, removeRanges, toSegments, totalDuration } from '../model/timeline';
 import { captionsFrom, placeDrafts } from '../model/titles';
 import { StageLayer } from '../player/StageLayer';
@@ -41,7 +42,7 @@ function outside(ranges: readonly Range[], total: number): Range[] {
   return out;
 }
 
-export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, grades, transcript, onWrite, spokenColor, onSpokenColor, captionStyle, onCaptionStyle, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
+export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, covers, logo, sounds, framePath, onFramePath, focuses, bar, wave, fitShort, onFitShort, faces, onSearch, follow, onFollow, format, onFormat, shorts, onShorts, captions, onCaptions, look, grades, transcript, onWrite, spokenColor, onSpokenColor, captionStyle, onCaptionStyle, audible, canSound, canEncode, canPicture, enhance, picture, error, start }: SaveProps & SaveSettings) {
   const total = totalDuration(clips);
   const [now, setNow] = useState(time);
   const [from, setFrom] = useState(() => Math.max(0, Math.min(time, total - 5)));
@@ -102,7 +103,8 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
   const bitrate = used.length ? bitrateFor(size.width, size.height, Math.max(...used.map((s) => s.frameRate)), used) : 0;
   const segments = toSegments(part);
   const drafts = useMemo(() => placeDrafts(captions, clips).filter((c) => c.from < to - 0.05 && c.to > from + 0.05), [captions, clips, from, to]);
-  const { request, titlesFor } = shortMaker({ clips, sources, zoom, music, titles, inserts, covers, logo, sounds, focuses, bar, fitShort, format, captions, look, grades, spokenColor, captionStyle, canPicture, enhance, picture }, path);
+  const { request, titlesFor } = shortMaker({ clips, sources, zoom, music, titles, inserts, covers, logo, sounds, focuses, bar, wave, fitShort, format, captions, look, grades, spokenColor, captionStyle, canPicture, enhance, picture }, path);
+  const waveOnScreen = useMemo(() => wave && { look: wave.look, levels: waveLevels(toSegments(clips), sources, wave.waves) }, [wave, clips, sources]);
   const onScreen = useMemo(() => titlesFor(x, first), [titles, captions, clips, spokenColor, captionStyle, path, x, fitShort, window.width, window.height]);
   const searching = useSearch().name === 'searching';
   const writing = useWriting().name === 'writing' || searching;
@@ -121,7 +123,7 @@ export function ShortsTab({ clips, sources, time, zoom, music, titles, inserts, 
       layer.current = null;
     };
   }, []);
-  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources, logo: logo && { ...logo.range, logo }, bar: bar && { ...bar, from, to } }, shape.ratio), [onScreen, inserts, sources, logo, shape.ratio, bar, from, to]);
+  useEffect(() => layer.current?.set({ titles: onScreen, inserts, sources, logo: logo && { ...logo.range, logo }, bar: bar && { ...bar, from, to }, wave: waveOnScreen }, shape.ratio), [onScreen, inserts, sources, logo, shape.ratio, bar, waveOnScreen, from, to]);
   useEffect(() => layer.current?.draw(now, playing), [now, playing]);
   const zooming = zoom.on && countJumps(segments) > 0;
   const estimate = ((bitrate + 192_000) * length) / 8;

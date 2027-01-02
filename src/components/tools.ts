@@ -5,7 +5,7 @@ export type ToolId =
   | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'steps' | 'storage' | 'device' | 'report' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'chart' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'light' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
-  | 'end' | 'bookends' | 'style';
+  | 'end' | 'bookends' | 'style' | 'photos' | 'card' | 'wave';
 
 export interface ToolInfo {
   id: ToolId;
@@ -65,6 +65,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     name: 'A képre',
     tools: [
       { id: 'title', icon: 'title', name: 'Cím', about: 'Névtábla, nagy cím, soronként megjelenő lista vagy visszaszámláló.' },
+      { id: 'card', icon: 'card', name: 'Címkártya', short: 'Kártya', about: 'Színes lap nagy szöveggel két jelenet között.' },
       { id: 'chart', icon: 'chart', name: 'Animált diagram', short: 'Diagram', about: 'Beírod a számokat, és oszlopok vagy egy vonal nő ki belőlük a képen.' },
       { id: 'behind', icon: 'behind', name: 'Szöveg az ember mögött', short: 'Mögé', about: 'Nagy szöveg, amit a beszélő feje és válla eltakar, mintha a szobában volna.' },
       { id: 'sticker', icon: 'sticker', name: 'Tetszik és Feliratkozás', short: 'Tetszik', about: 'Mozgó gomb a képen, amit egy kurzor meg is nyom.' },
@@ -75,6 +76,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'level', icon: 'level', name: 'Szintezés és körbevágás', short: 'Szintez', about: 'Kiegyenesíti a ferde képet, vagy közelebb hozza a lényeget.' },
       { id: 'frame', icon: 'frame', name: 'Kép alakja és szélei', short: 'Alak', about: 'Álló videóból fekvő, a fekete sávok helyén elmosott háttérrel.' },
       { id: 'bar', icon: 'bar', name: 'Haladásjelző csík', short: 'Csík', about: 'Vékony csík mutatja, hol tart a videó.' },
+      { id: 'wave', icon: 'wave', name: 'Mozgó hanghullám', short: 'Hullám', about: 'A beszéddel együtt mozgó hullám a képen, például podcasthoz.' },
       { id: 'steady', icon: 'steady', name: 'Remegés elsimítása', short: 'Remegés', about: 'Kézből vett, rázkódó felvételt nyugtat meg.' },
       { id: 'matte', icon: 'matte', name: 'Háttér elmosása', short: 'Elmosás', about: 'A beszélő éles marad, mögötte a háttér elmosódik vagy kicserélődik, zöld vászon nélkül.' },
       { id: 'light', icon: 'light', name: 'Fény a beszélőre', short: 'Fény', about: 'Aki a képen beszél, kicsit világosabb lesz, a háttér mögötte sötétebb.' },
@@ -85,6 +87,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'look', icon: 'look', name: 'Színstílus', short: 'Színek', about: 'Meleg, hideg, fakó film, fekete-fehér és társaik.' },
       { id: 'record', icon: 'screen', name: 'Képernyőfelvétel', short: 'Képernyő', about: 'Felveszi, amit a gépeden mutatsz, a kamerád képével a sarokban.' },
       { id: 'prompter', icon: 'prompter', name: 'Felvétel súgógéppel', short: 'Súgógép', about: 'Felveszed magad a kamerával, közben a szöveged gördül a képen.' },
+      { id: 'photos', icon: 'photos', name: 'Fotók egymás után', short: 'Fotók', about: 'Több képből lassan mozgó összeállítás, akár a zene ütemére váltva.' },
       { id: 'insert', icon: 'insert', name: 'Kép vagy videó a képre', short: 'Bevágás', about: 'Fotót vagy másik videót mutat, miközben a hangod megy tovább.' },
       { id: 'cover', icon: 'cover', name: 'Kitakarás', about: 'Elmossa az arcokat, a rendszámot vagy amit nem akarsz mutatni.' },
       { id: 'logo', icon: 'logo', name: 'Logó', about: 'A logód végig ott van a kép sarkában.' },
