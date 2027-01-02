@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Range } from '../audio/silence';
-import { alignSound } from '../export/client';
+import type { Talkers } from '../audio/talkers';
+import { alignSound, listenTalkers } from '../export/client';
 import type { Camera } from '../model/project';
-import { addMark, dropped, keptAt, type Mark } from '../model/sort';
+import { addMark, dropped, keptAt, marksOfTurns, type Mark } from '../model/sort';
 import { totalDuration } from '../model/timeline';
 import type { Clip, Source } from '../model/types';
 import { Icon } from './icons';
@@ -67,6 +68,7 @@ export function CamerasDialog({ clips: given, sources, main, time, value, onRead
       if (found.sure < SURE) throw new Error('Nem találtam egyezést a két hang között. Biztosan ugyanakkor készültek? Segít, ha a felvétel elején tapsolsz egyet.');
       setOther({ source, offset: found.offset + (main.dub?.offset ?? 0) });
       setMarks([]);
+      setTalkers(undefined);
     } catch (problem) {
       if (!abort.signal.aborted) setError((problem as Error).message);
     } finally {
@@ -79,6 +81,30 @@ export function CamerasDialog({ clips: given, sources, main, time, value, onRead
     if (!playing) second.current?.seek(t);
   };
   const switchTo = (keep: boolean) => setMarks((old) => addMark(old, now, keep, false));
+  /** Ki mikor beszél; `undefined`, amíg meg nem hallgattuk. */
+  const [talkers, setTalkers] = useState<Talkers | undefined>(undefined);
+  const [swapped, setSwapped] = useState(false);
+  const [listening, setListening] = useState<number | null>(null);
+  const showTalkers = (found: Talkers, swap: boolean) => {
+    setTalkers(found);
+    setSwapped(swap);
+    if (found) setMarks(marksOfTurns(found, clips, main.id, swap));
+  };
+  const listen = async () => {
+    if (talkers) return showTalkers(talkers, swapped);
+    const abort = new AbortController();
+    running.current = abort;
+    first.current?.pause();
+    setError(null);
+    setListening(0);
+    try {
+      showTalkers(await listenTalkers(main.file, other!.source.file, other!.offset, abort.signal, setListening), false);
+    } catch (problem) {
+      if (!abort.signal.aborted) setError((problem as Error).message);
+    } finally {
+      setListening(null);
+    }
+  };
   const auto = () => {
     const next: Mark[] = [];
     let at = 0;
@@ -144,9 +170,12 @@ export function CamerasDialog({ clips: given, sources, main, time, value, onRead
             </div>
           </div>
           <div className="title-actions">
+            <button type="button" className="choice" disabled={listening !== null || !main.hasAudio} onClick={listen}><Icon name="mic" size={18} />{listening !== null ? `Figyelem, ki beszél: ${Math.floor(listening * 100)}%` : 'Aki beszél, azt mutassa'}</button>
             <button type="button" className="choice" onClick={auto}>Váltogassa magától</button>
             <button type="button" className="choice" disabled={marks.length === 0} onClick={() => setMarks([])}>Elölről kezdem</button>
           </div>
+          {talkers === null && <p className="note" role="status">Nem tudom megkülönböztetni, ki beszél: a két kamera egyforma messze volt a beszélőktől, vagy végig csak egy ember beszél. Váltogathatod kézzel, vagy rábízhatod a „Váltogassa magától” gombra.</p>}
+          {talkers && <p className="note">A kamerához közelebb ülő beszélőt mutatja. Ha pont fordítva kellene: <button type="button" className="link" onClick={() => showTalkers(talkers, !swapped)}>Csere</button></p>}
           <p className="note" aria-live="polite">{ranges.length === 0 ? 'Most végig az 1. kamera látszik.' : `A 2. kamera ${ranges.length} részen látszik.`}</p>
           <div className="title-actions">
             {value && <button type="button" className="btn big" onClick={() => { onRemove(); dialog.current?.close(); }}><Icon name="trash" />Csak az 1. kamera</button>}

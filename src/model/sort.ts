@@ -1,4 +1,6 @@
 import type { Range } from '../audio/silence';
+import { clipLength, speedOf } from './timeline';
+import type { Clip } from './types';
 
 /** Válogatás közben lerakott jel: innentől kell vagy nem kell, a következő jelig. */
 export interface Mark {
@@ -26,4 +28,22 @@ export function dropped(marks: readonly Mark[], total: number): Range[] {
     const to = marks[i + 1]?.time ?? total;
     return !mark.keep && to - mark.time > 0.05 ? [{ from: mark.time, to }] : [];
   });
+}
+
+/** Ki beszél, átszámolva a kész videó idejére: melyik kamera képe kell. `swap`, ha a kamera épp a másik embert mutatja, mint akihez közel van. */
+export function marksOfTurns(turns: readonly { time: number; camera: 1 | 2 }[], clips: readonly Clip[], main: string, swap: boolean): Mark[] {
+  const marks: Mark[] = [];
+  const own = ({ camera }: { camera: 1 | 2 }) => (camera === 1) !== swap;
+  let start = 0;
+  for (const clip of clips) {
+    if (clip.sourceId !== main || clip.fixed || clip.freeze) {
+      marks.push({ time: start, keep: true });
+    } else {
+      const at = [...turns].reverse().find(({ time }) => time <= clip.in) ?? turns[0];
+      if (at) marks.push({ time: start, keep: own(at) });
+      for (const turn of turns) if (turn.time > clip.in && turn.time < clip.out) marks.push({ time: start + (turn.time - clip.in) / speedOf(clip), keep: own(turn) });
+    }
+    start += clipLength(clip);
+  }
+  return marks.filter((mark, i) => mark.keep !== (marks[i - 1]?.keep ?? true));
 }

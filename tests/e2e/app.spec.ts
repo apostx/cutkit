@@ -4283,3 +4283,127 @@ test('feliratfájl behozása: telefonon is, a vágatlan felvételhez készült i
   await dialog.getByRole('button', { name: 'A megvágott videóhoz' }).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Első sor');
 });
+
+/** Hangos próbavideó: egy szín és egy hangmagasság. */
+function toneVideo(name: string, color: string, sound: string, seconds: number): string {
+  const path = scratch(name);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=320x180:r=30:d=${seconds}`, '-f', 'lavfi', '-i', `${sound}`, '-t', String(seconds), '-c:v', 'libx264', '-g', '15', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000', '-ac', '2', path]);
+  return path;
+}
+/** Egy hangmagasság erőssége a [from, to) részben. */
+function toneAt(path: string, hertz: number, from: number, to: number): number {
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-ss', String(from), '-to', String(to), '-ac', '1', '-ar', '8000', '-f', 'f32le', '-'], { maxBuffer: 1e8 });
+  const x = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  let [re, im] = [0, 0];
+  x.forEach((v, i) => { re += v * Math.cos((2 * Math.PI * hertz * i) / 8000); im += v * Math.sin((2 * Math.PI * hertz * i) / 8000); });
+  return (2 * Math.hypot(re, im)) / x.length;
+}
+
+test('átnyúló hang és úsztatás: a kép marad, a hang előbb vált, a vége elhalkul', async ({ page }, info) => {
+  test.skip(!hasFfmpeg);
+  await open(page, [toneVideo('egy.mp4', 'red', 'sine=440', 4), toneVideo('ketto.mp4', 'blue', 'sine=1000', 4)]);
+  // A második elejéből levágunk, hogy legyen mi előbb megszólaljon.
+  await page.locator('.clip').nth(1).click({ position: { x: 60, y: 20 } });
+  await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 45; i++) await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: 'Eleje le' }).click();
+  await expect(page.locator('.time span')).toHaveText(/0:06,[45]/);
+  await useTool(page, 'Átnyúló hang');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: '2 mp' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '1 mp' }).click();
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.getByRole('button', { name: /Átnyúló hang módosítása/ })).toBeVisible();
+
+  // Az előnézetben az átnyúlás alatt a videó hallgat, és a szomszéd szól helyette.
+  await page.keyboard.press('Shift+ArrowRight');
+  const loud = () => page.evaluate(() => [...document.querySelectorAll<HTMLVideoElement>('.stage-frame video')].filter((v) => v.style.visibility !== 'hidden').map((v) => (v.muted ? 0 : v.volume)));
+  await expect.poll(loud).toEqual([1]);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(loud).toEqual([0]);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(loud).toEqual([1]);
+
+  await useTool(page, 'Hangerő');
+  await dialog.getByRole('group', { name: 'Elhalkul a végén' }).getByRole('button', { name: '2 mp' }).click();
+  await dialog.getByRole('button', { name: 'Beállítom' }).click();
+  if (info.project.name !== 'gep') return;
+  const path = await save(page, info, 'Gyors', 'egy-vagott.mp4');
+  const result = await inspect(path);
+  expect(result.duration).toBeCloseTo(6.5, 1);
+  expect(toneAt(path, 440, 1, 2.8)).toBeGreaterThan(0.05);
+  expect(toneAt(path, 1000, 1, 2.8)).toBeLessThan(0.01);
+  // 3 és 4 mp között a kép még piros, de már a második hangja szól.
+  expect(toneAt(path, 1000, 3.2, 3.9)).toBeGreaterThan(0.05);
+  expect(toneAt(path, 440, 3.2, 3.9)).toBeLessThan(0.01);
+  const [r, , b] = shadeAt(path, 3.6, 0.5, 0.5);
+  expect(r).toBeGreaterThan(200);
+  expect(b).toBeLessThan(60);
+  expect(toneAt(path, 1000, 6.2, 6.4)).toBeLessThan(toneAt(path, 1000, 4.2, 4.4) * 0.3);
+});
+
+test('darab másolása: gombbal és billentyűvel, a címkártya szövege is vele megy', async ({ page }, info) => {
+  await open(page);
+  await useTool(page, 'Darab másolása');
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await expect(page.locator('.time span')).toHaveText(/0:06,6/);
+  await useTool(page, 'Címkártya');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Szöveg').fill('Kártya');
+  await dialog.getByRole('button', { name: /^Ide: 0:03/ }).click();
+  await expect(page.locator('.clip')).toHaveCount(3);
+  if (info.project.name === 'gep') await page.keyboard.press('d');
+  else await useTool(page, 'Darab másolása');
+  await expect(page.locator('.clip')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Címkártya módosítása: Kártya' })).toHaveCount(2);
+});
+
+test('élő közelítések: a hosszú darabokon, és levehető', async ({ page }) => {
+  await open(page, [talk]);
+  await useTool(page, 'Élő közelítések');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Erős' }).click();
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  const scale = () => page.evaluate(() => {
+    const shown = [...document.querySelectorAll<HTMLVideoElement>('.stage-frame video')].find((v) => v.style.visibility !== 'hidden')!;
+    return Number(/matrix\(([\d.]+)/.exec(shown.style.transform)?.[1] ?? 1);
+  });
+  expect(await scale()).toBe(1);
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(scale).toBeCloseTo(1.16, 2);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(scale).toBeLessThan(1.12);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Gyors' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await useTool(page, 'Élő közelítések');
+  await dialog.getByRole('button', { name: 'Törlés' }).click();
+  await expect.poll(scale).toBe(1);
+});
+
+test('két kamera: magától arra vált, aki beszél, és megfordítható', async ({ page }, info) => {
+  test.skip(!hasFfmpeg || info.project.name !== 'gep');
+  test.setTimeout(60_000);
+  // Két zajforrás felváltva, 4 mp-enként; a hang a távolabbi kamerához 2,5 ezredmásodperccel később ér.
+  const syllables = Array.from({ length: 80 }, (_, i) => Math.abs(Math.sin(i * 127.1 + 3) * 43758.5453) % 1)
+    .map((r, i) => `between(t,${(0.3 * i + 0.15 * r).toFixed(3)},${(0.3 * i + 0.15 * r + 0.06 + 0.1 * ((r * 7) % 1)).toFixed(3)})*${(0.3 + 0.7 * ((r * 13) % 1)).toFixed(2)}`).join('+');
+  const speech = (first: number, second: number) => `anoisesrc=r=48000:d=24:seed=5:a=0.5,volume='${syllables}':eval=frame,asplit[a][b];[a]volume='lt(mod(t,8),4)':eval=frame,adelay=${first}S:all=1[x];[b]volume='gte(mod(t,8),4)':eval=frame,adelay=${second}S:all=1[y];[x][y]amix=inputs=2:normalize=0,asetpts=N/SR/TB`;
+  const make = (name: string, color: string, first: number, second: number) => {
+    const path = scratch(name);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=320x180:r=30:d=24`, '-filter_complex', `${speech(first, second)}[out]`, '-map', '0:v', '-map', '[out]', '-t', '24', '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', path]);
+    return path;
+  };
+  await open(page, [make('kamera1.mp4', 'red', 1, 120)]);
+  await useTool(page, 'Két kamera');
+  const dialog = page.getByRole('dialog');
+  await page.getByTestId('camera-input').setInputFiles(make('kamera2.mp4', 'blue', 120, 1));
+  await dialog.getByRole('button', { name: 'Aki beszél, azt mutassa' }).click({ timeout: 20_000 });
+  await expect(dialog.getByText('A 2. kamera 3 részen látszik.')).toBeVisible({ timeout: 20_000 });
+  const spots = () => dialog.locator('.sort-bar.two span').evaluateAll((all) => all.map((el) => Math.round(parseFloat((el as HTMLElement).style.left) * 0.24)));
+  expect(await spots()).toEqual([4, 12, 20]);
+  await dialog.getByRole('button', { name: 'Csere' }).click();
+  expect(await spots()).toEqual([0, 8, 16]);
+  await dialog.getByRole('button', { name: 'Csere' }).click();
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.locator('.clip')).toHaveCount(6);
+});

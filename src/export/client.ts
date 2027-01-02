@@ -1,6 +1,7 @@
 import type { Enhance } from '../audio/enhance';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
 import type { Alignment } from '../audio/align';
+import type { Talkers } from '../audio/talkers';
 import type { Song, Speech } from '../audio/music';
 import type { SourceFile } from '../media/open';
 import type { Blooper } from '../audio/bloopers';
@@ -163,6 +164,14 @@ export interface AlignJob {
   external: File;
 }
 
+/** Két, már összeigazított kamera: mikor melyik elé ülő ember beszél. */
+export interface TalkersJob {
+  type: 'talkers';
+  first: File;
+  second: File;
+  offset: number;
+}
+
 export interface SoundPreview {
   before: Pcm;
   after: Pcm;
@@ -176,6 +185,7 @@ export type WorkerMessage =
   | { type: 'song'; song: Song }
   | { type: 'speech'; speech: Speech }
   | { type: 'align'; alignment: Alignment }
+  | { type: 'talkers'; talkers: Talkers }
   | { type: 'progress'; done: number; total: number }
   | { type: 'scenes'; cuts: SceneCut[] }
   | { type: 'stirs'; stirs: Stir[] }
@@ -267,7 +277,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | TalkersJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -368,6 +378,13 @@ export const measureSpeech = (source: Source, signal: AbortSignal, onProgress: (
 export const alignSound = (video: File, external: File, signal: AbortSignal, onProgress: (ratio: number) => void) =>
   ask<Alignment>({ type: 'align', video, external }, signal, (message, resolve) => {
     if (message.type === 'align') resolve(message.alignment);
+    else if (message.type === 'analysis') onProgress(message.ratio);
+  });
+
+/** `offset`: a második felvétel ennyivel tart később. Null, ha nem lehet megkülönböztetni a beszélőket. */
+export const listenTalkers = (first: File, second: File, offset: number, signal: AbortSignal, onProgress: (ratio: number) => void) =>
+  ask<Talkers>({ type: 'talkers', first, second, offset }, signal, (message, resolve) => {
+    if (message.type === 'talkers') resolve(message.talkers);
     else if (message.type === 'analysis') onProgress(message.ratio);
   });
 

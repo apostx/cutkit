@@ -21,12 +21,16 @@ export async function openMedia(file: Blob): Promise<OpenMedia> {
     const video = await input.getPrimaryVideoTrack();
     if (!video) throw new Error('Ebben a fájlban nincs videósáv.');
     const audio = await input.getPrimaryAudioTrack();
-    return { input, video, audio };
+    return { input, video, audio: audio && (await isBroken(audio)) ? null : audio };
   } catch (error) {
     input.dispose();
     throw error;
   }
 }
+
+/** Sérült fájlban a hang akár évekkel későbbre is eshet; ennyi csendet végigolvasva a program sosem végezne. */
+const LATEST = 48 * 3600;
+const isBroken = async (audio: InputAudioTrack) => Math.abs(await audio.getFirstTimestamp()) > LATEST;
 
 /** Egy felvétel azzal a hanggal, ami a kész videóban is szól majd. */
 export interface SourceFile {
@@ -45,6 +49,7 @@ export async function openSong(file: Blob): Promise<{ input: Input; audio: Input
   try {
     const audio = await input.getPrimaryAudioTrack();
     if (!audio) throw new Error('Ebben a fájlban nincs hang.');
+    if (await isBroken(audio)) throw new Error('Ennek a fájlnak sérült a hangsávja.');
     return { input, audio };
   } catch (error) {
     input.dispose();

@@ -64,11 +64,14 @@ function describeClips(before: readonly Clip[], after: readonly Clip[]): string 
   }
   const kept = after.flatMap((c) => (old.has(c.id) ? [[old.get(c.id)!, c] as const] : []));
   const differs = (key: keyof Clip) => kept.some(([a, b]) => !same(a[key], b[key]));
+  if (fresh.length === 1 && before.some((c) => c.sourceId === fresh[0].sourceId && c.in === fresh[0].in && c.out === fresh[0].out)) return 'Darab másolása';
   if (fresh.length > 0) return gain > 0.01 ? 'Visszatett rész' : 'Kettévágás';
   if (differs('sourceId')) return 'A darab átalakítása';
   if (differs('speed')) return 'Sebesség';
   if (differs('muted')) return kept.some(([a, b]) => !a.muted && b.muted) ? 'Némítás' : 'Hang vissza';
   if (differs('gain')) return 'Hangerő';
+  if (differs('fadeIn') || differs('fadeOut')) return 'Hang úsztatása';
+  if (differs('lead') || differs('tail')) return 'Átnyúló hang';
   if (differs('view')) return 'Kép igazítása';
   if (differs('drift')) return 'Élő közelítés';
   if (differs('dissolve')) return 'Átmenet';

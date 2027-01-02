@@ -14,11 +14,11 @@ export async function* renderPcm(
   for (const [index, segment] of segments.entries()) {
     // Ahol a hang megszakad, egy hajszálnyi átúsztatás kell, különben a vágás kattanna.
     const joins = (a?: PlacedSegment, b?: PlacedSegment) =>
-      !!a && !!b && a.muted === b.muted && a.speed === b.speed && a.gain === b.gain && !b.fadeIn && (!!b.follows || (a.sourceId === b.sourceId && Math.abs(a.end - b.start) < 1e-3));
+      !!a && !!b && a.muted === b.muted && a.speed === b.speed && a.gain === b.gain && !a.fadeOut && !b.fadeIn && (!!b.follows || (a.sourceId === b.sourceId && Math.abs(a.end - b.start) < 1e-3));
     const fade = Math.round(FADE * sampleRate);
-    const fadeFrom = index > 0 && !joins(segments[index - 1], segment) ? Math.round(segment.outStart * sampleRate) : -Infinity;
+    const fadeFrom = segment.fadeIn || (index > 0 && !joins(segments[index - 1], segment)) ? Math.round(segment.outStart * sampleRate) : -Infinity;
     const target = Math.round((segment.outStart + placedLength(segment)) * sampleRate);
-    const fadeTo = index < segments.length - 1 && !joins(segment, segments[index + 1]) ? target : Infinity;
+    const fadeTo = segment.fadeOut || (index < segments.length - 1 && !joins(segment, segments[index + 1])) ? target : Infinity;
     const { audio, shift = 0 } = media.get(segment.sourceId)!;
     const [slowIn, slowOut] = [(segment.fadeIn ?? 0) * sampleRate, (segment.fadeOut ?? 0) * sampleRate];
     const volume = (frame: number) => {

@@ -5,6 +5,7 @@ import { ClapListener, findHits, findSignals } from '../audio/claps';
 import { prepareEnhancer, through } from '../audio/enhance';
 import { ClippingMeter } from '../audio/clipping';
 import { LoudnessMeter, RATE, integratedLoudness } from '../audio/loudness';
+import { findTalkers, trackReader } from '../audio/talkers';
 import { measureBeats, measureSong, measureSpeech } from '../audio/song';
 import { placeSound, placedLength, silence, sliceSound, soundDuration, type Pcm, type Stage } from '../audio/pcm';
 import { renderPcm } from '../audio/render';
@@ -18,7 +19,7 @@ import { STIR, findStir } from '../picture/stir';
 import { findSilences, isNoisy, seemsSpeech, silenceMeter, type Range } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, Destination, ExportJob, CheckJob, InspectJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, TalkersJob, Destination, ExportJob, CheckJob, InspectJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { LONG_SILENCE, type Checkup } from '../model/check';
 import type { Inspection } from '../model/advice';
 import { registerLut } from '../model/looks';
@@ -35,11 +36,12 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | TalkersJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
   else if (data.type === 'align') void pair(data);
+  else if (data.type === 'talkers') void talkers(data);
   else if (data.type === 'scenes') void scenes(data);
   else if (data.type === 'stirs') void stirs(data);
   else if (data.type === 'follow') void follow(data);
@@ -294,6 +296,20 @@ async function stirs({ segments, files }: StirJob) {
       before += to - from;
     }
     send({ type: 'stirs', stirs: found });
+  } catch (error) {
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
+async function talkers({ first, second, offset }: TalkersJob) {
+  try {
+    const [own, other] = [(await openSong(first)).audio, (await openSong(second)).audio];
+    for (const audio of [own, other]) if (!(await audio.canDecode())) throw new Error('Ezt a hangot ez a böngésző nem tudja feldolgozni.');
+    // Csak ott lehet dönteni, ahol mindkét kamera felvett.
+    const from = Math.max(0, -offset);
+    const length = Math.min(await own.computeDuration(), (await other.computeDuration()) - offset) - from;
+    const found = length > 0 ? await findTalkers(trackReader(own, from, length), trackReader(other, from + offset, length), length, (ratio) => rarely({ type: 'analysis', ratio }), abort.signal) : null;
+    send({ type: 'talkers', talkers: found && found.map((turn) => ({ ...turn, time: turn.time + from })) });
   } catch (error) {
     send({ type: 'error', message: explain(error) });
   }

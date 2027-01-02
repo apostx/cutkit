@@ -5,7 +5,7 @@ export type ToolId =
   | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'steps' | 'storage' | 'device' | 'report' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'chart' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'light' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
-  | 'end' | 'bookends' | 'style' | 'photos' | 'card' | 'wave';
+  | 'end' | 'bookends' | 'style' | 'photos' | 'card' | 'wave' | 'duplicate' | 'bridge' | 'live';
 
 export interface ToolInfo {
   id: ToolId;
@@ -58,6 +58,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'reverse', icon: 'reverse', name: 'Visszafelé', about: 'A kijelölt darab hátulról előre megy, hang nélkül.' },
       { id: 'left', icon: 'left', name: 'Előrébb', about: 'A kijelölt darabot eggyel előrébb teszi.' },
       { id: 'right', icon: 'right', name: 'Hátrébb', about: 'A kijelölt darabot eggyel hátrébb teszi.' },
+      { id: 'duplicate', icon: 'copy', name: 'Darab másolása', short: 'Másol', about: 'A kijelölt darab még egyszer, közvetlenül mögé.' },
       { id: 'dissolve', icon: 'dissolve', name: 'Átmenet', about: 'Két jelenet átúszik, átcsúszik vagy közelítve lép át egymásba.' },
     ],
   },
@@ -70,6 +71,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
       { id: 'behind', icon: 'behind', name: 'Szöveg az ember mögött', short: 'Mögé', about: 'Nagy szöveg, amit a beszélő feje és válla eltakar, mintha a szobában volna.' },
       { id: 'sticker', icon: 'sticker', name: 'Tetszik és Feliratkozás', short: 'Tetszik', about: 'Mozgó gomb a képen, amit egy kurzor meg is nyom.' },
       { id: 'focus', icon: 'focus', name: 'Ráközelítés egy részletre', short: 'Ráközelít', about: 'A kép lágyan odaúszik, ahová koppintasz, aztán vissza.' },
+      { id: 'live', icon: 'live', name: 'Élő közelítések', short: 'Élő', about: 'Hosszú beszédnél a kép lassan közelít és távolodik, hogy ne legyen merev.' },
       { id: 'sign', icon: 'arrow', name: 'Nyíl és karika', short: 'Nyíl', about: 'Rajzolj a képre, hogy megmutasd, mire figyeljenek.' },
       { id: 'subtitles', icon: 'captions', name: 'Felirat', about: 'Leírja, mit mondasz; fájlba a YouTube-hoz, vagy a képre.' },
       { id: 'turn', icon: 'turn', name: 'Forgatás', about: 'Elfordítja a felvételt, ha oldalt vagy fejjel lefelé áll.' },
@@ -98,11 +100,12 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
     tools: [
       { id: 'music', icon: 'music', name: 'Háttérzene', short: 'Zene', about: 'Zene a videó alá, ami beszéd közben magától lehalkul.' },
       { id: 'beat', icon: 'beat', name: 'Vágás a zene ütemére', short: 'Ütemre', about: 'Úgy állítja a darabok hosszát, hogy a kép a ritmusra váltson.' },
-      { id: 'volume', icon: 'volume', name: 'Hangerő', about: 'Halkítja vagy erősíti a kijelölt darabot.' },
+      { id: 'volume', icon: 'volume', name: 'Hangerő', about: 'Halkítja, erősíti, vagy lassan felerősíti és elhalkítja a kijelölt darabot.' },
+      { id: 'bridge', icon: 'bridge', name: 'Átnyúló hang', short: 'Átnyúlik', about: 'A következő jelenet hangja már a váltás előtt megszólal, vagy az előzőé még tovább szól.' },
       { id: 'mute', icon: 'mute', name: 'Némítás', short: 'Némít', about: 'Elnémítja a kijelölt darabot.' },
       { id: 'narration', icon: 'mic', name: 'Narráció', about: 'Rámondod a szöveget, miközben nézed a videót.' },
       { id: 'effect', icon: 'effect', name: 'Hangeffekt', short: 'Effekt', about: 'Rövid hang egy pillanathoz: csengő, pukk, taps.' },
-      { id: 'cameras', icon: 'cameras', name: 'Két kamera', short: 'Kamerák', about: 'Két géppel felvett jelenet: összeigazítja, és válthatsz a képek között.' },
+      { id: 'cameras', icon: 'cameras', name: 'Két kamera', short: 'Kamerák', about: 'Két géppel felvett jelenet: összeigazítja, és válthatsz a képek között, akár magától arra, aki beszél.' },
       { id: 'mic', icon: 'sync', name: 'Külön mikrofon', short: 'Mikrofon', about: 'Diktafonnal felvett hangot igazít a videóhoz.' },
     ],
   },

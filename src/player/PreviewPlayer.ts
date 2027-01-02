@@ -16,6 +16,8 @@ interface Slot {
   zoomed: boolean;
   gain: number;
   view: View | undefined;
+  /** Ennek a darabnak nem szól a hangja. */
+  quiet: boolean;
 }
 
 /**
@@ -61,7 +63,7 @@ export class PreviewPlayer {
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
     this.slots = [a, b].map((el) => {
-      const slot: Slot = { el, sourceId: null, url: null, want: null, zoomed: false, gain: 1, view: undefined };
+      const slot: Slot = { el, sourceId: null, url: null, want: null, zoomed: false, gain: 1, view: undefined, quiet: true };
       el.playsInline = true;
       el.preload = 'auto';
       el.addEventListener('loadedmetadata', () => {
@@ -114,6 +116,9 @@ export class PreviewPlayer {
 
   private loudness(slot: Slot, i: number) {
     const wanted = this.level * slot.gain;
+    // Az iPhone a hangerőt nem engedi állítani, a némítást igen.
+    const hush = slot.quiet || this.level === 0;
+    if (slot.el.muted !== hush) slot.el.muted = hush;
     const own = Math.min(1, wanted);
     if (Math.abs(slot.el.volume - own) > 0.01) slot.el.volume = own;
     if (this.amp) this.amp.gains[i].gain.value = Math.max(1, wanted);
@@ -349,7 +354,7 @@ export class PreviewPlayer {
   private dress(slot: Slot, index: number) {
     const clip = this.clips[index];
     // A külön mikrofon hangját más szólaltatja meg, olyankor a videóé hallgat.
-    slot.el.muted = this.silent || isMuted(clip) || this.sources.get(clip.sourceId)?.dub !== undefined;
+    slot.quiet = this.silent || isMuted(clip) || this.sources.get(clip.sourceId)?.dub !== undefined;
     // Új videó betöltésekor a böngésző az alapértékre áll vissza, ezért azt is állítjuk.
     const rate = (clip.freeze ? 1 : speedOf(clip)) * this.pace;
     slot.el.defaultPlaybackRate = rate;

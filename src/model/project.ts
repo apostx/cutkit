@@ -199,8 +199,8 @@ export function twoCameras(project: Project, main: string, camera: Camera, range
     const shown = ranges.map((r) => [Math.max(clip.in, -offset, inSource(r.from)), Math.min(clip.out, duration - offset, inSource(r.to))] as const)
       .filter(([a, b]) => b - a > 0.1).sort((a, b) => a[0] - b[0]);
     const pieces: Clip[] = [];
-    const { view: _, dissolve, ...plain } = clip;
-    const add = (piece: Clip) => pieces.push(pieces.length ? { ...piece, id: newId(), follows: { sourceId: pieces[pieces.length - 1].sourceId, out: pieces[pieces.length - 1].out } } : { ...piece, ...(dissolve && { dissolve }) });
+    const { view: _, dissolve, lead, fadeIn, tail, fadeOut, ...plain } = clip;
+    const add = (piece: Clip) => pieces.push(pieces.length ? { ...piece, id: newId(), follows: { sourceId: pieces[pieces.length - 1].sourceId, out: pieces[pieces.length - 1].out } } : { ...piece, ...(dissolve && { dissolve }), ...(lead && { lead }), ...(fadeIn && { fadeIn }) });
     let at = clip.in;
     for (const [a, b] of shown) {
       if (a - at > 0.05) add({ ...plain, ...(clip.view && { view: clip.view }), in: at, out: a });
@@ -209,6 +209,7 @@ export function twoCameras(project: Project, main: string, camera: Camera, range
     }
     if (clip.out - at > 0.05 || pieces.length === 0) add({ ...plain, ...(clip.view && { view: clip.view }), in: at, out: clip.out });
     else pieces[pieces.length - 1].out = clip.out + offset;
+    Object.assign(pieces[pieces.length - 1], { ...(tail && { tail }), ...(fadeOut && { fadeOut }) });
     return pieces;
   });
   // Ami eddig a fő felvétel olyan pillanatához kötődött, ami már nem látszik, az a második kameráéhoz kötődik.

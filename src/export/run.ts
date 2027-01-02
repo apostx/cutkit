@@ -5,7 +5,7 @@ import {
 import { isEnhancing, type Enhance } from '../audio/enhance';
 import type { SoundJob } from '../audio/mix';
 import type { Range } from '../audio/silence';
-import { placeSound, soundDuration, type PlacedSegment } from '../audio/pcm';
+import { placeSound, soundDuration, withBridges, type PlacedSegment } from '../audio/pcm';
 import { hevcRestart } from '../bitstream/hevc';
 import type { OpenMedia } from '../media/open';
 import type { Segment } from '../model/types';
@@ -196,7 +196,7 @@ function audioFollower(audio: AudioOutput | null) {
 
 /** A hang újrakódolva, a kért javításokkal és háttérzenével. */
 const renderAudio = (sound: PlacedSegment[], { media, enhance, music, sounds, speech, onAnalysis, signal, precise }: RunOptions) =>
-  encodeAudio(sound, media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds, precise?.audioBitrate, speech);
+  encodeAudio(withBridges(sound), media, enhance, { onProgress: (ratio) => onAnalysis?.('sound', ratio), signal }, music, sounds, precise?.audioBitrate, speech);
 
 /** Van-e a videóén kívül más hang is. */
 const hasExtraSound = ({ music, sounds }: RunOptions) => !!music || !!sounds?.length;

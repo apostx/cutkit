@@ -726,3 +726,4 @@ kbd { padding: 2px 8px; border-radius: 6px; background: var(--sunken); font: 600
 .photos img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
 .photos li > div { display: flex; justify-content: space-between; }
 .swatches .choice { width: auto; height: 48px; }
+.sizes button:disabled { opacity: 0.45; }

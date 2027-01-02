@@ -1,7 +1,7 @@
 import { EncodedPacketSink, type EncodedPacket, type InputVideoTrack } from 'mediabunny';
 import type { PlacedSegment } from '../audio/pcm';
 import type { OpenMedia } from '../media/open';
-import { continues, gainOf, speedOf } from '../model/timeline';
+import { gainOf, speedOf } from '../model/timeline';
 import type { Segment } from '../model/types';
 
 const META = { metadataOnly: true } as const;
@@ -86,12 +86,15 @@ export function sameBytes(a: AllowSharedBufferSource | undefined, b: AllowShared
   return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
+/** A képük folytatódik-e; a hangjuk közben változhat. */
+const samePicture = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < 1e-6 && speedOf(a) === speedOf(b) && a.view === b.view;
+
 /** Ami a forrásban is folytatódik, az a kép szempontjából egy szakasz, akkor is, ha a hang némára vált. */
 export function groupRuns<T extends Segment>(segments: T[]): T[][] {
   const groups: T[][] = [];
   for (const segment of segments) {
     const group = groups[groups.length - 1];
-    if (group && continues(group[group.length - 1], segment)) group.push(segment);
+    if (group && samePicture(group[group.length - 1], segment)) group.push(segment);
     else groups.push([segment]);
   }
   return groups;
@@ -149,7 +152,7 @@ export async function planFast(segments: Segment[], media: Map<string, OpenMedia
     group.forEach((segment, i) => {
       const start = i === 0 ? run.start : segment.in;
       const end = i === group.length - 1 ? run.end : segment.out;
-      if (end > start) sound.push({ sourceId, start, end, outStart: outStart + start - run.start, muted: segment.muted, ...(segment.fixed && { fixed: true }) });
+      if (end > start) sound.push({ sourceId, start, end, outStart: outStart + start - run.start, muted: segment.muted, ...(segment.fixed && { fixed: true }), ...(segment.gain !== undefined && { gain: segment.gain }), ...(segment.fadeIn && { fadeIn: segment.fadeIn }), ...(segment.fadeOut && { fadeOut: segment.fadeOut }), ...(segment.lead && { lead: segment.lead }), ...(segment.tail && { tail: segment.tail }) });
     });
     outStart += run.end - run.start;
   }
@@ -159,7 +162,7 @@ export async function planFast(segments: Segment[], media: Map<string, OpenMedia
 export async function planAudio(segments: Segment[], media: Map<string, OpenMedia>): Promise<FastPlan['audio']> {
   const audible = segments.filter((s) => !s.muted && media.get(s.sourceId)!.audio);
   if (audible.length === 0) return 'none';
-  if (audible.length < segments.length || audible.some((s) => speedOf(s) !== 1 || gainOf(s) !== 1 || media.get(s.sourceId)!.shift !== undefined)) return 'encode';
+  if (audible.length < segments.length || audible.some((s) => speedOf(s) !== 1 || gainOf(s) !== 1 || s.fadeIn || s.fadeOut || s.lead || s.tail || media.get(s.sourceId)!.shift !== undefined)) return 'encode';
   const tracks = [...new Set(audible.map((s) => media.get(s.sourceId)!.audio!))];
   const codec = await tracks[0].getCodec();
   if (!codec || !MP4_AUDIO.includes(codec)) return 'encode';

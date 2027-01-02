@@ -1,5 +1,6 @@
 import type { OpenMedia } from '../media/open';
 import { Fft } from './fft';
+import { narrow } from './narrow';
 import { renderPcm } from './render';
 
 /**
@@ -76,9 +77,9 @@ async function collect(audio: Audio, start: number, seconds: number): Promise<Fl
   const out = new Float32Array(Math.round(seconds * RATE));
   let at = 0;
   let last = 0;
-  for await (const [left, right] of render(audio, start, start + seconds)) {
-    for (let i = 0; i < left.length && at < out.length; i++) {
-      const x = left[i] + right[i];
+  for await (const block of narrow(audio, start, start + seconds, RATE)) {
+    for (let i = 0; i < block.length && at < out.length; i++) {
+      const x = block[i];
       out[at++] = x - last;
       last = x;
     }

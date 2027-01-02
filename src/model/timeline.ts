@@ -76,15 +76,18 @@ export function canSplit(clips: readonly Clip[], time: number): boolean {
   return pos.sourceTime - c.in >= shortest && c.out - pos.sourceTime >= shortest;
 }
 
+/** Ami a darab elejéhez, illetve a végéhez tartozik, az kettévágás után csak annál a felénél marad. */
+const withoutStart = ({ dissolve: _, lead: _l, fadeIn: _f, ...rest }: Clip): Clip => rest;
+const withoutEnd = ({ tail: _, fadeOut: _f, ...rest }: Clip): Clip => rest;
+
 export function split(clips: readonly Clip[], time: number): Clip[] {
   if (!canSplit(clips, time)) return [...clips];
   const { index, sourceTime } = locate(clips, time)!;
   const c = clips[index];
-  const { dissolve: _, ...rest } = c; // az átúszás az eredeti elején marad
   return [
     ...clips.slice(0, index),
-    { ...c, out: sourceTime },
-    { ...rest, id: newId(), in: sourceTime },
+    { ...withoutEnd(c), out: sourceTime },
+    { ...withoutStart(c), id: newId(), in: sourceTime },
     ...clips.slice(index + 1),
   ];
 }
@@ -164,8 +167,8 @@ export function removeRanges(clips: readonly Clip[], ranges: readonly { from: nu
     let first = true;
     const keep = (to: number) => {
       if (to - at < MIN_CLIP) return;
-      const { dissolve, ...rest } = clip;
-      out.push({ ...rest, ...(first && dissolve && { dissolve }), id: first ? clip.id : newId(), in: clip.in + (at - start) * speedOf(clip), out: clip.in + (to - start) * speedOf(clip) });
+      const own = to < end - EPS ? withoutEnd(clip) : clip;
+      out.push({ ...(first && at === start ? own : { ...withoutStart(own), ...(first && own.dissolve && { dissolve: own.dissolve }) }), id: first ? clip.id : newId(), in: clip.in + (at - start) * speedOf(clip), out: clip.in + (to - start) * speedOf(clip) });
       first = false;
     };
     for (const { from, to } of ranges) {
@@ -201,8 +204,9 @@ export function reorder(clips: readonly Clip[], bounds: readonly number[], order
     for (const clip of sliceClips(clips, edges[part], edges[part + 1])) {
       const last = out[out.length - 1];
       // Ugyanannak a darabnak két szomszédos része: nem kell köztük vágás.
-      if (last && !clip.dissolve && !clip.fixed && Math.abs(last.out - clip.in) < 1e-6 && JSON.stringify({ ...last, id: '', in: 0, out: 0, dissolve: 0 }) === JSON.stringify({ ...clip, id: '', in: 0, out: 0, dissolve: 0 })) {
-        last.out = clip.out;
+      const body = (c: Clip) => JSON.stringify({ ...withoutStart(withoutEnd(c)), id: '', in: 0, out: 0 });
+      if (last && !clip.dissolve && !clip.fixed && !last.tail && !last.fadeOut && !clip.lead && !clip.fadeIn && Math.abs(last.out - clip.in) < 1e-6 && body(last) === body(clip)) {
+        Object.assign(last, { out: clip.out, ...(clip.tail && { tail: clip.tail }), ...(clip.fadeOut && { fadeOut: clip.fadeOut }) });
         continue;
       }
       out.push({ ...clip, id: used.has(clip.id) ? newId() : clip.id });
@@ -245,7 +249,7 @@ export function append(clips: readonly Clip[], added: readonly Clip[]): Clip[] {
 }
 
 /** Összeér-e a két darab a forrásban is, vagyis ugyanúgy folytatódik-e köztük a felvétel? */
-export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS && speedOf(a) === speedOf(b) && gainOf(a) === gainOf(b) && a.view === b.view;
+export const continues = (a: Segment, b: Segment) => a.sourceId === b.sourceId && Math.abs(a.out - b.in) < EPS && speedOf(a) === speedOf(b) && gainOf(a) === gainOf(b) && a.view === b.view && !a.fadeOut && !a.tail && !b.fadeIn && !b.lead;
 
 /** Kameraváltás-e: a hang az előző darabból folytatódik. Átrendezés vagy további vágás után már nem az. */
 const follows = (a: Segment, b: Segment) => b.follows === true || (!!b.follows && b.follows.sourceId === a.sourceId && Math.abs(b.follows.out - a.out) < 1e-3);
@@ -259,8 +263,8 @@ export function toSegments(clips: readonly Segment[]): Segment[] {
   for (const c of clips) {
     const prev = out[out.length - 1];
     const muted = isMuted(c);
-    if (prev && prev.muted === muted && !c.dissolve && continues(prev, c)) prev.out = c.out;
-    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(prev && follows(prev, c) && { follows: c.follows }), ...(c.dissolve && { dissolve: c.dissolve }) });
+    if (prev && prev.muted === muted && !c.dissolve && continues(prev, c)) Object.assign(prev, { out: c.out, ...(c.tail && { tail: c.tail }), ...(c.fadeOut && { fadeOut: c.fadeOut }) });
+    else out.push({ sourceId: c.sourceId, in: c.in, out: c.out, muted, ...(c.fixed && { fixed: c.fixed }), ...(c.speed && { speed: c.speed }), ...(c.gain !== undefined && { gain: c.gain }), ...(c.fadeIn && { fadeIn: c.fadeIn }), ...(c.fadeOut && { fadeOut: c.fadeOut }), ...(c.lead && { lead: c.lead }), ...(c.tail && { tail: c.tail }), ...(c.freeze && { freeze: c.freeze }), ...(c.view && { view: c.view }), ...(prev && follows(prev, c) && { follows: c.follows }), ...(c.dissolve && { dissolve: c.dissolve }) });
   }
   return out;
 }
@@ -278,3 +282,16 @@ export function moveMany(clips: readonly Clip[], ids: ReadonlySet<string>, where
   const place = Math.min(Math.max(at, from), to);
   return [...rest.slice(0, place), ...chosen, ...rest.slice(place)];
 }
+
+/** A darab másolata közvetlenül mögé. Az átmenete és az átnyúló hangja az eredetié marad. */
+export const duplicate = (clips: readonly Clip[], index: number): Clip[] => [
+  ...clips.slice(0, index + 1), { ...withoutStart(withoutEnd(clips[index])), ...pick(clips[index], 'fadeIn', 'fadeOut'), id: newId() }, ...clips.slice(index + 1),
+];
+const pick = <K extends keyof Clip>(clip: Clip, ...keys: K[]) => Object.fromEntries(keys.flatMap((key) => (clip[key] === undefined ? [] : [[key, clip[key]]]))) as Pick<Clip, K>;
+
+/** A hang fel- és leúsztatása; `index` nélkül minden darabon, az intró és az outró kivételével. */
+export const setFades = (clips: readonly Clip[], index: number | null, fadeIn: number, fadeOut: number): Clip[] => clips.map((clip, i) => {
+  if (index === null ? clip.fixed : i !== index) return clip;
+  const { fadeIn: _, fadeOut: _o, ...rest } = clip;
+  return { ...rest, ...(fadeIn > 0 && { fadeIn }), ...(fadeOut > 0 && { fadeOut }) };
+});

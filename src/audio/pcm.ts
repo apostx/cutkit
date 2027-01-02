@@ -37,6 +37,9 @@ export interface PlacedSegment {
   /** Ennyi ideig erősödik fel az elején, és halkul el a végén, másodpercben. Alapból egy hajszálnyi, kattanás ellen. */
   fadeIn?: number;
   fadeOut?: number;
+  /** Átnyúló hang: ennyivel előbb kezdődik, illetve ennyivel tovább tart, mint a képe. Hangoláskor a `withBridges` oldja fel. */
+  lead?: number;
+  tail?: number;
 }
 
 /** Ennyi ideig tart a kész videóban. */
@@ -55,11 +58,36 @@ export function placeSound(segments: readonly Segment[]): PlacedSegment[] {
   let outStart = 0;
   const half = (a?: Segment, b?: Segment) => (a && b?.dissolve ? Math.min(b.dissolve.length, clipLength(a), clipLength(b)) / 2 : 0);
   return segments.map((s, i) => {
-    const [fadeIn, fadeOut] = [half(segments[i - 1], s), half(s, segments[i + 1])];
-    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(s.gain !== undefined && { gain: s.gain }), ...(s.freeze && { freeze: s.freeze }), ...(s.view && { view: s.view }), ...(s.follows && { follows: s.follows }), ...(s.slip && { slip: s.slip }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }) };
+    const [fadeIn, fadeOut] = [Math.max(half(segments[i - 1], s), s.fadeIn ?? 0), Math.max(half(s, segments[i + 1]), s.fadeOut ?? 0)].map((f) => Math.min(f, clipLength(s)));
+    const placed = { sourceId: s.sourceId, start: s.in, end: s.out, outStart, muted: s.muted, ...(s.fixed && { fixed: true }), ...(s.speed && { speed: s.speed }), ...(s.gain !== undefined && { gain: s.gain }), ...(s.freeze && { freeze: s.freeze }), ...(s.view && { view: s.view }), ...(s.follows && { follows: s.follows }), ...(s.slip && { slip: s.slip }), ...(fadeIn && { fadeIn }), ...(fadeOut && { fadeOut }), ...(s.lead && { lead: s.lead }), ...(s.tail && { tail: s.tail }) };
     outStart += clipLength(s);
     return placed;
   });
+}
+
+/** Az átnyúló hang ennyi idő alatt vált, hogy a két helyszín zaja ne ugorjon. */
+const BRIDGE_FADE = 0.08;
+
+/** Hány másodperccel a vágás előtt (pozitív) vagy után (negatív) vált át a hang a két darab között. */
+export function bridgeOf(a: Pick<PlacedSegment, 'muted' | 'tail'> & { length: number }, b: Pick<PlacedSegment, 'muted' | 'lead' | 'start' | 'speed'> & { length: number }): number {
+  // A másik darab hangjának legalább a fele megmarad.
+  const ahead = b.lead && !b.muted ? Math.min(b.lead, b.start / speedOf(b), a.length / 2) : 0;
+  if (ahead > 0.01) return ahead;
+  const behind = a.tail && !a.muted ? Math.min(a.tail, b.length / 2) : 0;
+  return behind > 0.01 ? -behind : 0;
+}
+
+/** A hang szakaszai az átnyúlásokkal: a kép vágásai a helyükön maradnak, csak a hang vált előbb vagy később. */
+export function withBridges(sound: readonly PlacedSegment[]): PlacedSegment[] {
+  const out = sound.map(({ lead: _, tail: _t, ...s }): PlacedSegment => s);
+  for (let i = 1; i < sound.length; i++) {
+    const shift = bridgeOf({ ...sound[i - 1], length: placedLength(sound[i - 1]) }, { ...sound[i], length: placedLength(sound[i]) });
+    if (!shift) continue;
+    const [a, b] = [out[i - 1], out[i]];
+    Object.assign(a, { end: a.end - shift * speedOf(a), fadeOut: Math.max(sound[i - 1].fadeOut ?? 0, BRIDGE_FADE) });
+    Object.assign(b, { start: b.start - shift * speedOf(b), outStart: b.outStart - shift, fadeIn: Math.max(sound[i].fadeIn ?? 0, BRIDGE_FADE) });
+  }
+  return out;
 }
 
 /** Csendek és bakik kereséséhez: az intró és az outró zenéje, meg a szándékosan felgyorsított részek ne számítsanak bele. */

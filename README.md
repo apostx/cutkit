@@ -15,6 +15,10 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Vezetett mód és bemutató:** a kezdőlapról indítva lépésenként végigvezet egy YouTube-videón vagy egy Shortson, a mintavideón pedig ki is próbálható a vágás
 - **Ellenőrzés mentés előtt:** fekete kép, hosszú csend, recsegő hang, felvillanó darab, halk vagy néma videó, megmaradt jegyzet; a fölösleges részek pipával kivághatók. A torz hangot tömörített beszéden mértem ki: téves riasztás nem volt, az erős torzítást megfogja, az enyhét nem
 - **Kivágott részek:** minden, ami a felvételekből kimaradt, megnézhető, és egy gombbal visszatehető a helyére
+- **Átnyúló hang (J- és L-vágás):** a következő jelenet hangja már a váltás előtt megszólal, vagy az előzőé még tovább szól; a kép vágása és a videó hossza nem változik
+- **Hang úsztatása:** darabonként felerősödik az elején, elhalkul a végén (a Hangerő ablakban)
+- **Darab másolása:** egy gombbal vagy a `D` billentyűvel
+- **Élő közelítések:** hosszú, egy helyből felvett beszédnél a kép lassan közelít és távolodik; kettévágás után sem ugrik
 - **Hullámforma az idősávon:** a darabok alján látszik, hol szól a hang; a felvétel hangos részeihez mérve, így a halkan felvett beszéd is látszik
 - **Könnyű előnézet:** nagy (jellemzően 4K-s) felvételről kisebb, 960 képpontos másolat készül a háttérben, sűrű kulcskockákkal; a lejátszó azt mutatja, a mentés mindig az eredetiből készül
 - **Lépések:** minden módosítás névvel, sorban; bármelyikre vissza lehet ugrani, és onnan előre is
@@ -73,7 +77,7 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Fény a beszélőre:** az ember kicsit világosabb, a háttér tőle távolodva sötétebb; három erősséggel, ugyanazzal a kivágó modellel
 - **Szöveg az ember mögött:** nagy felirat, amit a beszélő feje és válla eltakar; ugyanaz a kivágó modell készíti, mint a háttér elmosását
 - **Felvétel súgógéppel:** kamerafelvétel a programban, közben a szöveg a kép tetején gördül. A „Rontottam” gombra a szöveg visszaáll a mondat elejére, és a rossz rész magától kimarad; telefonon is megy, ha a böngésző tud a saját tárhelyére írni
-- **Két kamera:** a két, egyszerre készült felvételt a hangjuk alapján összeigazítja; lejátszás közben a képre koppintva váltható. Végig az első felvétel hangja szól, megszakítás nélkül
+- **Két kamera:** a két, egyszerre készült felvételt a hangjuk alapján összeigazítja; lejátszás közben a képre koppintva váltható. Végig az első felvétel hangja szól, megszakítás nélkül Az **„Aki beszél, azt mutassa”** gomb magától vált a beszélőre: abból dönt, hogy a hang melyik mikrofonhoz ért oda előbb. Valódi megbeszélésekből összeállított, szimulált kétkamerás próbán az idő 85–100%-ában a beszélőt mutatta; ahol a két kamera egyforma messze van tőlük, ott szól, hogy nem tudja eldönteni. Valódi kamerapárral még nincs kipróbálva.
 - **Képernyőfelvétel (gépen):** képernyő, mikrofon és a gép hangja, mellette külön a kamera képe a sarokban. A kamera a vágásokat is követi, utólag áthelyezhető vagy kivehető
 - **Nyíl, karika, keret:** ujjal vagy egérrel rajzolt jel a képre, magyarázáshoz
 - **Kép vagy videó a képre:** bevágókép teljes képen, vagy kép a képben valamelyik sarokban, miközben az eredeti hang megy tovább; a bevágott videó hangja is bekeverhető. A fotó lassan közelít

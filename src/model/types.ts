@@ -51,6 +51,12 @@ export interface Clip {
   speed?: number;
   /** A hang ereje az eredetihez mérve; ha nincs megadva, 1. */
   gain?: number;
+  /** A hangja ennyi másodperc alatt erősödik fel az elején, illetve halkul el a végén. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** A hangja ennyivel a képe előtt már megszólal, az előző darab alatt; illetve ennyivel tovább szól, a következő alatt. */
+  lead?: number;
+  tail?: number;
   /** A kép igazítása: dőlés és körbevágás. */
   view?: View;
   /** Kimerevített kép: a [in, out) egyetlen kocka, a `speed` nyújtja a kívánt hosszra. */

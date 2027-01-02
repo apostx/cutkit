@@ -5,6 +5,7 @@ import type { PlacedCover } from '../model/covers';
 import type { Clip, Source } from '../model/types';
 import { NO_ZOOM } from '../model/zoom';
 import { CoverLayer } from '../player/CoverLayer';
+import { placeBridges } from '../model/bridges';
 import { PreviewPlayer } from '../player/PreviewPlayer';
 import { SoundPlayer } from '../player/SoundPlayer';
 import { Icon } from './icons';
@@ -66,6 +67,7 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
     dubbing.current = silent ? null : sound;
     p.onTime = (t) => {
       dubbing.current?.sync(t);
+      p.volume = dubbing.current?.videoVolume(t) ?? 1;
       callbacks.current.onTime(t);
     };
     p.onPlaying = (value) => {
@@ -87,7 +89,7 @@ export function MiniPlayer({ ref, clips, sources, time, onTime, onPlaying, onPoi
   }, []);
   useEffect(() => coverLayer.current?.set(covers ?? [], first.width / first.height), [covers, first]);
   useEffect(() => coverLayer.current?.draw(time, player.current?.visible), [time]);
-  useEffect(() => dubbing.current?.set({ clips, sources, sounds: [] }), [clips, sources]);
+  useEffect(() => dubbing.current?.set({ clips, sources, sounds: [], bridges: placeBridges(clips) }), [clips, sources]);
   useEffect(() => {
     if (player.current) player.current.rate = rate;
     if (dubbing.current) dubbing.current.rate = rate;
