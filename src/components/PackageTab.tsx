@@ -72,12 +72,16 @@ export function PackageTab({ choice, chapters, about, thumbs, scripts, ...props 
   const make = () => {
     const path = shortPath(props, cropWindow(first.width, first.height, shape.ratio).width, first);
     const { request } = shortMaker(props, path);
+    const scripts = async () => {
+      const at = await (await import('../export/finalTimes')).finalTimes(clips, sources);
+      return written.map(({ end, lines }) => srtFile(placeTitles(lines, clips).map((line) => ({ ...line, from: at(line.from), to: at(line.to) })), `${name}${end}`));
+    };
     start([
       ...(wanted('video') ? [plan.request()] : []),
       ...(wanted('shorts') ? shorts.map((mark, i) => request(mark, `-${i + 1}`)) : []),
     ], async () => [
       ...(wanted('thumbs') ? await thumbFiles(props, placed) : []),
-      ...(wanted('scripts') ? written.map(({ end, lines }) => srtFile(placeTitles(lines, clips), `${name}${end}`)) : []),
+      ...(wanted('scripts') ? await scripts() : []),
       ...(wanted('text') ? [new File([text], `${name}-leiras.txt`, { type: 'text/plain' })] : []),
     ]);
   };

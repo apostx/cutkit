@@ -1,3 +1,5 @@
+import type { PathRun } from '../model/path';
+import { retimer } from '../model/retimer';
 import {
   EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, Output, Quality, VideoSampleSink, VideoSampleSource,
   getFirstEncodableVideoCodec, type InputVideoTrack, type Target, type VideoSample,
@@ -28,7 +30,7 @@ import { warpTime, type WarpKind } from '../model/warp';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { drawStamp } from '../picture/stamp';
 import { drawWave } from '../picture/wave';
-import type { SoundWave } from '../model/wave';
+import { moveLevels, type SoundWave } from '../model/wave';
 import { hdrPainter, type HdrPainter } from '../picture/hdr';
 import { drawFitted, hasBars } from '../picture/fill';
 import { behindMotion } from '../picture/behind';
@@ -161,8 +163,24 @@ export interface KeyJob extends KeySettings {
 /** Ennyivel járhat a hang a kép előtt. */
 const AUDIO_LEAD = 0.5;
 
+/** Minden, ami az idővonalhoz van igazítva, a képkockákhoz igazított vágások szerint. */
+function inFinalTime({ titles, inserts, ghosts, covers, sounds, speech, focuses, wave, precise }: RunOptions, at: (time: number) => number): Partial<RunOptions> {
+  const move = <T extends Range>(item: T): T => ({ ...item, from: at(item.from), to: at(item.to) });
+  const spots = <T extends { at: number }>(list: readonly T[]) => list.map((spot) => ({ ...spot, at: at(spot.at) }));
+  const paths = (path: readonly PathRun[]) => path.map((run) => ({ ...move(run), points: spots(run.points) }));
+  return {
+    titles: titles?.map((t) => ({ ...move(t), ...(t.track && { track: spots(t.track) }) })),
+    inserts: inserts?.map(move), sounds: sounds?.map(move), speech: speech?.map(move), focuses: focuses?.map(move),
+    ghosts: ghosts?.map((g) => ({ ...move(g), coverAt: at(g.coverAt) })),
+    covers: covers?.map((c) => ({ ...move(c), path: paths(c.path) })),
+    wave: wave && { ...wave, levels: moveLevels(wave.levels, at) },
+    precise: precise && { ...precise, ...(precise.crop?.path && { crop: { ...precise.crop, path: paths(precise.crop.path) } }) },
+  };
+}
+
 export async function runExport(requested: RunOptions): Promise<void> {
-  const options = { ...requested, segments: await snapSegments(requested.segments, requested.media) };
+  const segments = await snapSegments(requested.segments, requested.media);
+  const options = { ...requested, ...inFinalTime(requested, retimer(requested.segments, segments)), segments };
   const output = new Output({ format: new Mp4OutputFormat(), target: options.target });
   try {
     if (options.soundOnly) await exportSound(output, options);

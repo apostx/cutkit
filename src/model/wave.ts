@@ -38,6 +38,10 @@ export async function fullLevels(segments: readonly Segment[], sources: Readonly
   return waveLevels(segments, sources, waves);
 }
 
+/** A hangerő görbéje más idővonalon; `at` a régi idő helye az újban, és csak századmásodpercekkel tér el tőle. */
+export const moveLevels = (levels: Uint8Array<ArrayBufferLike>, at: (time: number) => number): Uint8Array =>
+  levels.map((_, i) => levels[Math.max(0, Math.round(2 * i - at(i / LEVELS) * LEVELS))] ?? 0);
+
 /** Az oszlopok magassága egy pillanatban, 0–1: középen a mostani hang, kifelé egyre régebbi, mint a vízbe dobott kő gyűrűi. */
 export function waveBars(levels: Uint8Array, time: number, count: number): number[] {
   const at = (t: number) => {

@@ -87,8 +87,9 @@ export function SubtitleDialog({ clips, sources, time, name, transcript, onWrite
     const found = toLines(words.map(({ at, word }) => ({ ...word, ...at })), totalDuration(clips), LONG_LINES);
     onLines(() => captionsFrom(found, clips, 0, 'subtitle'));
   };
-  const download = (list: readonly Title[], end = '') => {
-    const url = URL.createObjectURL(new Blob([toSrt(placeTitles(list, clips))], { type: 'application/x-subrip' }));
+  const download = async (list: readonly Title[], end = '') => {
+    const at = await (await import('../export/finalTimes')).finalTimes(clips, sources);
+    const url = URL.createObjectURL(new Blob([toSrt(placeTitles(list, clips).map((line) => ({ ...line, from: at(line.from), to: at(line.to) })))], { type: 'application/x-subrip' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: `${name}${end}.srt` });
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);

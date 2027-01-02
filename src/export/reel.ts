@@ -182,6 +182,9 @@ function drawShifted(context: OffscreenCanvasRenderingContext2D, image: Offscree
   context.globalAlpha = 1;
 }
 
+/** Ennyit tévedhet a kocka ideje a kerekítés miatt. */
+const CLOSE = 1e-4;
+
 /** Az átúszások derengő képei. A felvételhez tartoznak, tehát a közelítés és a kivágás előtt kerülnek a képre. */
 export class GhostReel {
   private readonly films = new Map<GhostJob, Film>();
@@ -195,8 +198,9 @@ export class GhostReel {
   private async shown(time: number, width: number, height: number): Promise<{ canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D; motion: GhostMotion; item: GhostJob } | null> {
     let found: GhostJob | null = null;
     for (const item of this.items) {
-      if (time >= item.from && time < item.to) found = item;
-      else if (time >= item.to) await this.drop(item);
+      // A kocka ideje kerekítve van: a vágásra eső kocka már az átmenet második fele, különben önmagával keveredne.
+      if (time >= item.from - CLOSE && time < item.to - CLOSE) found = item;
+      else if (time >= item.to - CLOSE) await this.drop(item);
     }
     if (!found) return null;
     if (!this.paper || this.paper.canvas.width !== width || this.paper.canvas.height !== height) {
