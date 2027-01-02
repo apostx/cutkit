@@ -31,6 +31,8 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, abo
   };
   /** Javaslatot kért: amint megvan a szöveg, elkészül. */
   const [asking, setAsking] = useState(false);
+  /** Az átirat kérte a leírást, nem a fejezetjavaslat. */
+  const [scripting, setScripting] = useState(false);
   const [found, setFound] = useState<string | null>(null);
   const complete = useMemo(() => toWrite(toSegments(clips), sources, transcript).length === 0, [clips, sources, transcript]);
   /** Mivel kezdődik az egyes fejezetek szövege: segít címet adni. */
@@ -84,7 +86,7 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, abo
           <section className="captions" aria-label="Javaslatok">
             <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="Hogy fejezeteket javasoljak," />
           </section>
-        ) : <button type="button" className="choice" onClick={() => (complete ? suggest() : setAsking(true))}><Icon name="idea" size={20} />{value.items.length > 0 ? 'Javaslat a mostaniak helyett' : 'Javasolj fejezeteket'}</button>
+        ) : <button type="button" className="choice" onClick={() => { setScripting(false); if (complete) suggest(); else setAsking(true); }}><Icon name="idea" size={20} />{value.items.length > 0 ? 'Javaslat a mostaniak helyett' : 'Javasolj fejezeteket'}</button>
       )}
       {found !== null && <p className="note" aria-live="polite">{found}</p>}
       <ul className="chapters">
@@ -107,7 +109,7 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, abo
           <span><strong>A fejezetcím a képen is jelenjen meg</strong><span>Minden fejezet elején 3,5 másodpercre, névtáblaként. A bevezető címe nem.</span></span>
         </label>
       )}
-      <ScriptSection clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} subtitles={script} chapters={list} name={sources.get(mainSourceId(clips))!.name} />
+      <ScriptSection clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} subtitles={script} chapters={list} name={sources.get(mainSourceId(clips))!.name} asking={scripting} onAsk={() => { setAsking(false); setScripting(true); }} />
       <label className="field">
         <span>Minden videónál ugyanaz</span>
         <textarea rows={3} value={standing} maxLength={LONGEST_DESCRIPTION} placeholder="Linkek, elérhetőség, felszerelés… Egyszer kell beírni, a program megjegyzi." onChange={(e) => { setCopied(false); setStanding(e.target.value); saveStanding(e.target.value); }} />

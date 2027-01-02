@@ -4,6 +4,7 @@ import { asHashtag, suggestTags } from '../model/suggest';
 import { placeTitles, type Title } from '../model/titles';
 import { placeWords, type Transcript } from '../model/transcript';
 import type { Clip, Segment, Source } from '../model/types';
+import { speechPossible } from '../speech/manager';
 import { Icon } from './icons';
 import { WritingGate } from './Writing';
 
@@ -17,10 +18,13 @@ interface Props {
   chapters: readonly { at: number; title: string }[];
   /** A fájl neve, kiterjesztés nélkül. */
   name: string;
+  /** Innen kérték a beszéd leírását; a lapon egyszerre csak egy helyen lehet kérni. */
+  asking: boolean;
+  onAsk: () => void;
 }
 
 /** Az elhangzott szöveg fájlban, és belőle címkejavaslatok. */
-export function ScriptSection({ clips, sources, transcript, onWrite, subtitles, chapters, name }: Props) {
+export function ScriptSection({ clips, sources, transcript, onWrite, subtitles, chapters, name, asking, onAsk }: Props) {
   const [stamps, setStamps] = useState(false);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [copied, setCopied] = useState<'tags' | 'hash' | null>(null);
@@ -36,7 +40,11 @@ export function ScriptSection({ clips, sources, transcript, onWrite, subtitles, 
   return (
     <section className="script" aria-labelledby="script-title">
       <h3 id="script-title">Átirat és címkék</h3>
-      {lines.length === 0 ? <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="Az átirathoz" /> : (
+      {lines.length === 0 ? (
+        !speechPossible() ? <p className="note">Az átirat a feliratból készül. Telefonon feliratfájlt hozhatsz be: Több eszköz, Felirat.</p>
+          : asking ? <WritingGate clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} purpose="Az átirathoz" />
+            : <button type="button" className="choice" onClick={onAsk}><Icon name="text" size={20} />Átirat készítése a beszédből</button>
+      ) : (
         <>
           <p className="note">{subtitles.length > 0 ? 'A feliratból készül, a javításaiddal együtt.' : 'A gépi leírásból készül, ezért lehet benne hiba. Ha a Felirat ablakban kijavítod, abból készül.'}</p>
           <label className="check"><input type="checkbox" checked={stamps} onChange={(e) => setStamps(e.target.checked)} /><span><strong>Időpontok a bekezdések elején</strong></span></label>

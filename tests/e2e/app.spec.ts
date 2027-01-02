@@ -4558,3 +4558,17 @@ test('átirat és címkék: behozott feliratból telefonon is', async ({ page, c
   await expect(part.getByRole('button', { name: 'Kimásolva' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('#kovászoskenyér');
 });
+
+test('átirat a beszédből: a Leírás fülön egyszerre csak egy helyen kéri a leírást', async ({ page }, info) => {
+  test.skip(info.project.name !== 'gep');
+  await fakeSpeech(page, spoken('Sziasztok, üdv nálam! | Ma kenyeret sütünk. | Jó kenyeret.', 1));
+  await open(page);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Leírás');
+  await page.getByRole('button', { name: 'Javasolj fejezeteket' }).click();
+  await expect(page.getByRole('button', { name: 'Letöltöm' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Átirat készítése a beszédből' }).click();
+  await page.getByRole('button', { name: 'Letöltöm' }).click();
+  await page.getByRole('button', { name: 'Leírom a videót' }).click();
+  await expect(page.getByRole('button', { name: 'Átirat letöltése (TXT)' })).toBeVisible();
+});
