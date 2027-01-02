@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { MOST_TEXTS, MOST_THUMBS, PERSON, THUMB_COLORS, copyDesign, isPlain, newDesign, newText, type ThumbDesign, type ThumbPerson, type ThumbText } from '../model/thumbs';
-import { anchor, locate } from '../model/timeline';
+import { anchor, locate, totalDuration } from '../model/timeline';
 import { hasPerson } from '../picture/cutout';
 import { composeThumbnail, maskOf, type TextBox } from '../picture/thumbnail';
 import { Icon } from './icons';
@@ -8,6 +8,7 @@ import { MiniPlayer, type MiniPlayerHandle } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 import { THUMB_NAMES as NAMES, thumbFiles, thumbFrame } from './thumbFiles';
 import { Trouble } from './Trouble';
+import { TryList } from './TryList';
 
 const BACKS = [['#ffd23f', 'sárga'], ['#ff5a36', 'piros'], ['#2fc7a1', 'zöld'], ['#4aa8ff', 'kék'], ['#15212b', 'sötét']] as const;
 
@@ -17,9 +18,12 @@ interface Props extends SaveProps {
   designs: ThumbDesign[];
   onDesigns: (designs: ThumbDesign[], merge?: string) => void;
   onReady: (...files: File[]) => void;
+  /** A videó YouTube-címe. */
+  headline: string;
+  onHeadline: (text: string) => void;
 }
 
-export function ThumbnailTab({ clips, sources, time, covers, look, grades, size, blurEdges, canPicture, designs, onDesigns, onReady }: Props) {
+export function ThumbnailTab({ clips, sources, time, covers, look, grades, size, blurEdges, canPicture, designs, onDesigns, onReady, headline, onHeadline }: Props) {
   const scene = { clips, sources, covers, look, grades, size, blurEdges };
   const player = useRef<MiniPlayerHandle>(null);
   const here = (t: number) => {
@@ -254,6 +258,7 @@ export function ThumbnailTab({ clips, sources, time, covers, look, grades, size,
           )}
         </div>
       </section>
+      <TryList design={current} frame={() => frameOf(current, now, 960)} headline={headline} onHeadline={onHeadline} length={totalDuration(clips)} />
       <div className="sheet-foot">
         {error && <Trouble text={error} />}
         <div className="title-actions stack">

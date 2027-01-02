@@ -1,4 +1,4 @@
-import type { Grow, Still, Title } from '../model/titles';
+import type { Grow, Still, Title, TrackSpot } from '../model/titles';
 import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
 
 export interface Painted {
@@ -9,6 +9,8 @@ export interface Painted {
   pop?: boolean;
   /** Megjelenéskor kinő vagy végigfut. */
   grow?: Grow;
+  /** Mozog: a kép úgy van megrajzolva, mintha a jelzett pontja a kocka közepén volna, ez viszi a helyére. */
+  track?: TrackSpot[];
   image: TitleImage;
 }
 

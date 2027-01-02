@@ -65,6 +65,10 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
 - **Logó** a sarokban, az intró és az outró kivételével; ehhez a teljes videót újra kell kódolni
 - **Címek:** névtábla alul vagy nagy cím középen, beúszva. A jelenethez kötődik, tehát későbbi vágás után is a helyén marad, és álló Shortsban is igazodik a képhez. Gyors mentésnél csak a cím alatti pár másodperc kódolódik újra; 10 bites (HDR) felvételnél teljes újrakódolás kell
 - **Szabad elhelyezés:** a cím és a bevágott kép az előnézeten bárhová húzható és átméretezhető
+- **Követő felirat:** egy címke, ami együtt mozog egy emberrel vagy tárggyal; egy koppintás után magától követi, és Shortsban, közelítéskor is a helyén mutat
+- **Gépelt szöveg:** a cím betűnként jelenik meg, villogó kurzorral
+- **Útvonal térképen:** két–hat város között végigfutó vonal pont, repülő vagy autó jellel, világos vagy sötét térképen; a hang közben megy tovább. 24 000 település kereshető (a magyarok ezer lakostól, az ismert külföldi városok magyar nevükön is), a hiányzó hely a térképre koppintva is megadható. A térkép első használatkor töltődik le (kb. 1 MB), utána net nélkül is megvan
+- **QR-kód a képen:** beolvasható link, szabadon elhelyezve; a tömörített videóból visszaolvasva is ellenőrizve
 - **Animált diagram:** soronként beírt adatokból kinövő oszlopok vagy sávok, vagy végigfutó vonal
 - **Lista és visszaszámláló** a címek között, **Tetszik és Feliratkozás gomb**, amit egy kurzor meg is nyom, és **haladásjelző csík**
 - **Felirat a teljes videóhoz (gépen):** a leírt beszédből javítható sorok, SRT-fájlként a YouTube-hoz, vagy a képre írva
@@ -103,6 +107,8 @@ Egyszerű videóvágó kezdőknek, ami teljes egészében a böngészőben fut. 
   - *Leírás:* a videóról szóló szöveg, a fejezetek és a minden videónál ugyanaz a rész (linkek) egyben másolható
   - *Segédvonalak Shortshoz:* a Google hirdetési ajánlása szerinti biztosan szabad rész kerete
   - *Záróképernyő:* 10–20 másodperces végkép, üres hellyel az ajánlott videóknak és a feliratkozásnak
+  - *Bélyegkép-próba:* a bélyegkép a videó címével együtt, ahogy egy videólistában áll: nagyban és kicsiben, világos és sötét háttéren
+  - *Átirat és címkék:* az elhangzott szöveg TXT-fájlban, bekezdésekben, a fejezetcímekkel és ha kell, időpontokkal; a visszatérő szavakból és szópárokból címke- és hashtagjavaslat. Behozott feliratból telefonon is
   - *Fejezetek:* leírásba másolható lista, a YouTube szabályainak ellenőrzésével; a fejezetek későbbi vágás után is a helyükön maradnak, és a címük a képen is megjelenhet. A szövegből javaslatot is ad (Utiyama–Isahara-felosztás); alcímekkel tagolt lexikoncikkeken a javasolt határok fele esett valódi témaváltásra, találomra ez 30% lenne
   - *Több Shorts egyszerre:* a részletek listába gyűjthetők, és egy menetben, külön fájlokba készülnek el
 - **Saját stílus:** a logó, a zene és a címek színe elmenthető, és új videónál magától bekerül (kikapcsolható)
@@ -151,6 +157,7 @@ Egyszer be kell állítani: **Settings → Pages → Source: GitHub Actions**.
 
 | Hely | Mit csinál |
 | --- | --- |
+| `src/map` | Térkép: a csomagolt adatok olvasása, vetület, keresés, az útvonal kirajzolása. Az adatokat a `scripts/terkep.mjs` készíti |
 | `src/model` | Idősáv-műveletek és visszavonás, tiszta függvények |
 | `src/player` | Előnézet két `<video>` elemmel, hogy a vágásnál ne akadjon |
 | `src/media` | Fájl megnyitása darabonkénti olvasással, filmszalag-képek |
@@ -172,6 +179,11 @@ Az arckeresés modelljei: [YuNet](https://huggingface.co/opencv/face_detection_y
 [SFace](https://huggingface.co/opencv/face_recognition_sface) (Yaoyao Zhong, Apache 2.0); részletek:
 `src/faces/models/LICENC.md`. A két arcos tesztvideó az Intel
 [sample-videos](https://github.com/intel-iot-devkit/sample-videos) gyűjteményéből való (CC BY 4.0), rövidítve és átméretezve.
+
+## Térképadatok
+
+Partok, határok, tavak, folyók: [Natural Earth](https://www.naturalearthdata.com) 5.1.2, közkincs. Települések:
+[GeoNames](https://www.geonames.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), kiválogatva és részben magyar névvel.
 
 ## Egyéb modellek
 

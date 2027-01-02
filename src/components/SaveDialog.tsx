@@ -124,6 +124,8 @@ interface Props extends SaveProps {
   onChapters: (chapters: Chapters, merge?: string) => void;
   about: string;
   onAbout: (text: string) => void;
+  headline: string;
+  onHeadline: (text: string) => void;
   thumbs: ThumbDesign[];
   onThumbs: (thumbs: ThumbDesign[], merge?: string) => void;
   /** A teljes videó feliratai, nyelvenként. */
@@ -139,7 +141,7 @@ interface Props extends SaveProps {
 
 export type SaveTab = (typeof TABS)[number][0];
 
-export function SaveDialog({ firstTab, firstPicture, chapters, onChapters, about, onAbout, thumbs, onThumbs, scripts, onStamped, onCheck, onPack, onClose, ...props }: Props) {
+export function SaveDialog({ firstTab, firstPicture, chapters, onChapters, about, onAbout, headline, onHeadline, thumbs, onThumbs, scripts, onStamped, onCheck, onPack, onClose, ...props }: Props) {
   const { clips, sources, music, inserts, sounds } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const { stage, start, cancel, finish, reset } = useExport(onStamped);
@@ -188,9 +190,9 @@ export function SaveDialog({ firstTab, firstPicture, chapters, onChapters, about
           {tab === 'video' && <button type="button" className="choice" onClick={onCheck}><Icon name="checkup" size={20} />Előbb átnézem, nem maradt-e benne hiba</button>}
           {tab === 'video' && <><VideoTab {...props} {...settings} choice={choice} onChoice={setChoice} /><ProjectExport sources={sources} onPack={(all) => finish(onPack(all))} /></>}
           {tab === 'shorts' && <ShortsTab {...props} {...settings} />}
-          {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} designs={thumbs} onDesigns={onThumbs} onReady={finish} />}
+          {tab === 'thumbnail' && <ThumbnailTab {...props} canPicture={canPicture} designs={thumbs} onDesigns={onThumbs} onReady={finish} headline={headline} onHeadline={onHeadline} />}
           {tab === 'package' && <PackageTab {...props} {...settings} choice={choice} chapters={chapters} about={about} thumbs={thumbs} scripts={scripts} />}
-          {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} about={about} onAbout={onAbout} />}
+          {tab === 'chapters' && <ChaptersTab {...props} value={chapters} onChange={onChapters} about={about} onAbout={onAbout} headline={headline} onHeadline={onHeadline} script={scripts.find((s) => s.end === '')?.lines ?? []} />}
         </>
       )}
 

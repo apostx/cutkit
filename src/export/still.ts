@@ -4,9 +4,21 @@ import { newId } from '../model/timeline';
 import type { Source } from '../model/types';
 import { madeName } from '../project/store';
 
-/** Egy álló képből rövid videó, hogy darabként az idősávra kerülhessen; a hosszát a kimerevítés adja. */
-export async function stillVideo(picture: OffscreenCanvas, name: string): Promise<Source> {
-  const { width, height } = picture;
+const RATE = 30;
+
+interface Painting {
+  name: string;
+  width: number;
+  height: number;
+  frames: number;
+  /** Megrajzolja a kockát; álló képnél nincs rá szükség. */
+  paint?: (time: number) => void;
+  onProgress?: (ratio: number) => void;
+  signal?: AbortSignal;
+}
+
+/** Vászonra rajzolt kockákból rövid videó a böngésző tárában, hogy felvételként az idősávra vagy a kép fölé kerülhessen. */
+export async function paintedVideo(canvas: OffscreenCanvas, { name, width, height, frames, paint, onProgress, signal }: Painting): Promise<Source> {
   const quality = new Quality({ bitrate: Math.round(Math.max(4e6, width * height * 6)) });
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, quality });
   if (!codec) throw new Error('Ezt a felbontást ez az eszköz nem tudja kódolni.');
@@ -15,12 +27,17 @@ export async function stillVideo(picture: OffscreenCanvas, name: string): Promis
   const handle = await folder.getFileHandle(madeName(id), { create: true });
   const disk = await handle.createWritable();
   try {
-    const target = new StreamTarget(new WritableStream<StreamTargetChunk>({ write: ({ data, position }) => disk.write({ type: 'write', data, position }) }));
+    const target = new StreamTarget(new WritableStream<StreamTargetChunk>({ write: ({ data, position }) => disk.write({ type: 'write', data, position }) }), { chunked: true });
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target });
-    const source = new CanvasSource(picture, { codec, quality, keyFrameInterval: 0 });
-    output.addVideoTrack(source, { frameRate: 30 });
+    const source = new CanvasSource(canvas, { codec, quality, keyFrameInterval: paint ? 1 : 0 });
+    output.addVideoTrack(source, { frameRate: RATE });
     await output.start();
-    for (let i = 0; i < 15; i++) await source.add(i / 30, 1 / 30);
+    for (let i = 0; i < frames; i++) {
+      signal?.throwIfAborted();
+      paint?.(i / RATE);
+      await source.add(i / RATE, 1 / RATE);
+      onProgress?.((i + 1) / frames);
+    }
     await output.finalize();
     await disk.close();
     return { ...(await probe(new File([await handle.getFile()], `${name}.mp4`, { type: 'video/mp4' }))), id, name, made: true };
@@ -30,3 +47,6 @@ export async function stillVideo(picture: OffscreenCanvas, name: string): Promis
     throw error;
   }
 }
+
+/** Egy álló képből rövid videó, hogy darabként az idősávra kerülhessen; a hosszát a kimerevítés adja. */
+export const stillVideo = (picture: OffscreenCanvas, name: string): Promise<Source> => paintedVideo(picture, { name, width: picture.width, height: picture.height, frames: 15 });

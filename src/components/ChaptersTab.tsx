@@ -3,7 +3,8 @@ import { chapterAt, chapterProblems, placeChapters, type Chapters } from '../mod
 import { LONGEST_DESCRIPTION, composeDescription } from '../model/description';
 import { formatTime } from '../model/format';
 import { suggestChapters } from '../model/suggest';
-import { toSegments, totalDuration } from '../model/timeline';
+import { mainSourceId, toSegments, totalDuration } from '../model/timeline';
+import type { Title } from '../model/titles';
 import { placeWords, toSentences } from '../model/transcript';
 import { saveStanding, savedStanding } from '../project/settings';
 import { speechPossible } from '../speech/manager';
@@ -11,9 +12,11 @@ import { toWrite } from '../speech/writer';
 import { MiniPlayer } from './MiniPlayer';
 import type { SaveProps } from './SaveDialog';
 import { Icon } from './icons';
+import { ScriptSection } from './ScriptSection';
+import { LONGEST_TITLE } from './TryList';
 import { WritingGate } from './Writing';
 
-export function ChaptersTab({ clips, sources, time, covers, value, onChange, about, onAbout, transcript, onWrite }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void; about: string; onAbout: (text: string) => void }) {
+export function ChaptersTab({ clips, sources, time, covers, value, onChange, about, onAbout, headline, onHeadline, script, transcript, onWrite }: SaveProps & { value: Chapters; onChange: (value: Chapters, merge?: string) => void; about: string; onAbout: (text: string) => void; headline: string; onHeadline: (text: string) => void; /** A magyar felirat sorai, az átirathoz. */ script: readonly Title[] }) {
   const [now, setNow] = useState(time);
   const [copied, setCopied] = useState(false);
   const list = useMemo(() => placeChapters(value, clips), [value, clips]);
@@ -66,6 +69,10 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, abo
   return (
     <>
       <label className="field">
+        <span>A videó címe</span>
+        <input type="text" value={headline} maxLength={LONGEST_TITLE} placeholder="A Bélyegkép fülön megnézheted, hogy mutat a listában" onChange={(e) => onHeadline(e.target.value)} />
+      </label>
+      <label className="field">
         <span>Miről szól a videó?</span>
         <textarea rows={3} value={about} maxLength={LONGEST_DESCRIPTION} placeholder="Az első két sor látszik a videó alatt, ezért ide írd a lényeget." onChange={(e) => { setCopied(false); onAbout(e.target.value); }} />
       </label>
@@ -100,6 +107,7 @@ export function ChaptersTab({ clips, sources, time, covers, value, onChange, abo
           <span><strong>A fejezetcím a képen is jelenjen meg</strong><span>Minden fejezet elején 3,5 másodpercre, névtáblaként. A bevezető címe nem.</span></span>
         </label>
       )}
+      <ScriptSection clips={clips} sources={sources} transcript={transcript} onWrite={onWrite} subtitles={script} chapters={list} name={sources.get(mainSourceId(clips))!.name} />
       <label className="field">
         <span>Minden videónál ugyanaz</span>
         <textarea rows={3} value={standing} maxLength={LONGEST_DESCRIPTION} placeholder="Linkek, elérhetőség, felszerelés… Egyszer kell beírni, a program megjegyzi." onChange={(e) => { setCopied(false); setStanding(e.target.value); saveStanding(e.target.value); }} />

@@ -2,10 +2,11 @@ import type { Range } from '../audio/silence';
 import type { Line } from '../speech/lines';
 import { anchor, clipLength, locate, newId, speedOf, totalDuration } from './timeline';
 import type { ChartKind } from './chart';
+import type { PathPoint } from './path';
 import type { Clip, Segment } from './types';
 
-/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel, a `list` soronként megjelenő lista, a `count` visszaszámláló, a `sticker` a Tetszik és a Feliratkozás gomb, a `chart` animált diagram, a `card` a címkártya szövege. */
-export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign' | 'list' | 'count' | 'sticker' | 'chart' | 'card';
+/** Névtábla: alul, egy kisebb második sorral. Nagy cím: középen. A felirat a beszédet követi: `caption` a Shortson nagyban, pár szavanként, `subtitle` rendes videón. A `sign` rajzolt jel, a `list` soronként megjelenő lista, a `count` visszaszámláló, a `sticker` a Tetszik és a Feliratkozás gomb, a `chart` animált diagram, a `card` a címkártya szövege, a `typed` betűnként jelenik meg, a `tag` egy mozgó dologra mutató címke, a `qr` beolvasható kód a `text` linkjével. */
+export type TitleStyle = 'name' | 'big' | 'caption' | 'subtitle' | 'sign' | 'list' | 'count' | 'sticker' | 'chart' | 'card' | 'typed' | 'tag' | 'qr';
 
 export type StickerKind = 'subscribe' | 'like' | 'both';
 /** Hogyan jelenik meg: egyszerre (true), csak beúszva, csak kiúszva, vagy mindkettő (false). */
@@ -43,6 +44,8 @@ export interface TitleLook {
   sticker?: StickerKind;
   /** Csak a diagramnál. */
   chart?: ChartKind;
+  /** Csak a követő címkénél: hol van, amire mutat, a felvétel képén. */
+  points?: PathPoint[];
 }
 
 /** Szöveg a képen. A felvétel idejéhez kötjük, így későbbi vágások után is a jelenetnél marad. */
@@ -58,6 +61,28 @@ export interface Title extends TitleLook {
   spoken?: Range[];
 }
 
+/** Egy mozgó kép helye a kész videó egy pillanatában, a kép méretének arányában. */
+export interface TrackSpot {
+  at: number;
+  x: number;
+  y: number;
+}
+
+/** Hol tart az úton; a pontok között egyenletesen halad, a két végén megáll. */
+export function trackAt(track: readonly TrackSpot[], time: number): { x: number; y: number } {
+  let [low, high] = [0, track.length - 1];
+  if (time <= track[low].at) return track[low];
+  if (time >= track[high].at) return track[high];
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (track[middle].at <= time) low = middle;
+    else high = middle;
+  }
+  const [a, b] = [track[low], track[high]];
+  const part = (time - a.at) / Math.max(1e-6, b.at - a.at);
+  return { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part };
+}
+
 export interface PlacedTitle {
   from: number;
   to: number;
@@ -66,13 +91,15 @@ export interface PlacedTitle {
   spokenColor?: string | null;
   /** Feliratnál: hogyan jelenik meg. */
   captionStyle?: CaptionStyle;
+  /** Követő címkénél: hol van épp, amire mutat, a kész képen. */
+  track?: TrackSpot[];
 }
 
 /** Egyszerű sor; szavanként felpattanó; az épp kimondott szó mögött színes doboz; az egész sor színes sávon. */
 export type CaptionStyle = 'plain' | 'pop' | 'box' | 'band';
 
 export const TITLE_COLORS = [['#ffffff', 'Fehér'], ['#ffd23f', 'Sárga'], ['#ff5a36', 'Piros'], ['#2fc7a1', 'Zöld'], ['#4aa8ff', 'Kék']] as const;
-export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36', list: '#ff5a36', count: '#ffffff', sticker: '#ff5a36', chart: '#4aa8ff', card: '#ffffff' };
+export const DEFAULT_COLOR: Record<TitleStyle, string> = { name: '#ff5a36', big: '#ffffff', caption: '#ffffff', subtitle: '#ffffff', sign: '#ff5a36', list: '#ff5a36', count: '#ffffff', sticker: '#ff5a36', chart: '#4aa8ff', card: '#ffffff', typed: '#ffffff', tag: '#ffd23f', qr: '#ffffff' };
 export const TITLE_LENGTHS = [3, 5, 8];
 
 /** Ennél rövidebb időre nem villantjuk fel. */
@@ -104,7 +131,7 @@ export function placeTitles(titles: readonly Title[], clips: readonly Clip[]): P
   }).sort((a, b) => a.from - b.from);
   // Egy helyen egyszerre egy szöveg lehet: az újabb leváltja az előzőt. Jel és saját helyre tett cím egyszerre több is lehet.
   placed.forEach((item, i) => {
-    if (item.title.style === 'sign' || item.title.spot) return;
+    if (item.title.style === 'sign' || item.title.style === 'tag' || item.title.spot) return;
     const next = placed.slice(i + 1).find((other) => other.title.style === item.title.style && !other.title.spot);
     if (next) item.to = Math.min(item.to, next.from);
   });
@@ -120,7 +147,7 @@ export const placeDrafts = (titles: readonly Title[], clips: readonly Clip[]): P
 /** A kész videó [from, to) részére eső címek, a rész elejétől számolva. */
 export const sliceTitles = (placed: readonly PlacedTitle[], from: number, to: number): PlacedTitle[] => placed
   .filter((item) => Math.min(item.to, to) - Math.max(item.from, from) >= SHORTEST)
-  .map((item) => ({ ...item, from: item.from - from, to: item.to - from }));
+  .map((item) => ({ ...item, from: item.from - from, to: item.to - from, ...(item.track && { track: item.track.map((p) => ({ ...p, at: p.at - from })) }) }));
 
 /** A jel helye a kivágott képen; null, ha oda már nem esik. `left` és `top` a kivágás sarka, minden 0–1 közti arányban. */
 export function cropSign(sign: Sign, left: number, top: number, width: number, height: number): Sign | null {
@@ -146,13 +173,16 @@ export function titleMotion({ from, to, still }: Range & { still?: Still }, time
 
 /** Megjelenéskor alulról vagy balról kinő, vagy balról jobbra láthatóvá válik, `length` másodperc alatt. */
 export interface Grow {
-  way: 'up' | 'right' | 'reveal';
+  way: 'up' | 'right' | 'reveal' | 'type';
   length: number;
+  /** Gépelésnél: a sor szélességének mekkora része látszik az első, második… betű után. */
+  stops?: number[];
 }
 
 /** Hol tart a kinövés: ennyivel van eltolva a kép, és a kép melyik része látszik, a mérete arányában. */
 export function growth(grow: Grow | undefined, since: number): { x: number; y: number; visible: number } | null {
   if (!grow || since >= grow.length) return null;
+  if (grow.way === 'type') return { x: 0, y: 0, visible: grow.stops?.[Math.floor((Math.max(0, since) / grow.length) * grow.stops.length) - 1] ?? 0 };
   const part = 1 - (1 - Math.max(0, since / grow.length)) ** 3;
   // Az oszlop a talpa alól tolódik elő, így a lekerekített teteje végig látszik.
   return grow.way === 'up' ? { x: 0, y: 1 - part, visible: 1 } : grow.way === 'right' ? { x: part - 1, y: 0, visible: 1 } : { x: 0, y: 0, visible: part };

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import jsqr from 'jsqr';
 import { EncodedPacketSink } from 'mediabunny';
 import { MotionMeter } from '../../src/picture/motion';
 import { openMedia } from '../../src/media/open';
@@ -4406,4 +4407,154 @@ test('két kamera: magától arra vált, aki beszél, és megfordítható', asyn
   await dialog.getByRole('button', { name: 'Csere' }).click();
   await dialog.getByRole('button', { name: 'Kész' }).click();
   await expect(page.locator('.clip')).toHaveCount(6);
+});
+
+/** A csomag régi modulformája miatt a függvény egy szinttel beljebb is lehet. */
+const jsQR = ((jsqr as unknown as { default?: unknown }).default ?? jsqr) as (data: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
+const sampleVideo = join(import.meta.dirname, '../../public/minta.mp4');
+/** A mozgó tábla közepe a próbafelvételen. */
+const plateAt = (time: number) => ({ x: 0.5 + (190 * Math.sin(time * 1.3)) / 640, y: 0.5 + (70 * Math.cos(time * 1.7)) / 360 });
+/** Egy képkocka képpontjai. */
+function pixelsAt(path: string, time: number): { data: Uint8ClampedArray; width: number; height: number } {
+  const [width, height] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path]).toString().trim().split(',').map(Number);
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(time), '-i', path, '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+  return { data: new Uint8ClampedArray(raw), width, height };
+}
+
+test('QR-kód: a kész videóból beolvasható, a helye és a linkje módosítható', async ({ page }, info) => {
+  await open(page, [sampleVideo]);
+  await useTool(page, 'QR-kód');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Link').fill('pelda.hu/kenyér?a=1');
+  await dialog.getByRole('button', { name: /^Beteszem ide/ }).click();
+  await page.getByRole('button', { name: /^QR-kód módosítása/ }).click();
+  await expect(dialog.getByLabel('Link')).toHaveValue('https://pelda.hu/kenyér?a=1');
+  await dialog.getByLabel('Link').fill('https://pelda.hu/recept');
+  await dialog.getByRole('button', { name: 'Kicsi' }).click();
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  if (info.project.name !== 'gep' || !hasFfmpeg) return;
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  const { data, width, height } = pixelsAt(path, 2);
+  expect(jsQR(data, width, height)?.data).toBe('https://pelda.hu/recept');
+});
+
+test('gépelt szöveg: betűnként jelenik meg, a végén villog a kurzor', async ({ page }, info) => {
+  await open(page, [sampleVideo]);
+  await useTool(page, 'Cím');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Gépelés' }).click();
+  await dialog.getByLabel('Szöveg').fill('MMMMMMMMMMMMMMMMMMMM');
+  await dialog.getByRole('button', { name: /^Beteszem ide/ }).click();
+  if (info.project.name !== 'gep' || !hasFfmpeg) return;
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  /** A legszélső fehér képpont a középső sorban, a kép szélességéhez mérve. */
+  const reach = (time: number) => {
+    const { data, width, height } = pixelsAt(path, time);
+    let right = 0;
+    for (let y = Math.round(height * 0.47); y < height * 0.53; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x)] > 235 && data[4 * (y * width + x) + 2] > 235) right = Math.max(right, x / width);
+    return right;
+  };
+  const steps = [0.7, 1.1, 1.5, 2.4].map(reach);
+  steps.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(steps[i] + 0.03));
+});
+
+test('követő felirat: a mozgó táblával együtt megy, a kész videóban is', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const board = join(import.meta.dirname, '../fixtures/tabla-mozog.mp4');
+  await open(page, [board]);
+  await useTool(page, 'Követő felirat');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Mi álljon rajta?').fill('Ez a tábla');
+  await dialog.getByRole('button', { name: 'Zöld' }).click();
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const box = (await dialog.locator('.mini-stage').boundingBox())!;
+  const spot = plateAt(0);
+  await page.mouse.click(box.x + box.width * spot.x, box.y + box.height * spot.y);
+  await expect(dialog.locator('.tag-mark')).toHaveText('Ez a tábla');
+  await dialog.getByRole('button', { name: 'Innen kövesse magától' }).click();
+  await expect(dialog.getByText(/^Követtem/)).toBeVisible({ timeout: 40_000 });
+  await dialog.getByRole('button', { name: 'Kész' }).click();
+  await expect(page.getByRole('button', { name: 'Követő felirat módosítása: Ez a tábla' })).toBeVisible();
+  if (info.project.name !== 'gep' || !hasFfmpeg) return;
+  const path = await save(page, info, 'Gyors', 'tabla-mozog-vagott.mp4');
+  /** A zöld címke alsó csúcsa. */
+  const tip = (time: number) => {
+    const { data, width, height } = pixelsAt(path, time);
+    let [x, y] = [0, -1];
+    for (let i = 0; i < width * height; i++) {
+      const [r, g, b] = data.subarray(4 * i, 4 * i + 3);
+      if (Math.abs(r - 0x2f) < 30 && Math.abs(g - 0xc7) < 30 && Math.abs(b - 0xa1) < 30) [x, y] = [i % width, Math.floor(i / width)];
+    }
+    return { x: x / width, y: y / height };
+  };
+  for (const time of [1, 2, 3]) {
+    const [wanted, found] = [plateAt(time), tip(time)];
+    expect(Math.abs(found.x - wanted.x), `${time} mp`).toBeLessThan(0.05);
+    expect(Math.abs(found.y - wanted.y), `${time} mp`).toBeLessThan(0.07);
+  }
+});
+
+test('útvonal térképen: a hang megy tovább alatta, és a megállók később módosíthatók', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await open(page, [sampleVideo]);
+  await useTool(page, 'Útvonal térképen');
+  const dialog = page.getByRole('dialog');
+  const make = dialog.getByRole('button', { name: /^Beteszem ide/ });
+  await expect(make).toBeDisabled();
+  await dialog.getByLabel('Honnan').fill('budapest');
+  await dialog.getByRole('button', { name: /^Budapest/ }).first().click();
+  await dialog.getByLabel('Hová').fill('Nagymama háza');
+  await expect(dialog.getByText('koppints a helyére a térképen')).toBeVisible();
+  const map = (await dialog.locator('canvas').boundingBox())!;
+  await page.mouse.click(map.x + map.width * 0.8, map.y + map.height * 0.5);
+  await dialog.getByRole('button', { name: '4 mp' }).click();
+  await make.click();
+  await expect(dialog).toHaveCount(0, { timeout: 40_000 });
+  await page.getByRole('button', { name: 'Bevágás módosítása: Budapest – Nagymama háza' }).click();
+  await dialog.getByLabel('Hová').fill('becs');
+  await dialog.getByRole('button', { name: /^Bécs Ausztria|^BécsAusztria/ }).click();
+  await dialog.getByRole('button', { name: 'Kicserélem' }).click();
+  await expect(page.getByRole('button', { name: 'Bevágás módosítása: Budapest – Bécs' })).toBeVisible({ timeout: 40_000 });
+  if (info.project.name !== 'gep' || !hasFfmpeg) return;
+  const path = await save(page, info, 'Gyors', 'minta-vagott.mp4');
+  // A térkép világos szárazföldje tölti ki a kép sarkát, utána jön vissza a felvétel.
+  const [r, g, b] = shadeAt(path, 2, 0.05, 0.95);
+  expect(Math.min(r, g, b)).toBeGreaterThan(210);
+  expect((await inspect(path)).duration).toBeCloseTo(12, 1);
+});
+
+test('bélyegkép-próba és a videó címe: két fülön ugyanaz, világos és sötét listában', async ({ page }) => {
+  await open(page, [sampleVideo]);
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Bélyegkép');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('A videó címe').fill('Egy nap a Balatonnál');
+  await expect(dialog.locator('.try-words strong')).toHaveText(Array(4).fill('Egy nap a Balatonnál'));
+  await expect.poll(() => dialog.locator('.try canvas').evaluateAll((all) => all.every((c) => (c as HTMLCanvasElement).width > 100))).toBe(true);
+  await dialog.getByLabel('A videó címe').fill('Nagyon hosszú cím, ami a listákban biztosan nem fér ki egészen, mert túl sok a szó');
+  await expect(dialog.getByText(/^A cím 8\d betű/)).toBeVisible();
+  await tab(page, 'Leírás');
+  await expect(dialog.getByLabel('A videó címe')).toHaveValue(/^Nagyon hosszú cím/);
+});
+
+test('átirat és címkék: behozott feliratból telefonon is', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, [sampleVideo]);
+  await useTool(page, 'Felirat');
+  const cue = (i: number, from: number, text: string) => `${i}\n00:00:0${from},000 --> 00:00:0${from},900\n${text}\n`;
+  const srt = [cue(1, 1, 'Ma kovászos kenyeret sütünk.'), cue(2, 2, 'A kovászos kenyér hosszan kel.'), cue(3, 7, 'Kovászos kenyér, kész!')].join('\n');
+  await page.getByTestId('subtitle-input').setInputFiles({ name: 'a.srt', mimeType: 'text/plain', buffer: Buffer.from(srt) });
+  await expect(page.getByRole('dialog').getByRole('textbox')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+  await tab(page, 'Leírás');
+  const part = page.getByRole('region', { name: 'Átirat és címkék' });
+  await part.getByRole('checkbox', { name: 'Időpontok a bekezdések elején' }).check();
+  const [file] = await Promise.all([page.waitForEvent('download'), part.getByRole('button', { name: 'Átirat letöltése (TXT)' }).click()]);
+  expect(file.suggestedFilename()).toBe('minta-atirat.txt');
+  expect(readFileSync(await file.path(), 'utf8').trim().replace('\uFEFF', '')).toBe('[0:01] Ma kovászos kenyeret sütünk. A kovászos kenyér hosszan kel.\n\n[0:07] Kovászos kenyér, kész!');
+  await expect(part.getByRole('button', { name: 'kovászos kenyér', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await part.getByRole('button', { name: '3 hashtag a leírásba' }).click();
+  await expect(part.getByRole('button', { name: 'Kimásolva' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('#kovászoskenyér');
 });

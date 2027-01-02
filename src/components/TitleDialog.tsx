@@ -32,9 +32,9 @@ interface Props {
   onClose: () => void;
 }
 
-const STYLES: [TitleStyle, string][] = [['name', 'Névtábla'], ['big', 'Nagy cím'], ['list', 'Lista'], ['count', 'Számláló'], ['chart', 'Diagram']];
+const STYLES: [TitleStyle, string][] = [['name', 'Névtábla'], ['big', 'Nagy cím'], ['typed', 'Gépelés'], ['list', 'Lista'], ['count', 'Számláló'], ['chart', 'Diagram']];
 const COUNTS = [3, 5, 10];
-const SAMPLE: Partial<Record<TitleStyle, string>> = { name: 'Kovács Anna', big: 'Első fejezet', list: 'Első dolog\nMásodik dolog\nHarmadik dolog', chart: 'Január 120\nFebruár 180\nMárcius 310' };
+const SAMPLE: Partial<Record<TitleStyle, string>> = { name: 'Kovács Anna', big: 'Első fejezet', typed: 'Hogyan süssünk kenyeret?', list: 'Első dolog\nMásodik dolog\nHarmadik dolog', chart: 'Január 120\nFebruár 180\nMárcius 310' };
 const EMPTY: TitleDraft = { style: 'name', text: '', sub: '', color: DEFAULT_COLOR.name, length: 5 };
 
 export function TitleDialog({ value, first = 'name', at, frame, size, colors, onSave, onRemove, onClose }: Props) {
@@ -52,7 +52,7 @@ export function TitleDialog({ value, first = 'name', at, frame, size, colors, on
     return () => { stale = true; };
   }, [frame.source, frame.time]);
 
-  const moving = draft.style === 'list' || draft.style === 'count' || draft.style === 'chart';
+  const moving = draft.style === 'list' || draft.style === 'count' || draft.style === 'chart' || draft.style === 'typed';
   const chart = draft.chart ?? 'column';
   const data = draft.style === 'chart' ? parseChart(draft.text) : null;
   const shown = draft.text.trim() ? draft : { ...draft, text: SAMPLE[draft.style] ?? '3', sub: draft.style === 'name' ? 'túravezető' : draft.sub };
@@ -146,7 +146,7 @@ export function TitleDialog({ value, first = 'name', at, frame, size, colors, on
             {chart !== 'line' && data.rows.some((r) => r.value < 0) && <p className="error" role="alert">Nulla alatti számhoz a Vonal való.</p>}
           </>
         )}
-        {(draft.style === 'name' || draft.style === 'big') && <label className="field">
+        {(draft.style === 'name' || draft.style === 'big' || draft.style === 'typed') && <label className="field">
           <span>Szöveg</span>
           <input type="text" value={draft.text} maxLength={60} placeholder={draft.style === 'name' ? 'Például a neved' : 'Pár szó'}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })} />

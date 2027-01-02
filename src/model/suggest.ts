@@ -198,3 +198,46 @@ export function suggestTeasers(placed: readonly PlacedWord[], count = 4): ShortI
   }
   return chosen.map(({ score: _, ...idea }) => idea);
 }
+
+/** A YouTube ennyi karaktert enged a címkéknek összesen. */
+export const MOST_TAG_LETTERS = 500;
+const MOST_TAGS = 12;
+
+/**
+ * Címkejavaslatok: a beszéd visszatérő témaszavai és szópárjai, a gyakoribb elöl. A szavak ragozva hangzanak el, ezért a
+ * leggyakoribb alakok közül a legrövidebbet írja ki; ez nem mindig a szótári alak.
+ */
+export function suggestTags(lines: readonly { text: string }[]): string[] {
+  const forms = new Map<string, Map<string, number>>();
+  const note = (key: string, form: string) => {
+    const own = forms.get(key) ?? new Map<string, number>();
+    forms.set(key, own.set(form, (own.get(form) ?? 0) + 1));
+  };
+  for (const { text } of lines) {
+    // Írásjelen át nem állhat össze szópár.
+    for (const part of text.split(/[.,;:!?…–()„”"]+/)) {
+      const words = part.split(/\s+/).map(clean).filter(Boolean);
+      const keys = words.map((w) => topical([w])[0] ?? null);
+      words.forEach((word, i) => {
+        if (keys[i] && !/^\d+$/.test(word)) note(keys[i]!, word);
+        if (keys[i] && keys[i + 1]) note(`${keys[i]} ${keys[i + 1]}`, `${word} ${words[i + 1]}`);
+      });
+    }
+  }
+  const all = [...forms].map(([key, own]) => {
+    const count = [...own.values()].reduce((a, b) => a + b, 0);
+    const most = Math.max(...own.values());
+    const form = [...own].filter(([, n]) => n * 2 >= most).map(([f]) => f).sort((a, b) => a.length - b.length)[0];
+    const pair = key.includes(' ');
+    return { key, form, count, score: count * (pair ? 1.7 : 1) };
+  }).filter(({ count }) => count > 1).sort((a, b) => b.score - a.score || a.form.localeCompare(b.form, 'hu'));
+  const tags: string[] = [];
+  for (const { form } of all) {
+    if (tags.length >= MOST_TAGS || [...tags, form].join(', ').length > MOST_TAG_LETTERS) break;
+    tags.push(form);
+  }
+  return tags;
+}
+
+/** #kovászoskenyér: egybeírva, ékezettel, ahogy a YouTube is elfogadja. */
+export const asHashtag = (tag: string) => `#${tag.replace(/[^\p{L}\d]/gu, '')}`;

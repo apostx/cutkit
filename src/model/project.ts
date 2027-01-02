@@ -91,6 +91,8 @@ export interface Project {
   wave: SoundWave | null;
   /** A Shorts nem vág a képből, hanem elmosott háttér elé teszi az egészet. */
   fitShort: boolean;
+  /** A videó YouTube-címe. */
+  headline: string;
   /** A YouTube-leírás eleje: miről szól ez a videó. */
   about: string;
   /** Bélyegkép-tervek, legfeljebb három, hogy össze lehessen hasonlítani őket. */
@@ -105,7 +107,7 @@ export interface EndCard {
   back: 'last' | 'photo' | `#${string}`;
 }
 
-export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], german: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], review: null, endCard: null, about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, wave: null, fitShort: false };
+export const EMPTY_PROJECT: Project = { clips: [], zoom: NO_ZOOM, chapters: NO_CHAPTERS, titles: [], captions: [], music: null, inserts: [], covers: [], framePath: [], logo: null, sounds: [], dubs: {}, titleColors: {}, shorts: [], transcript: NO_TRANSCRIPT, spokenColor: null, songs: [], captionStyle: 'plain', subtitles: [], english: [], german: [], showSubtitles: false, faces: NO_FACES, look: null, lut: null, grades: {}, format: 'shorts', follow: null, hideFaces: null, notes: [], review: null, endCard: null, headline: '', about: '', thumbs: [], focuses: [], frame: PLAIN_FRAME, bar: null, wave: null, fitShort: false };
 
 type Spot = { sourceId: string; time: number };
 
@@ -163,6 +165,7 @@ export function swapClip(project: Project, clipId: string, made: { id: string; d
     ...moved, inserts: [...moved.inserts, ...linked],
     clips: project.clips.map((c) => (c.id === clipId ? { ...c, sourceId: made.id, in: 0, out: pace ? made.duration : Math.min(made.duration, end - start) } : c)),
     framePath: points(project.framePath),
+    titles: moved.titles.map((title, i) => (title.points ? { ...title, points: points(project.titles[i].points!) } : title)),
     covers: project.covers.map((cover) => ({ ...cover, ...to(cover), points: points(cover.points) })),
     transcript: copyWords(project.transcript, from, start, end, made.id, -start),
   };

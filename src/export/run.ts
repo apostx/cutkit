@@ -388,7 +388,7 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
   }
   const framed = !!steady || !!key || !!matte || !!grain || !!split || !!behind || focuses.length > 0 || ratios.size > 0 || !!crop?.fit || segments.some((s) => s.view && !isWhole(s.view));
   let keyer: KeyPainter | null = null;
-  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, grow: raster.grow, image: toImage(raster) }));
+  const titles = (options.titles ?? []).map((raster) => ({ from: raster.from, to: raster.to, still: raster.still, pop: raster.pop, grow: raster.grow, track: raster.track, image: toImage(raster) }));
   const reel = options.inserts?.length ? new InsertReel(options.inserts) : null;
   const bar = options.bar ?? null;
   const wave = options.wave ?? null;

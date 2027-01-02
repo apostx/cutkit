@@ -1,7 +1,7 @@
 import type { PlacedCover } from '../model/covers';
-import { growth, titleMotion, type Grow, type Still } from '../model/titles';
+import { growth, titleMotion, type Grow, type Still, type TrackSpot } from '../model/titles';
 import { coverPlanes, coversAt } from './covers';
-import { dropPixels, type TitleRaster } from './titles';
+import { dropPixels, trackShift, type TitleRaster } from './titles';
 import { toI420 } from './yuv';
 
 export const canBurn = (format: string | null) => format === 'I420' || format === 'NV12';
@@ -11,6 +11,9 @@ interface Layer {
   to: number;
   still: Still;
   grow?: Grow | undefined;
+  track?: TrackSpot[] | undefined;
+  /** A helye és a mérete a lejátszott, nem elforgatott képen. */
+  box: { x: number; y: number; width: number; height: number };
   opacity: number;
   x: number;
   y: number;
@@ -65,7 +68,7 @@ export class TitleBurner {
         softAlpha[(v * w) / 4 + u / 2] = (alpha[at] + alpha[at + 1] + alpha[at + w] + alpha[at + w + 1] + 2) >> 2;
       }
     }
-    return { from, to, still: raster.still, grow: raster.grow, opacity: raster.opacity ?? 1, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
+    return { from, to, still: raster.still, grow: raster.grow, track: raster.track, box: { x: raster.x, y: raster.y, width: raster.width, height: raster.height }, opacity: raster.opacity ?? 1, x, y, width: w, height: h, yuv: toI420(data, w, h, this.colors), alpha, softAlpha };
   }
 
   /** Rárajzolja az épp látszó címeket, alájuk pedig az `under` képeit. Az eredeti kockát lezárja, ha újat ad helyette. */
@@ -82,7 +85,7 @@ export class TitleBurner {
       const layout = await frame.copyTo(data);
       coverPlanes(data, layout, frame.format!, hidden, { width: this.width, height: this.height, turn: this.turn, fullRange: this.colors.fullRange === true });
       const drop = (amount: number) => dropPixels(amount, this.width, this.height);
-      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha * layer.opacity, drop(motion.drop), growth(layer.grow, time - layer.from));
+      for (const { layer, motion } of shown) this.blend(data, layout, frame.format!, layer, motion.alpha * layer.opacity, drop(motion.drop), growth(layer.grow, time - layer.from), layer.track ? trackShift(layer.track, time, layer.box, w, h) : [0, 0]);
       const { width, height } = frame.visibleRect!;
       return new VideoFrame(data, {
         format: frame.format!, codedWidth: width, codedHeight: height, layout, colorSpace: this.colors,
@@ -94,13 +97,13 @@ export class TitleBurner {
   }
 
   /** `grown`: amíg kinő, a réteg a saját helyén belül tolódik, vagy csak a bal széle látszik. */
-  blend(data: Uint8Array, layout: PlaneLayout[], format: string, layer: Layer, opacity: number, drop: number, grown: ReturnType<typeof growth> = null) {
+  blend(data: Uint8Array, layout: PlaneLayout[], format: string, layer: Layer, opacity: number, drop: number, grown: ReturnType<typeof growth> = null, shift: readonly [number, number] = [0, 0]) {
     const { x, y, width: w, height: h, yuv, alpha, softAlpha } = layer;
     /** A lejátszott kép szerinti eltolás a tárolt, esetleg elforgatott képen. */
     const turned = (sx: number, sy: number) => (this.turn === 90 ? [sy, -sx] : this.turn === 180 ? [-sx, -sy] : this.turn === 270 ? [-sy, sx] : [sx, sy]);
     const [wide, high] = this.turn % 180 === 0 ? [w, h] : [h, w];
     const even = (n: number) => 2 * Math.round(n / 2);
-    const [dx, dy] = grown ? turned(even(grown.x * wide), even(grown.y * high)) : turned(0, drop);
+    const [dx, dy] = grown ? turned(even(grown.x * wide), even(grown.y * high)) : turned(shift[0], shift[1] + drop);
     /** Kinövés közben csak a réteg saját területe látszik: [bal, fent, jobb, lent]. */
     const window = [-Infinity, -Infinity, Infinity, Infinity];
     if (grown) {

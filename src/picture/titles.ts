@@ -1,5 +1,6 @@
-import { growth, isSpeech, popScale, spokenWords, titleMotion, type Grow, type PlacedTitle, type Sign, type Spot, type Still, type TitleLook, type TitleStyle } from '../model/titles';
+import { growth, isSpeech, popScale, spokenWords, titleMotion, type Grow, type PlacedTitle, type Sign, type Spot, type Still, type TitleLook, type TitleStyle, type TrackSpot, trackAt } from '../model/titles';
 import { paintChart } from './chart';
+import { paintQr, paintTag, paintTyped } from './labels';
 import { fitText } from './fit';
 import { within } from './inserts';
 import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
@@ -17,6 +18,8 @@ export interface TitleRaster {
   pop?: boolean;
   /** Megjelenéskor kinő vagy végigfut. */
   grow?: Grow;
+  /** Mozog a képen. */
+  track?: TrackSpot[];
   /** Az egész réteg átlátszósága, 0–1. */
   opacity?: number;
   x: number;
@@ -146,7 +149,7 @@ function paintCaption(placed: PlacedTitle, width: number, height: number): Paint
 
 /** Az összetartozó képek közös kerete, képpontban. */
 function boundsOf(items: readonly Painted[]) {
-  const edges = items.map(({ image: { canvas, x, y } }) => [x, y, x + canvas.width, y + canvas.height]);
+  const edges = items.filter(({ track }) => !track).map(({ image: { canvas, x, y } }) => [x, y, x + canvas.width, y + canvas.height]);
   return { left: Math.min(...edges.map((e) => e[0])), top: Math.min(...edges.map((e) => e[1])), right: Math.max(...edges.map((e) => e[2])), bottom: Math.max(...edges.map((e) => e[3])) };
 }
 
@@ -176,7 +179,10 @@ export function paintPlaced(placed: PlacedTitle, width: number, height: number):
   const { left, top, right, bottom } = boundsOf(items);
   const [wide, tall] = [right - left, bottom - top];
   const [dx, dy] = [2 * Math.round((within(spot.x * width - wide / 2, wide, width) - left) / 2), 2 * Math.round((within(spot.y * height - tall / 2, tall, height) - top) / 2)];
+  // Ami mozog, annak az útja tolódik el, nem a képe; az út a nagyított kép arányában volt megadva.
+  const moved = (track: TrackSpot[]) => track.map(({ at, x, y }) => ({ at, x: x * spot.scale + dx / width + 0.5 - 0.5 * spot.scale, y: y * spot.scale + dy / height + 0.5 - 0.5 * spot.scale }));
   return items.flatMap((item) => {
+    if (item.track) return [{ ...item, track: moved(item.track) }];
     const image = inside({ canvas: item.image.canvas, x: item.image.x + dx, y: item.image.y + dy }, width, height);
     return image ? [{ ...item, image }] : [];
   });
@@ -189,6 +195,9 @@ function paintUsual(placed: PlacedTitle, width: number, height: number): Painted
   if (title.style === 'count') return paintCount(title, from, to, width, height);
   if (title.style === 'sticker') return paintSticker(title, from, to, width, height);
   if (title.style === 'chart') return paintChart(title, from, to, width, height);
+  if (title.style === 'typed') return paintTyped(title, from, to, width, height);
+  if (title.style === 'tag') return paintTag(title, from, to, placed.track, width, height);
+  if (title.style === 'qr') return paintQr(title, from, to, width, height);
   if (title.style === 'caption' && placed.captionStyle && placed.captionStyle !== 'plain') return paintCaption(placed, width, height);
   const still = isSpeech(title.style) || title.style === 'sign';
   const words = still && spokenColor ? spokenWords(placed).flatMap((word) => {
@@ -327,25 +336,34 @@ export function paintTitle({ style, text, sub, color, sign }: TitleLook, width: 
 /** Az összes cím képe a mentéshez, amit a munkaszál már betűk nélkül rá tud tenni a videóra. */
 export async function renderTitles(placed: readonly PlacedTitle[], width: number, height: number): Promise<TitleRaster[]> {
   await loadTitleFonts(placed.map(({ title }) => title));
-  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, pop, grow, image: { canvas, x, y } }) => {
+  return placed.flatMap((item) => paintPlaced(item, width, height)).map(({ from, to, still, pop, grow, track, image: { canvas, x, y } }) => {
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    return { from, to, still, ...(pop && { pop }), ...(grow && { grow }), x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
+    return { from, to, still, ...(pop && { pop }), ...(grow && { grow }), ...(track && { track }), x, y, width: canvas.width, height: canvas.height, data: data as Uint8ClampedArray<ArrayBuffer> };
   });
 }
 
 /** Mennyivel van épp lejjebb a helyénél; páros képpont. */
 export const dropPixels = (drop: number, width: number, height: number) => 2 * Math.round((drop * Math.min(width, height)) / 2);
 
+/** Mennyivel kell arrébb tenni egy mozgó képet: a kép kétképpontos rácsán, és úgy, hogy ne lógjon ki. */
+export function trackShift(track: readonly TrackSpot[], time: number, box: { x: number; y: number; width: number; height: number }, width: number, height: number): [number, number] {
+  const spot = trackAt(track, time);
+  const even = (n: number) => 2 * Math.round(n / 2);
+  return [even(within(box.x + (spot.x - 0.5) * width, box.width, width)) - box.x, even(within(box.y + (spot.y - 0.5) * height, box.height, height)) - box.y];
+}
+
 /** Az adott pillanatban látszó címek egy vászonra. */
 export function drawTitles(
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  items: readonly { from: number; to: number; still?: Still; pop?: boolean; grow?: Grow; image: TitleImage }[], time: number, width: number, height: number,
+  items: readonly { from: number; to: number; still?: Still; pop?: boolean; grow?: Grow; track?: TrackSpot[]; image: TitleImage }[], time: number, width: number, height: number,
 ) {
   for (const item of items) {
     const motion = titleMotion(item, time);
     if (!motion) continue;
     context.globalAlpha = motion.alpha;
-    const { canvas, x, y } = item.image;
+    const { canvas } = item.image;
+    const [sx, sy] = item.track ? trackShift(item.track, time, { ...item.image, width: canvas.width, height: canvas.height }, width, height) : [0, 0];
+    const [x, y] = [item.image.x + sx, item.image.y + sy];
     const scale = item.pop ? popScale(time - item.from) : 1;
     const grown = growth(item.grow, time - item.from);
     if (grown) {

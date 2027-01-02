@@ -42,6 +42,7 @@ import { emptyHistory, historyReducer, type Change } from './model/history';
 import { MIN_CLIP, append, canSplit, clipLength, clipStart, stillClip, freeze, gainOf, isMuted, locate, mainSourceId, move, newId, remove, removeRanges, setFreeze, gentlePace, setGain, setSpeed, speedOf, split, toSegments, totalDuration, trim, duplicate, setFades } from './model/timeline';
 import type { Clip, Source, Segment, Music } from './model/types';
 import { placeCovers } from './model/covers';
+import { withTracks } from './model/tags';
 import { bridgeRoom, placeBridges, setBridge } from './model/bridges';
 import { nearestCut, placeDissolves, setDissolve } from './model/dissolves';
 import { logoRange } from './model/logo';
@@ -98,6 +99,9 @@ const CardDialog = lazily(() => import('./components/CardDialog').then((m) => m.
 const WaveDialog = lazily(() => import('./components/WaveDialog').then((m) => m.WaveDialog));
 const BridgeDialog = lazily(() => import('./components/BridgeDialog').then((m) => m.BridgeDialog));
 const LiveDialog = lazily(() => import('./components/LiveDialog').then((m) => m.LiveDialog));
+const TagDialog = lazily(() => import('./components/TagDialog').then((m) => m.TagDialog));
+const QrDialog = lazily(() => import('./components/QrDialog').then((m) => m.QrDialog));
+const MapDialog = lazily(() => import('./components/MapDialog').then((m) => m.MapDialog));
 const DeviceDialog = lazily(() => import('./components/DeviceDialog').then((m) => m.DeviceDialog));
 const ReportDialog = lazily(() => import('./components/ReportDialog').then((m) => m.ReportDialog));
 const StorageDialog = lazily(() => import('./components/StorageDialog').then((m) => m.StorageDialog));
@@ -185,7 +189,7 @@ export function App() {
   const [saveTab, setSaveTab] = useState<SaveTab>('video');
   /** A javaslatok közül jött: a képjavítás már bekapcsolva várja. */
   const [savePicture, setSavePicture] = useState(false);
-  const [dialog, setDialog] = useState<'tools' | 'device' | 'photos' | 'soundvideo' | 'card' | 'wave' | 'bridge' | 'live' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
+  const [dialog, setDialog] = useState<'tools' | 'device' | 'photos' | 'soundvideo' | 'card' | 'wave' | 'bridge' | 'live' | 'tag' | 'qr' | 'map' | 'steps' | 'storage' | 'prompter' | 'behind' | 'grade' | 'grain' | 'split' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'versions' | 'proxy' | 'keys' | 'matte' | 'light' | 'focus' | 'frame' | 'bar' | 'sticker' | 'warp' | 'smooth' | 'end' | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'record' | 'cameras' | 'steady' | 'green' | 'sign' | 'sort' | 'scenes' | 'beat' | 'level' | 'look' | 'reverse' | 'volume' | 'freeze' | 'tidy' | 'subtitles' | 'bookends' | 'style' | 'export' | 'speed' | 'music' | 'title' | 'insert' | 'cover' | 'dissolve' | 'logo' | 'narration' | 'sound' | 'mic' | 'silence' | 'bloopers' | 'text' | 'faces' | null>(null);
   const [recent, setRecent] = useState<SavedProject[]>([]);
   const [missing, setMissing] = useState<SavedSource[] | null>(null);
   const [saved, setSaved] = useState(false);
@@ -683,7 +687,13 @@ export function App() {
   // Más hanggal máshol lehet beszéd.
   useEffect(() => setSpeech((old) => (old.size ? new Map() : old)), [dubs]);
 
-  const ownTitles = useMemo(() => placeTitles(titles, clips), [titles, clips]);
+  const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
+  /** A kész videó mérete: a fő felvételé, vagy fekvőre állítva. */
+  const size = useMemo(() => (mainSource ? frameSize(mainSource, frame) : { width: 1920, height: 1080 }), [mainSource, frame]);
+  const placedFocuses = useMemo(() => placeFocuses(focuses, clips), [focuses, clips]);
+  /** Ráközelítések és a darabok lassú mozgása együtt. */
+  const moves = useMemo(() => [...placedFocuses, ...placeDrifts(clips)], [placedFocuses, clips]);
+  const ownTitles = useMemo(() => withTracks(placeTitles(titles, clips), clips, sources, moves, size), [titles, clips, sources, moves, size]);
   const cards = useMemo(() => chapterCards(chapters, clips, ownTitles, titleColors.name ?? DEFAULT_COLOR.name), [chapters, clips, ownTitles, titleColors.name]);
   const placedTitles = useMemo(() => (cards.length ? [...ownTitles, ...cards].sort((a, b) => a.from - b.from) : ownTitles), [ownTitles, cards]);
   /** A feliratokhoz: a kisípolt szavak nélkül. */
@@ -704,13 +714,7 @@ export function App() {
     const range = logoRange(clips);
     return logo && range && sources.has(logo.mediaId) ? { ...logo, range } : null;
   }, [logo, clips, sources]);
-  const mainSource = clips.length ? sources.get(mainSourceId(clips)) : undefined;
-  /** A kész videó mérete: a fő felvételé, vagy fekvőre állítva. */
-  const size = useMemo(() => (mainSource ? frameSize(mainSource, frame) : { width: 1920, height: 1080 }), [mainSource, frame]);
   const ratio = size.width / size.height;
-  const placedFocuses = useMemo(() => placeFocuses(focuses, clips), [focuses, clips]);
-  /** Ráközelítések és a darabok lassú mozgása együtt. */
-  const moves = useMemo(() => [...placedFocuses, ...placeDrifts(clips)], [placedFocuses, clips]);
   useEffect(() => { if (player.current) player.current.focuses = moves; }, [moves]);
   /** A hanghullámhoz a videó hangereje; ahogy a mérés halad, egyre több része van meg. */
   const [heardWaves, setHeardWaves] = useState(0);
@@ -1125,6 +1129,9 @@ export function App() {
     card: { run: () => openTool('card'), blocked: noClip ?? (typeof VideoEncoder === 'undefined' ? 'Ez a böngésző nem tud videót kódolni.' : undefined), used: clips.some((c) => c.card), ...(currentClip?.card && { name: 'Címkártya módosítása', short: 'Kártya' }) },
     photos: { run: () => { setBrought([]); openTool('photos'); }, blocked: typeof VideoEncoder === 'undefined' ? 'Ez a böngésző nem tud videót kódolni.' : undefined, used: clips.some((c) => c.freeze && c.drift) },
     wave: { run: () => openTool('wave'), blocked: noClip ?? (clips.some(heard) ? undefined : 'Nincs olyan darab, aminek szól a saját hangja.'), used: wave !== null },
+    tag: { run: () => { setEditedTitle(null); openTool('tag'); }, blocked: noClip, used: titles.some((t) => t.style === 'tag') },
+    qr: { run: () => { setEditedTitle(null); openTool('qr'); }, blocked: noClip, used: titles.some((t) => t.style === 'qr') },
+    map: { run: () => { setEditedInsert(null); openTool('map'); }, blocked: noClip ?? (typeof VideoEncoder === 'undefined' ? 'Ez a böngésző nem tud videót kódolni.' : undefined), used: inserts.some((i) => i.route) },
     chart: { run: () => { setEditedTitle(null); setNewTitle('chart'); openTool('title'); }, blocked: noClip, used: titles.some((t) => t.style === 'chart') },
     sticker: { run: () => { setEditedTitle(null); openTool('sticker'); }, blocked: noClip, used: titles.some((t) => t.style === 'sticker') },
     focus: { run: () => { setEditedFocus(null); openTool('focus'); }, blocked: noClip, used: focuses.length > 0 },
@@ -1255,8 +1262,8 @@ export function App() {
           { icon: 'chapter' as const, name: 'Fejezet', marks: cards.map(({ from, to, title }) => ({ id: CHAPTERS, from, to, label: title.text })) },
           { icon: 'arrow' as const, name: 'Jel', marks: ownTitles.filter(({ title }) => title.style === 'sign').map(({ from, to, title }) => ({ id: title.id, from, to, label: 'Jelölés' })) },
           { icon: 'focus' as const, name: 'Ráközelítés', marks: placedFocuses.map(({ from, to, focus }) => ({ id: focus.id, from, to, label: `${focus.zoom.toLocaleString('hu', { maximumFractionDigits: 1 })}×` })) },
-          ...(['name', 'big', 'card', 'list', 'count', 'sticker', 'chart'] as const).map((style) => ({
-            icon: style === 'sticker' || style === 'chart' || style === 'card' ? style : 'title' as const, name: style === 'sticker' ? 'Gomb' : style === 'chart' ? 'Diagram' : style === 'card' ? 'Címkártya' : 'Cím',
+          ...(['name', 'big', 'typed', 'card', 'list', 'count', 'sticker', 'chart', 'tag', 'qr'] as const).map((style) => ({
+            icon: style === 'sticker' || style === 'chart' || style === 'card' || style === 'tag' || style === 'qr' ? style : 'title' as const, name: style === 'sticker' ? 'Gomb' : style === 'chart' ? 'Diagram' : style === 'card' ? 'Címkártya' : style === 'tag' ? 'Követő felirat' : style === 'qr' ? 'QR-kód' : 'Cím',
             marks: ownTitles.filter(({ title }) => title.style === style).map(({ from, to, title }) => ({ id: title.id, from, to, label: title.style === 'list' || title.style === 'chart' ? title.sub || title.text.split('\n')[0] : title.style === 'count' ? `Visszaszámláló (${title.text})` : title.text })),
           })),
           ...[true, false].map((full) => ({
@@ -1287,7 +1294,7 @@ export function App() {
             setEditedTitle(id);
             const { style } = titles.find((t) => t.id === id)!;
             if (style === 'card') seek((ownTitles.find(({ title }) => title.id === id)?.from ?? 0) + 0.001);
-            setDialog(style === 'sign' || style === 'sticker' || style === 'card' ? style : 'title');
+            setDialog(style === 'sign' || style === 'sticker' || style === 'card' || style === 'tag' || style === 'qr' ? style : 'title');
           } else if (focuses.some((f) => f.id === id)) {
             setEditedFocus(id);
             setDialog('focus');
@@ -1305,7 +1312,7 @@ export function App() {
             setDialog('cover');
           } else {
             setEditedInsert(id);
-            setDialog('insert');
+            setDialog(inserts.find((i) => i.id === id)?.route ? 'map' : 'insert');
           }
         }}
         onTrimPreview={(i, edge, value) => player.current?.peek(clips[i].sourceId, edge === 'in' ? value : value - 0.01)}
@@ -1716,6 +1723,26 @@ export function App() {
           }}
           onRemove={() => change(({ dubs: { [currentClip.sourceId]: _, ...rest } }) => ({ dubs: rest }))} />
       )}
+      {dialog === 'tag' && currentClip && (
+        <TagDialog clips={clips} sources={sources} time={edited?.from ?? time} color={titleColors.tag ?? DEFAULT_COLOR.tag} value={edited ?? null} onClose={() => setDialog(null)}
+          onSave={(title) => change(({ titles: old, titleColors: colors }) => ({ titleColors: { ...colors, tag: title.color }, titles: edited ? old.map((t) => (t.id === title.id ? title : t)) : [...old, title] }))}
+          onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} />
+      )}
+      {dialog === 'qr' && currentClip && (
+        <QrDialog value={edited?.title ?? null} at={edited?.from ?? time} left={total - (edited?.from ?? Math.min(time, Math.max(0, total - 1)))} size={size} onSave={saveTitle} onClose={() => setDialog(null)}
+          frame={edited ? { source: sources.get(edited.title.sourceId)!, time: edited.title.time } : { source: sources.get(currentClip.sourceId)!, time: Math.min(position!.sourceTime, currentClip.out - 0.01) }}
+          onRemove={() => change(({ titles: old }) => ({ titles: old.filter((t) => t.id !== editedTitle) }))} />
+      )}
+      {dialog === 'map' && currentClip && (
+        <MapDialog value={openedInsert?.insert.route ?? null} size={size} at={openedInsert?.from ?? time} onClose={() => setDialog(null)}
+          onSave={(media, route) => {
+            setSources((old) => new Map([...old, [media.id, media]]));
+            if (openedInsert) return change(({ inserts: old }) => ({ inserts: old.map((i) => (i.id === openedInsert.insert.id ? { ...i, mediaId: media.id, length: route.length, route } : i)) }));
+            const insert = insertAt(clips, time, media.id, { length: route.length, start: 0, place: 'full', sound: false });
+            if (insert) change(({ inserts: old }) => ({ inserts: [...old, { ...insert, route }] }));
+          }}
+          onRemove={() => change(({ inserts: old }) => ({ inserts: old.filter((i) => i.id !== editedInsert) }))} />
+      )}
       {dialog === 'bridge' && clips[editedCut] && (() => {
         const shown = bridges.find(({ cut }) => cut === editedCut);
         const at = clipStart(clips, editedCut);
@@ -1788,7 +1815,7 @@ export function App() {
           onChapters={(next, merge) => change({ chapters: next }, merge)}
           music={track} titles={placedTitles} subtitles={placedSubtitles} firstTab={saveTab} firstPicture={savePicture} inserts={placedInserts} covers={placedCovers} logo={placedLogo} sounds={placedSounds}
           shorts={placedShorts} onShorts={(next) => change(({ shorts: old }) => ({ shorts: next(old) }))}
-          about={project.about} onAbout={(about) => change({ about }, 'leiras')} thumbs={project.thumbs} onThumbs={(thumbs, merge) => change({ thumbs }, merge)}
+          about={project.about} onAbout={(about) => change({ about }, 'leiras')} headline={project.headline} onHeadline={(headline) => change({ headline }, 'cim')} thumbs={project.thumbs} onThumbs={(thumbs, merge) => change({ thumbs }, merge)}
           scripts={[{ end: '', name: 'Magyar', lines: subtitles }, { end: '-en', name: 'angol', lines: english }, { end: '-de', name: 'német', lines: german }]}
           focuses={moves} wave={waveJob} size={size} reframed={frame.shape === 'wide' && !!mainSource && canWiden(mainSource) || (frame.edges === 'blur' && hasOddClip(clips, sources, frame))} blurEdges={frame.edges === 'blur'} bar={bar} fitShort={project.fitShort} onFitShort={(fitShort) => change({ fitShort })}
           onCheck={() => openTool('check')} onStamped={() => dispatch({ type: 'learn', learn: () => ({ review: { at: Date.now(), clips } }) })}

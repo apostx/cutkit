@@ -27,6 +27,16 @@ export function shortMaker({ clips, sources, zoom, music, titles, inserts, cover
   /** A címek és a felirat. A rajzolt jelek a jelenethez tartoznak, ezért a kivágással együtt kell őket áthelyezni. */
   const titlesFor = (fixedX: number, first: Source, window = cropWindow(first.width, first.height, shape.ratio)): PlacedTitle[] => [
     ...titles.flatMap((item) => {
+      if (item.track) {
+        // A követett pont is a kivágott képhez igazodik.
+        const tall = shape.ratio / (first.width / first.height);
+        const track = item.track.map(({ at, x, y }) => {
+          if (fitShort && window.width < 1) return { at, x, y: 0.5 + (y - 0.5) * tall };
+          const left = cropAt({ x: fixedX, ...(path.length > 0 && { path }) }, at, window.width) * (1 - window.width);
+          return { at, x: (x - left) / window.width, y: (y - (1 - window.height) / 2) / window.height };
+        });
+        return [{ ...item, track }];
+      }
       if (!item.title.sign) return [item];
       if (fitShort && window.width < 1) {
         // A teljes kép középen áll, a jel vele együtt kicsinyedik.

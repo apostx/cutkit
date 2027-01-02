@@ -36,7 +36,7 @@ const LISTS: [keyof Project, string, (item: never) => string][] = [
 ];
 const SETTINGS: [(keyof Project)[], string][] = [
   [['music'], 'Háttérzene'], [['logo'], 'Logó'], [['zoom'], 'Vágások elrejtése'], [['look', 'lut'], 'Színstílus'], [['grades'], 'Összeszínezés'], [['frame'], 'Kép alakja'], [['bar'], 'Haladásjelző csík'], [['wave'], 'Hanghullám'],
-  [['chapters'], 'Fejezetek'], [['about'], 'Leírás'], [['hideFaces'], 'Arcok kitakarása'], [['endCard'], 'Záróképernyő'], [['dubs'], 'Külön mikrofon vagy kamera'],
+  [['chapters'], 'Fejezetek'], [['headline'], 'A videó címe'], [['about'], 'Leírás'], [['hideFaces'], 'Arcok kitakarása'], [['endCard'], 'Záróképernyő'], [['dubs'], 'Külön mikrofon vagy kamera'],
   [['format', 'follow', 'framePath', 'fitShort'], 'Shorts kerete'], [['showSubtitles', 'spokenColor', 'captionStyle', 'titleColors'], 'Felirat kinézete'],
 ];
 

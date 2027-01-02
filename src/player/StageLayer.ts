@@ -2,7 +2,7 @@ import type { PlacedCover } from '../model/covers';
 import { ghostMotion, type Ghost } from '../model/dissolves';
 import type { PlacedInsert } from '../model/inserts';
 import type { Logo } from '../model/logo';
-import type { Grow, PlacedTitle, Still } from '../model/titles';
+import type { Grow, PlacedTitle, Still, TrackSpot } from '../model/titles';
 import type { Source } from '../model/types';
 import { drawBar, type ProgressBar } from '../picture/bar';
 import { drawWave } from '../picture/wave';
@@ -105,7 +105,7 @@ export interface StageContent {
 /** Minden, ami a lejátszó képe fölé kerül: bevágott képek és címek, ugyanazzal a rajzolással, mint a kész videóban. */
 export class StageLayer {
   private content: StageContent = { titles: [], inserts: [], sources: new Map() };
-  private images: { from: number; to: number; still: Still; pop?: boolean; grow?: Grow; image: TitleImage }[] = [];
+  private images: { from: number; to: number; still: Still; pop?: boolean; grow?: Grow; track?: TrackSpot[]; image: TitleImage }[] = [];
   private readonly live = new Map<string, Insertion>();
   private ratio = 16 / 9;
   private time = 0;

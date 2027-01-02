@@ -1,0 +1,16 @@
+/** Ismert városok magyar neve; a listában a saját vagy az angol nevükön szerepelnek. Az országkód az azonos nevűek miatt kell. */
+export const HUNGARIAN: Record<string, [name: string, country: string]> = {
+  Bécs: ['Vienna', 'AT'], Bécsújhely: ['Wiener Neustadt', 'AT'], Kismarton: ['Eisenstadt', 'AT'], Felsőőr: ['Oberwart', 'AT'],
+  Pozsony: ['Bratislava', 'SK'], Kassa: ['Košice', 'SK'], Nyitra: ['Nitra', 'SK'], Komárom: ['Komárno', 'SK'], Nagyszombat: ['Trnava', 'SK'], Besztercebánya: ['Banská Bystrica', 'SK'], Zsolna: ['Žilina', 'SK'], Eperjes: ['Prešov', 'SK'], Trencsén: ['Trenčín', 'SK'], Érsekújvár: ['Nové Zámky', 'SK'], Dunaszerdahely: ['Dunajská Streda', 'SK'], Poprád: ['Poprad', 'SK'], Losonc: ['Lučenec', 'SK'],
+  Kolozsvár: ['Cluj-Napoca', 'RO'], Temesvár: ['Timişoara', 'RO'], Nagyvárad: ['Oradea', 'RO'], Arad: ['Arad', 'RO'], Brassó: ['Braşov', 'RO'], Marosvásárhely: ['Târgu Mureş', 'RO'], Nagyszeben: ['Sibiu', 'RO'], Szatmárnémeti: ['Satu Mare', 'RO'], Csíkszereda: ['Miercurea-Ciuc', 'RO'], Székelyudvarhely: ['Odorheiu Secuiesc', 'RO'], Sepsiszentgyörgy: ['Sfântu Gheorghe', 'RO'], Gyulafehérvár: ['Alba Iulia', 'RO'], Nagybánya: ['Baia Mare', 'RO'], Segesvár: ['Sighișoara', 'RO'], Torda: ['Turda', 'RO'], Bukarest: ['Bucharest', 'RO'],
+  Szabadka: ['Subotica', 'RS'], Újvidék: ['Novi Sad', 'RS'], Zenta: ['Senta', 'RS'], Zombor: ['Sombor', 'RS'], Belgrád: ['Belgrade', 'RS'],
+  Zágráb: ['Zagreb', 'HR'], Eszék: ['Osijek', 'HR'], Fiume: ['Rijeka', 'HR'], Zára: ['Zadar', 'HR'],
+  Lendva: ['Lendava', 'SI'], Muraszombat: ['Murska Sobota', 'SI'], Ungvár: ['Uzhhorod', 'UA'], Munkács: ['Mukachevo', 'UA'], Lemberg: ['Lviv', 'UA'], Kijev: ['Kyiv', 'UA'],
+  Prága: ['Prague', 'CZ'], Brünn: ['Brno', 'CZ'], Krakkó: ['Kraków', 'PL'], Varsó: ['Warsaw', 'PL'], Boroszló: ['Wrocław', 'PL'],
+  München: ['Munich', 'DE'], Köln: ['Köln', 'DE'], Drezda: ['Dresden', 'DE'], Lipcse: ['Leipzig', 'DE'], Nürnberg: ['Nuremberg', 'DE'], Hamburg: ['Hamburg', 'DE'],
+  Róma: ['Rome', 'IT'], Velence: ['Venice', 'IT'], Milánó: ['Milan', 'IT'], Firenze: ['Florence', 'IT'], Nápoly: ['Naples', 'IT'], Torinó: ['Turin', 'IT'], Genova: ['Genoa', 'IT'], Trieszt: ['Trieste', 'IT'], Bologna: ['Bologna', 'IT'],
+  Párizs: ['Paris', 'FR'], Nizza: ['Nice', 'FR'], Brüsszel: ['Brussels', 'BE'], Amszterdam: ['Amsterdam', 'NL'], Genf: ['Geneva', 'CH'], Zürich: ['Zürich', 'CH'], Bázel: ['Basel', 'CH'],
+  Koppenhága: ['Copenhagen', 'DK'], Athén: ['Athens', 'GR'], Szaloniki: ['Thessaloníki', 'GR'], Korfu: ['Corfu', 'GR'], Szófia: ['Sofia', 'BG'], Szkopje: ['Skopje', 'MK'], Szarajevó: ['Sarajevo', 'BA'], Lisszabon: ['Lisbon', 'PT'], Barcelona: ['Barcelona', 'ES'], Edinburgh: ['Edinburgh', 'GB'], London: ['London', 'GB'],
+  Isztambul: ['Istanbul', 'TR'], Moszkva: ['Moscow', 'RU'], Szentpétervár: ['Saint Petersburg', 'RU'], Kairó: ['Cairo', 'EG'], Hurghada: ['Hurghada', 'EG'], Jeruzsálem: ['Jerusalem', 'IL'], Dubaj: ['Dubai', 'AE'],
+  Tokió: ['Tokyo', 'JP'], Kiotó: ['Kyoto', 'JP'], Peking: ['Beijing', 'CN'], Sanghaj: ['Shanghai', 'CN'], Szingapúr: ['Singapore', 'SG'], Szöul: ['Seoul', 'KR'], Delhi: ['Delhi', 'IN'], Hanoi: ['Hanoi', 'VN'], Mexikóváros: ['Mexico City', 'MX'], Havanna: ['Havana', 'CU'], 'New York': ['New York City', 'US'], Marrákes: ['Marrakesh', 'MA'], Fokváros: ['Cape Town', 'ZA'],
+};

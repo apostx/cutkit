@@ -5,7 +5,7 @@ export type ToolId =
   | 'check' | 'leftovers' | 'overview' | 'note' | 'opinions' | 'copy' | 'steps' | 'storage' | 'device' | 'report' | 'versions' | 'proxy' | 'keys' | 'tidy' | 'sort' | 'scenes' | 'silence' | 'bloopers' | 'retakes' | 'target' | 'reorder' | 'teaser' | 'pace' | 'text' | 'speed' | 'smooth' | 'warp' | 'freeze' | 'reverse' | 'left' | 'right' | 'dissolve'
   | 'title' | 'chart' | 'sticker' | 'bar' | 'focus' | 'frame' | 'sign' | 'subtitles' | 'turn' | 'level' | 'steady' | 'green' | 'matte' | 'light' | 'grade' | 'grain' | 'split' | 'look' | 'insert' | 'cover' | 'logo'
   | 'cameras' | 'record' | 'prompter' | 'behind' | 'music' | 'beat' | 'volume' | 'mute' | 'narration' | 'effect' | 'mic'
-  | 'end' | 'bookends' | 'style' | 'photos' | 'card' | 'wave' | 'duplicate' | 'bridge' | 'live';
+  | 'end' | 'bookends' | 'style' | 'photos' | 'card' | 'wave' | 'duplicate' | 'bridge' | 'live' | 'tag' | 'qr' | 'map';
 
 export interface ToolInfo {
   id: ToolId;
@@ -65,9 +65,12 @@ export const TOOL_GROUPS: { name: string; tools: ToolInfo[] }[] = [
   {
     name: 'A képre',
     tools: [
-      { id: 'title', icon: 'title', name: 'Cím', about: 'Névtábla, nagy cím, soronként megjelenő lista vagy visszaszámláló.' },
+      { id: 'title', icon: 'title', name: 'Cím', about: 'Névtábla, nagy cím, betűnként gépelt szöveg, lista vagy visszaszámláló.' },
+      { id: 'tag', icon: 'tag', name: 'Követő felirat', short: 'Követő', about: 'Egy címke, ami együtt mozog egy emberrel vagy tárggyal.' },
       { id: 'card', icon: 'card', name: 'Címkártya', short: 'Kártya', about: 'Színes lap nagy szöveggel két jelenet között.' },
       { id: 'chart', icon: 'chart', name: 'Animált diagram', short: 'Diagram', about: 'Beírod a számokat, és oszlopok vagy egy vonal nő ki belőlük a képen.' },
+      { id: 'map', icon: 'map', name: 'Útvonal térképen', short: 'Térkép', about: 'Térkép, amin egy vonal végigfut két vagy több város között.' },
+      { id: 'qr', icon: 'qr', name: 'QR-kód', short: 'QR', about: 'Egy link a képen, amit a néző a telefonjával beolvashat.' },
       { id: 'behind', icon: 'behind', name: 'Szöveg az ember mögött', short: 'Mögé', about: 'Nagy szöveg, amit a beszélő feje és válla eltakar, mintha a szobában volna.' },
       { id: 'sticker', icon: 'sticker', name: 'Tetszik és Feliratkozás', short: 'Tetszik', about: 'Mozgó gomb a képen, amit egy kurzor meg is nyom.' },
       { id: 'focus', icon: 'focus', name: 'Ráközelítés egy részletre', short: 'Ráközelít', about: 'A kép lágyan odaúszik, ahová koppintasz, aztán vissza.' },

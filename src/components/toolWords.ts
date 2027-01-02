@@ -18,6 +18,9 @@ export const TOOL_WORDS: Partial<Record<ToolId, string>> = {
   photos: 'kép képek diavetítés slideshow összeállítás album emlék',
   card: 'elválasztó fejezet lap tábla szöveg átvezető',
   wave: 'podcast hangsáv equalizer audiogram hullámforma vizualizáció',
+  tag: 'címke mutat követ név nyíl mozgó szöveg',
+  qr: 'link weboldal beolvas kód url',
+  map: 'térkép utazás város repülő autó út országok földrajz travel',
   storage: 'hely betelt memória törlés letöltött letöltés modell gigabájt',
   proxy: 'akad akadozik lassú szaggat lag 4k proxy',
   keys: 'billentyűzet shortcut parancs',
@@ -86,6 +89,7 @@ export const IN_SAVE: (Pick<ToolInfo, 'icon' | 'name' | 'about'> & { icon: IconN
   { tab: 'video', icon: 'sound', name: 'Csak a hang mentése', about: 'M4A hangfájl, például podcasthoz; a Mentés ablak Videó fülén.', words: 'mp3 podcast hangfájl' },
   { tab: 'shorts', icon: 'frame', name: 'Shorts, álló és négyzetes videó', about: 'Kivágott részlet más alakban, felirattal; a Mentés ablak Shorts fülén.', words: 'shorts reels tiktok álló 9:16 négyzet instagram' },
   { tab: 'thumbnail', icon: 'cards', name: 'Bélyegkép', about: 'Borítókép a videóhoz, felirattal és nyíllal; a Mentés ablak Bélyegkép fülén.', words: 'borító thumbnail indexkép kép' },
+  { tab: 'chapters', icon: 'text', name: 'Átirat és címkék', about: 'Az elhangzott szöveg fájlban, és belőle címkejavaslatok; a Mentés ablak Leírás fülén.', words: 'átirat leirat szövegfájl txt hashtag címke tag kulcsszó' },
   { tab: 'chapters', icon: 'chapter', name: 'Leírás és fejezetek', about: 'Fejezetek időponttal és a YouTube-leírás; a Mentés ablak Leírás fülén.', words: 'fejezet tartalomjegyzék leírás youtube link' },
   { tab: 'package', icon: 'save', name: 'Feltöltőcsomag', about: 'Videó, Shorts, bélyegkép, felirat és leírás egy menetben; a Mentés ablak Csomag fülén.', words: 'feltöltés minden egyszerre youtube csomag' },
 ];

@@ -1,4 +1,5 @@
 import { anchor, clipLength, speedOf, locate, newId, totalDuration } from './timeline';
+import type { Route } from '../map/draw';
 import type { Clip } from './types';
 
 /** Teljes képen (bevágókép), vagy kicsiben valamelyik sarokban (kép a képben). */
@@ -29,6 +30,8 @@ export interface Insert {
   sound: boolean;
   /** A felvétellel egyszerre készült (kamera a képernyőfelvételhez): vágás és gyorsítás után is együtt megy vele. */
   linked?: true;
+  /** Térképes útvonal: ebből készült a videója, hogy később módosítható legyen. */
+  route?: Route;
 }
 
 export type InsertDraft = Pick<Insert, 'length' | 'start' | 'place' | 'spot' | 'sound'>;
