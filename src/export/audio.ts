@@ -2,6 +2,7 @@ import {
   AudioSample, AudioSampleSource, EncodedAudioPacketSource, EncodedPacketSink, Quality,
   canEncodeAudio, getFirstEncodableAudioCodec, type AudioSource,
 } from 'mediabunny';
+import { steadyEncoder } from './sound';
 import { isEnhancing, prepareEnhancer, through, type AnalysisOptions, type Enhance } from '../audio/enhance';
 import { RATE } from '../audio/loudness';
 import { planMusic, type MusicVolume, type Song, type SongWindow, type Speech } from '../audio/music';
@@ -29,7 +30,7 @@ export interface AudioOutput {
 
 /** Linuxos Chrome-ban és Firefoxban nincs beépített AAC-kódoló, ott a WASM-os változat ugrik be. */
 export async function prepareAac(sampleRate: number) {
-  if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate })) return;
+  if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate })) return steadyEncoder(sampleRate);
   const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
   registerAacEncoder();
 }

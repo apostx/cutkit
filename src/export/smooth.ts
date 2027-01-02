@@ -1,9 +1,10 @@
-import { Quality, VideoSample, VideoSampleSink, VideoSampleSource, getFirstEncodableVideoCodec, type InputVideoTrack, type Output } from 'mediabunny';
+import { Quality, VideoSampleSink, VideoSampleSource, getFirstEncodableVideoCodec, type InputVideoTrack, type Output } from 'mediabunny';
 import { warpTime, type WarpKind } from '../model/warp';
 import { agreement, denseFlow, pyramidOf, type Pyramid } from '../picture/flow';
 import { toGray } from '../picture/follow';
 import { hdrPainter } from '../picture/hdr';
 import { Morpher } from '../picture/morph';
+import { frameOf, ownColors } from './colors';
 import { frameRateOf } from './retime';
 
 /** Lassítás új, köztes kockákkal: állandó sebességgel, vagy fokozatos tempóval. */
@@ -50,6 +51,7 @@ export async function exportSmooth(output: Output, track: InputVideoTrack, { sta
   const video = new VideoSampleSource({ codec, quality, keyFrameInterval: 2 });
   output.addVideoTrack(video);
   await output.start();
+  const own = await ownColors();
 
   const { total, at } = sourceClock(job, end - start);
   const rate = Math.max(24, Math.round(await frameRateOf(track)));
@@ -105,7 +107,7 @@ export async function exportSmooth(output: Output, track: InputVideoTrack, { sta
         if (ready === 'yes') picture = morpher!.draw(part);
         else if (part > 0.5) picture = next.paper.canvas;
       } else if (next && part >= 1 - NEAR) picture = next.paper.canvas;
-      const sample = new VideoSample(picture, { timestamp: (n / count) * total, duration: total / count });
+      const sample = frameOf(own, picture, { timestamp: (n / count) * total, duration: total / count });
       await video.add(sample);
       sample.close();
       onProgress((n / count) * total, total);

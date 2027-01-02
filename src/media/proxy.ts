@@ -1,5 +1,6 @@
+import { neededFolder, roomLeft } from '../project/disk';
 import type { Source } from '../model/types';
-import { ExportCanceled, startExport } from '../export/client';
+import { ExportCanceled, ownDestination, startExport } from '../export/client';
 
 /** Ekkora képet kap az előnézet; a mentéshez mindig az eredeti megy. */
 const LONG = 960;
@@ -47,7 +48,7 @@ export const proxyBytes = (sources: readonly Source[]) => sources.reduce((sum, s
 
 async function open(id: string): Promise<string | null> {
   try {
-    const file = await (await (await navigator.storage.getDirectory()).getFileHandle(proxyName(id))).getFile();
+    const file = await (await (await neededFolder()).getFileHandle(proxyName(id))).getFile();
     return file.size > 0 ? URL.createObjectURL(new File([file], 'elonezet.mp4', { type: 'video/mp4' })) : null;
   } catch {
     return null;
@@ -74,14 +75,13 @@ export function makeProxies(sources: readonly Source[], onReady: (id: string, ur
   let canceled = false;
   set({ name: 'making', ratio: 0, left: null });
   const run = async () => {
-    const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-    if (proxyBytes(sources) > quota - usage) throw new Error(`Nincs elég hely: kb. ${Math.ceil(proxyBytes(sources) / 1e6)} MB kellene. Szabadíts fel tárhelyet, és próbáld újra.`);
+    if (proxyBytes(sources) > await roomLeft()) throw new Error(`Nincs elég hely: kb. ${Math.ceil(proxyBytes(sources) / 1e6)} MB kellene. Szabadíts fel tárhelyet, és próbáld újra.`);
     for (const source of sources) {
       const scale = Math.min(1, LONG / Math.max(source.width, source.height));
       const [width, height] = [source.width, source.height].map((n) => Math.round((n * scale) / 2) * 2);
       const job = startExport({
         segments: [{ sourceId: source.id, in: 0, out: source.duration, muted: !source.hasAudio }], sources: new Map([[source.id, { ...source, dub: undefined }]]),
-        destination: { kind: 'storage', name: proxyName(source.id) }, smart: false, enhance: null, picture: false, zoom: null, music: null,
+        destination: await ownDestination(proxyName(source.id)), smart: false, enhance: null, picture: false, zoom: null, music: null,
         titles: [], inserts: [], covers: [], ghosts: [], sounds: [],
         // Sűrű kulcskockák: így a lejátszófej húzása is azonnali.
         precise: { width, height, bitrate: BITRATE, keyFrames: 0.5 },
@@ -96,10 +96,11 @@ export function makeProxies(sources: readonly Source[], onReady: (id: string, ur
         canceled = true;
         job.cancel();
       };
-      await job.result;
+      const copy = await job.result;
       if (canceled) throw new ExportCanceled();
       remember([...finishedProxies(), source.id]);
-      const url = await open(source.id);
+      // Privát ablakban csak a memóriában van meg, onnan kell lejátszani.
+      const url = await open(source.id) ?? (copy && URL.createObjectURL(copy));
       if (url) onReady(source.id, url);
       before += source.duration;
     }
@@ -114,7 +115,7 @@ export async function removeProxies(ids: Iterable<string>) {
   const gone = new Set(ids);
   remember([...finishedProxies()].filter((id) => !gone.has(id)));
   try {
-    const root = await navigator.storage.getDirectory();
+    const root = await neededFolder();
     for (const id of gone) await root.removeEntry(proxyName(id)).catch(() => {});
   } catch {
     // Privát ablakban nincs ilyen tárhely.

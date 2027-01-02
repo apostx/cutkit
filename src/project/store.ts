@@ -1,3 +1,4 @@
+import { neededFolder } from './disk';
 import type { Clip, Music, Source } from '../model/types';
 import { turnFile } from '../media/turn';
 import type { Logo } from '../model/logo';
@@ -280,7 +281,7 @@ export const madeOf = (fileName: string) => MADE.exec(fileName)?.[1];
 
 async function findMade({ id, fileName }: SavedSource): Promise<File | null> {
   try {
-    const file = await (await (await navigator.storage.getDirectory()).getFileHandle(madeName(id))).getFile();
+    const file = await (await (await neededFolder()).getFileHandle(madeName(id))).getFile();
     return new File([file], fileName, { type: 'video/mp4', lastModified: file.lastModified });
   } catch {
     return null;
@@ -290,7 +291,7 @@ async function findMade({ id, fileName }: SavedSource): Promise<File | null> {
 /** Kitörli azokat az itt készült fájlokat, amiket már egyik vágás sem használ. */
 async function cleanMade(used: ReadonlySet<string>) {
   try {
-    const root = await navigator.storage.getDirectory();
+    const root = await neededFolder();
     const names: string[] = [];
     const ready = finishedProxies();
     for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);

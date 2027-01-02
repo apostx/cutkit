@@ -73,6 +73,8 @@ export class BrowserCoder implements FrameCoder {
   colors: VideoColorSpaceInit = {};
   /** Hiányos volt az eredeti leírás, ezért a kockákat át kell címkézni. */
   private incomplete = false;
+  /** Minden kockát ugyanúgy csomagolunk át, mert a dekódolt és a saját kocka itt más fejlécet adna. */
+  private uniform = false;
   private rotation: Rotation = 0;
   private burner: TitleBurner | null = null;
   private reel: InsertReel | null = null;
@@ -109,9 +111,14 @@ export class BrowserCoder implements FrameCoder {
     }
     const sample = plan.parts.find((p) => p.sourceId === plan.main)!.from;
     let reason: unknown = new Unsupported('A böngésző nem tud ilyen videót kódolni.');
-    for (const config of await candidates(track, plan.codec)) {
+    /** Lesz-e a dekódolt kockák mellett saját összeállítású is: rárajzolt, vagy más felvételből átalakított. */
+    const mixed = plan.painted || foreign.size > 0;
+    // A WebKit a dekódolt kocka képkockaszámát is a fejlécbe írja, a saját összeállítású kockánál viszont nincs ilyen.
+    const attempts = (await candidates(track, plan.codec)).flatMap((config) => (mixed ? [false, true] : [false]).map((uniform) => ({ config, uniform })));
+    for (const { config, uniform } of attempts) {
       if (!(await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) continue;
       const coder = new BrowserCoder(config, plan.codec, original);
+      coder.uniform = uniform;
       try {
         // Próbakocka: ebből derül ki a kódoló fejléce, amire a kész fájl elején már szükség van.
         for await (const frame of rawFrames(track, sample, sample + SAME)) {
@@ -123,7 +130,9 @@ export class BrowserCoder implements FrameCoder {
           const colors = frame.colorSpace.toJSON();
           coder.colors = completeColors(colors, frame.codedWidth, frame.codedHeight);
           coder.incomplete = !colors.matrix || !colors.primaries || !colors.transfer;
-          coder.submit(coder.incomplete ? await relabel(frame, coder.colors) : frame, true);
+          const own = mixed && frame.format ? await relabel(new VideoFrame(frame, { timestamp: frame.timestamp + 40_000 }), coder.colors) : null;
+          coder.submit(coder.incomplete || uniform ? await relabel(frame, coder.colors) : frame, true);
+          if (own) coder.submit(own, false);
         }
         coder.rotation = await track.getRotation();
         coder.reel = reel;
@@ -225,7 +234,7 @@ export class BrowserCoder implements FrameCoder {
         try {
           for (const timing of timingsOf(original.timestamp / 1e6, (original.duration ?? 0) / 1e6)) {
             const frame = new VideoFrame(original, timing);
-            yield this.incomplete ? await relabel(frame, this.colors) : frame;
+            yield this.incomplete || this.uniform ? await relabel(frame, this.colors) : frame;
           }
         } finally {
           original.close();

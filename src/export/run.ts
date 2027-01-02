@@ -43,6 +43,7 @@ import { frameRateOf, frameTiming, repeats } from './retime';
 import { exportSmooth, type SmoothJob } from './smooth';
 import { BrowserCoder } from './coder';
 import { GhostReel, InsertReel, type GhostJob, type InsertJob } from './reel';
+import { ownColors } from './colors';
 import { planSmart, smartPackets } from './smart';
 import { snapSegments } from './snap';
 
@@ -508,12 +509,16 @@ async function exportPrecise(output: Output, options: RunOptions, settings: Prec
     return paper.canvas as OffscreenCanvas;
   };
   const redraw = !!(renderer || portrait || paper || covers.length || ghosts || framed || lifts.size);
+  const own = await ownColors();
   const video = new VideoSampleSource({
     codec,
     quality,
     keyFrameInterval: settings.keyFrames ?? 2,
-    ...((transform || redraw) && {
-      transform: { ...(transform && !portrait && { width, height, fit: 'contain' as const, force: true }), ...(redraw && { process }) },
+    ...((transform || redraw || own) && {
+      transform: {
+        ...(transform && !portrait && { width, height, fit: 'contain' as const, force: true }),
+        ...(own ? { process: async (sample: VideoSample) => own(redraw ? await process(sample) : sample, sample) } : redraw && { process }),
+      },
     }),
   });
   output.addVideoTrack(video);

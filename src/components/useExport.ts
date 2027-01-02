@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Enhance } from '../audio/enhance';
 import { isPhone } from '../device';
-import { ExportCanceled, clearStoredExports, startExport, type Destination, type RunningExport } from '../export/client';
+import { MEMORY_ROOM, ownFolder, roomLeft } from '../project/disk';
+import { ExportCanceled, ExportFailed, clearStoredExports, ownDestination, startExport, type Destination, type RunningExport } from '../export/client';
 import type { MusicTrack } from '../export/audio';
 import type { PreciseSettings } from '../export/run';
 import { formatBytes } from '../model/format';
@@ -44,6 +45,8 @@ export interface ExportRequest {
   /** Várható méret bájtban. */
   estimate: number;
   precise: PreciseSettings | null;
+  /** Ha a gyors mentés menet közben mégsem menne, ezekkel újrakódolva készül el. */
+  spare?: PreciseSettings;
   /** Ekkora lehet a fájl, bájtban; ha a kódoló túllövi, kisebbel újrakezdjük. */
   limit?: number;
   /** Csak a hang, kép nélkül. */
@@ -117,17 +120,19 @@ async function chooseDestinations(requests: readonly ExportRequest[]): Promise<{
   }
   const estimate = requests.reduce((sum, r) => sum + r.estimate, 0);
   await prepareStorage(estimate);
-  return { videos: requests.map(({ fileName }) => async () => ({ kind: 'storage', name: fileName })), keep: async (file) => ({ file, name: file.name }) };
+  return { videos: requests.map(({ fileName }) => () => ownDestination(fileName)), keep: async (file) => ({ file, name: file.name }) };
 }
 
+/** Van-e hely a tárban, vagy ha nincs tár (privát ablak), elfér-e a memóriában. */
 async function prepareStorage(estimate: number) {
-  if (!navigator.storage?.getDirectory) {
-    throw new Error('Ez a böngésző nem ad tárhelyet a mentéshez. Privát ablak helyett nyisd meg normál ablakban, vagy frissítsd a böngészőt.');
+  if (!(await ownFolder())) {
+    if (estimate > MEMORY_ROOM) throw new Error(`Ebben az ablakban a böngésző nem ad tárhelyet, a memóriában pedig legfeljebb kb. ${formatBytes(MEMORY_ROOM)} fér el; ehhez ${formatBytes(estimate)} kellene. Nyisd meg az oldalt rendes, nem privát ablakban.`);
+    return;
   }
   await clearStoredExports();
-  const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-  if (estimate > quota - usage) {
-    throw new Error(`Ehhez kb. ${formatBytes(estimate)} hely kell, de a böngésző csak ${formatBytes(Math.max(0, quota - usage))}-ot ad. Szabadíts fel tárhelyet, vagy válassz kisebb felbontást.`);
+  const room = await roomLeft();
+  if (estimate > room) {
+    throw new Error(`Ehhez kb. ${formatBytes(estimate)} hely kell, de a böngésző csak ${formatBytes(room)}-ot ad. Szabadíts fel tárhelyet, vagy válassz kisebb felbontást.`);
   }
 }
 
@@ -153,7 +158,7 @@ async function chooseDestination({ fileName, estimate, segments, sources }: Expo
     return { kind: 'file', handle };
   }
   await prepareStorage(estimate);
-  return { kind: 'storage', name: fileName };
+  return ownDestination(fileName);
 }
 
 /** A mentés menete: célfájl, futás, folyamatjelzés, kész fájl. */
@@ -238,6 +243,10 @@ export function useExport(/** Elkészült egy nézőpéldány. */ onStamped?: (s
         return await make({ ...request, precise: tighten(precise, limit / bytes) }, destination, `${attempt + 1}. próba, hogy beleférjen`, attempt + 1);
       }
       return { file, name: destination.kind === 'file' ? destination.handle.name : request.fileName, ...(request.soundOnly && { sound: true }) };
+    } catch (error) {
+      if (request.precise || !request.spare || !(error instanceof ExportFailed)) throw error;
+      noteProblem('gyors mentés', error);
+      return await make({ ...request, precise: request.spare, smart: false }, destination, [part, 'gyorsan nem ment, újrakódolom'].filter(Boolean).join(' · '));
     } finally {
       running.current = null;
     }

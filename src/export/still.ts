@@ -1,8 +1,9 @@
-import { CanvasSource, Mp4OutputFormat, Output, Quality, StreamTarget, getFirstEncodableVideoCodec, type StreamTargetChunk } from 'mediabunny';
+import { Mp4OutputFormat, Output, Quality, StreamTarget, VideoSampleSource, getFirstEncodableVideoCodec, type StreamTargetChunk } from 'mediabunny';
 import { probe } from '../media/probe';
 import { newId } from '../model/timeline';
 import type { Source } from '../model/types';
-import { madeName } from '../project/store';
+import { frameOf, ownColors } from './colors';
+import { madeSink } from './sink';
 
 const RATE = 30;
 
@@ -23,27 +24,26 @@ export async function paintedVideo(canvas: OffscreenCanvas, { name, width, heigh
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, quality });
   if (!codec) throw new Error('Ezt a felbontást ez az eszköz nem tudja kódolni.');
   const id = newId();
-  const folder = await navigator.storage.getDirectory();
-  const handle = await folder.getFileHandle(madeName(id), { create: true });
-  const disk = await handle.createWritable();
+  const sink = await madeSink(id);
   try {
-    const target = new StreamTarget(new WritableStream<StreamTargetChunk>({ write: ({ data, position }) => disk.write({ type: 'write', data, position }) }), { chunked: true });
+    const target = new StreamTarget(new WritableStream<StreamTargetChunk>({ write: (chunk) => sink.write(chunk) }), { chunked: true });
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target });
-    const source = new CanvasSource(canvas, { codec, quality, keyFrameInterval: paint ? 1 : 0 });
+    const source = new VideoSampleSource({ codec, quality, keyFrameInterval: paint ? 1 : 0 });
     output.addVideoTrack(source, { frameRate: RATE });
     await output.start();
+    const own = await ownColors();
     for (let i = 0; i < frames; i++) {
       signal?.throwIfAborted();
       paint?.(i / RATE);
-      await source.add(i / RATE, 1 / RATE);
+      const frame = frameOf(own, canvas, { timestamp: i / RATE, duration: 1 / RATE });
+      await source.add(frame);
+      frame.close();
       onProgress?.((i + 1) / frames);
     }
     await output.finalize();
-    await disk.close();
-    return { ...(await probe(new File([await handle.getFile()], `${name}.mp4`, { type: 'video/mp4' }))), id, name, made: true };
+    return { ...(await probe(new File([await sink.finish()], `${name}.mp4`, { type: 'video/mp4' }))), id, name, made: true };
   } catch (error) {
-    await disk.abort().catch(() => {});
-    await folder.removeEntry(madeName(id)).catch(() => {});
+    await sink.discard();
     throw error;
   }
 }

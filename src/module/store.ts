@@ -1,3 +1,4 @@
+import { neededFolder, ownFolder, roomLeft } from '../project/disk';
 /** Egy letöltendő fájl, rögzített mérettel és ujjlenyomattal: ha a túloldalon bármi megváltozna, nem futtatjuk. */
 export interface Part {
   name: string;
@@ -97,7 +98,7 @@ async function download(dir: FileSystemDirectoryHandle, part: Part, { source, na
 export function createStore<K extends string>({ source, folder: path, parts, name }: StoreOptions<K>): Store<K> {
   const list = Object.entries(parts) as [K, Part][];
   const bytes = list.reduce((sum, [, p]) => sum + p.size, 0);
-  const folder = async (create: boolean) => (await navigator.storage.getDirectory()).getDirectoryHandle(path, { create });
+  const folder = async (create: boolean) => (await neededFolder()).getDirectoryHandle(path, { create });
   return {
     bytes,
     async has() {
@@ -110,7 +111,7 @@ export function createStore<K extends string>({ source, folder: path, parts, nam
       }
     },
     async remove() {
-      await (await navigator.storage.getDirectory()).removeEntry(path, { recursive: true }).catch(() => {});
+      await (await ownFolder())?.removeEntry(path, { recursive: true }).catch(() => {});
     },
     async load(onDownload, signal) {
       const dir = await folder(true);
@@ -122,8 +123,7 @@ export function createStore<K extends string>({ source, folder: path, parts, nam
         if (await isReady(dir, part)) {
           files[key] = new Uint8Array(await (await (await dir.getFileHandle(part.name)).getFile()).arrayBuffer());
         } else {
-          const { quota = Infinity, usage = 0 } = await navigator.storage.estimate();
-          if (part.size - (await sizeOf(dir, part.name)) > quota - usage) throw new DOMException('Kevés a hely', 'QuotaExceededError');
+          if (part.size - (await sizeOf(dir, part.name)) > await roomLeft()) throw new DOMException('Kevés a hely', 'QuotaExceededError');
           files[key] = await download(dir, part, { source, name }, (got) => onDownload((before + got) / bytes), signal);
         }
         before += part.size;

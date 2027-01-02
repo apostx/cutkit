@@ -100,6 +100,7 @@ export function useVideoPlan({
     ...(mode === 'draft' && { stamp: true }),
     precise: mode === 'draft' ? { ...draft, bitrate: DRAFT_BITRATE, audioBitrate: 96_000 } : mode === 'precise' ? { width: size.width, height: size.height, bitrate, ...(fit && { audioBitrate: fit.audio }) } : null,
     ...(mode === 'sound' && { soundOnly: true }), ...(megabytes && { limit: megabytes * 1e6 }),
+    ...(mode === 'fast' && canEncode && { spare: { width: even(frame.width), height: even(frame.height), bitrate: bitrateFor(even(frame.width), even(frame.height), frameRate, used) } }),
     smart: mode === 'fast' && fast?.ok === true && fast.smart,
   });
 

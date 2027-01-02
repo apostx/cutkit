@@ -46,6 +46,8 @@ export function PhotosDialog({ first, size, music, onDone, onClose }: Props) {
   const count = useRef(0);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [broken, setBroken] = useState<string[]>([]);
+  /** Ennyi kép még nyílik: addig a videó hiányos lenne. */
+  const [opening, setOpening] = useState(0);
   const [shape, setShape] = useState(0);
   const [length, setLength] = useState(3);
   const [moving, setMoving] = useState(true);
@@ -58,6 +60,7 @@ export function PhotosDialog({ first, size, music, onDone, onClose }: Props) {
   const stopped = useRef(false);
 
   const add = async (files: readonly File[]) => {
+    setOpening((n) => n + files.length);
     for (const file of [...files].sort(byName)) {
       const url = URL.createObjectURL(file);
       urls.current.push(url);
@@ -69,6 +72,7 @@ export function PhotosDialog({ first, size, music, onDone, onClose }: Props) {
       } catch {
         setBroken((old) => [...old, file.name]);
       }
+      setOpening((n) => n - 1);
     }
   };
   useEffect(() => {
@@ -151,7 +155,7 @@ export function PhotosDialog({ first, size, music, onDone, onClose }: Props) {
       {tune && <label className="check"><input type="checkbox" checked={onBeat} onChange={(e) => setOnBeat(e.target.checked)} /><span><strong>A zene ütemére váltson</strong><span>A képek ideje kicsit változik, hogy a váltás ütemre essen.</span></span></label>}
       {error && <Trouble text={error} />}
       {done !== null && <progress max={photos.length} value={done} aria-label="Elkészült képek" />}
-      <button type="button" className="btn primary big" disabled={photos.length === 0 || done !== null} onClick={make}><Icon name="check" />{done !== null ? `Készül: ${done}/${photos.length}` : size ? 'A videó végére teszem' : `Videó készítése${photos.length ? `, kb. ${photos.length * length} mp` : ''}`}</button>
+      <button type="button" className="btn primary big" disabled={photos.length === 0 || opening > 0 || done !== null} onClick={make}><Icon name="check" />{opening > 0 ? `Megnyitom a képeket, még ${opening}…` : done !== null ? `Készül: ${done}/${photos.length}` : size ? 'A videó végére teszem' : `Videó készítése${photos.length ? `, kb. ${photos.length * length} mp` : ''}`}</button>
     </dialog>
   );
 }

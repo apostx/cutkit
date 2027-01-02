@@ -1,3 +1,4 @@
+import { neededFolder, ownFolder } from '../project/disk';
 import type { Enhance } from '../audio/enhance';
 import type { Pcm, PlacedSegment } from '../audio/pcm';
 import type { Alignment } from '../audio/align';
@@ -31,7 +32,12 @@ export type Destination =
   /** Közvetlenül a kiválasztott fájlba ír (asztali Chrome, Edge). */
   | { kind: 'file'; handle: FileSystemFileHandle }
   /** A böngésző saját tárhelyére ír, onnan lehet letölteni vagy megosztani (telefon, Safari, Firefox). */
-  | { kind: 'storage'; name: string };
+  | { kind: 'storage'; name: string }
+  /** A memóriában készül, mert nincs tárhely (privát ablak); csak akkora lehet, ami ott elfér. */
+  | { kind: 'memory'; name: string };
+
+/** Ahol van tárhely, oda, máshol a memóriába. */
+export const ownDestination = async (name: string): Promise<Destination> => ({ kind: (await ownFolder()) ? 'storage' : 'memory', name });
 
 export interface ExportJob {
   type: 'export';
@@ -164,6 +170,12 @@ export interface AlignJob {
   external: File;
 }
 
+export interface StoreJob {
+  type: 'store';
+  name: string;
+  file: Blob;
+}
+
 /** Két, már összeigazított kamera: mikor melyik elé ülő ember beszél. */
 export interface TalkersJob {
   type: 'talkers';
@@ -194,8 +206,10 @@ export type WorkerMessage =
   | { type: 'motion'; plan: Nudge[] }
   | { type: 'checkup'; checkup: Checkup }
   | { type: 'inspection'; inspection: Inspection }
-  | { type: 'done' }
-  | { type: 'error'; message: string };
+  /** `file`: ha a memóriában készült. */
+  | { type: 'done'; file?: Blob }
+  /** `final`: más módon újrapróbálva sem menne (elfogyott a hely, eltűnt a fájl). */
+  | { type: 'error'; message: string; final?: boolean };
 
 export interface RunningExport {
   /** A kész fájl, vagy null, ha közvetlenül lemezre ment. */
@@ -204,6 +218,8 @@ export interface RunningExport {
 }
 
 export class ExportCanceled extends Error {}
+/** A mentés módja nem vált be itt; egy másik még sikerülhet. */
+export class ExportFailed extends Error {}
 
 const startWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const fileOf = ({ file, dub }: Source): SourceFile => ({ file, ...(dub && { dub: { file: dub.file, offset: dub.offset } }) });
@@ -260,11 +276,14 @@ export function startExport({ segments, sources, destination, precise, smart, re
       if (data.type === 'progress') return onProgress(data.done, data.total);
       if (data.type === 'analysis') return onAnalysis(data.step ?? 'sound', data.ratio);
       worker.terminate();
-      if (data.type === 'error') return reject(canceled ? new ExportCanceled() : new Error(data.message));
+      if (data.type === 'error') return reject(canceled ? new ExportCanceled() : data.final ? new Error(data.message) : new ExportFailed(data.message));
       if (destination.kind === 'file') return resolve(null);
-      const root = await navigator.storage.getDirectory();
-      const stored = await (await root.getFileHandle(destination.name)).getFile();
-      resolve(new File([stored], destination.name, { type: soundOnly ? 'audio/mp4' : 'video/mp4' }));
+      try {
+        const stored = data.type === 'done' && data.file ? data.file : await (await (await neededFolder()).getFileHandle(destination.name)).getFile();
+        resolve(new File([stored], destination.name, { type: soundOnly ? 'audio/mp4' : 'video/mp4' }));
+      } catch (error) {
+        reject(error);
+      }
     };
     worker.onerror = (event) => {
       worker.terminate();
@@ -277,7 +296,7 @@ export function startExport({ segments, sources, destination, precise, smart, re
 }
 
 /** Egy rövid háttérfeladat: elküldi, megvárja a választ, és megszakításkor leállítja a szálat. */
-function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | TalkersJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
+function ask<T>(job: PreviewJob | SilenceJob | MeasureJob | AlignJob | TalkersJob | StoreJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob, signal: AbortSignal, onMessage: (message: WorkerMessage, resolve: (value: T) => void) => void) {
   const worker = startWorker();
   return new Promise<T>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason));
@@ -388,10 +407,15 @@ export const listenTalkers = (first: File, second: File, offset: number, signal:
     else if (message.type === 'analysis') onProgress(message.ratio);
   });
 
+/** Egy kész fájl eltétele a böngésző tárába egy munkaszálból; ott minden böngésző tud írni. */
+export const storeMade = (name: string, file: Blob) => ask<void>({ type: 'store', name, file }, new AbortController().signal, (message, resolve) => {
+  if (message.type === 'done') resolve();
+});
+
 /** A korábbi, már nem kellő exportok törlése a böngésző tárhelyéről. */
 export async function clearStoredExports() {
   try {
-    const root = await navigator.storage.getDirectory();
+    const root = await neededFolder();
     const names: string[] = [];
     for await (const [name] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
       if (/\.(mp4|m4a)$/.test(name)) names.push(name);

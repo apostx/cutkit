@@ -1,5 +1,5 @@
 import {
-  AudioSample, AudioSampleSource, BufferSource, BufferTarget, CanvasSource, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output, Quality, StreamTarget,
+  AudioSample, AudioSampleSource, BufferSource, BufferTarget, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output, Quality, StreamTarget, VideoSampleSource,
   getFirstEncodableVideoCodec, type EncodedPacket, type StreamTargetChunk,
 } from 'mediabunny';
 import { placeSound, type Pcm } from '../audio/pcm';
@@ -8,7 +8,8 @@ import { openSong } from '../media/open';
 import { probe } from '../media/probe';
 import { newId } from '../model/timeline';
 import type { Source } from '../model/types';
-import { madeName } from '../project/store';
+import { frameOf, ownColors } from './colors';
+import { madeSink } from './sink';
 import { prepareAac } from './audio';
 
 const RATE = 30;
@@ -23,10 +24,15 @@ async function pictureGroups(picture: OffscreenCanvas): Promise<{ codec: 'avc' |
   if (!codec) throw new Error('Ez a böngésző nem tud videót kódolni.');
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat(), target });
-  const source = new CanvasSource(picture, { codec, quality, keyFrameInterval: GROUP });
+  const source = new VideoSampleSource({ codec, quality, keyFrameInterval: GROUP });
   output.addVideoTrack(source, { frameRate: RATE });
   await output.start();
-  for (let i = 0; i < 2 * GROUP * RATE; i++) await source.add(i / RATE, 1 / RATE);
+  const still = frameOf(await ownColors(), picture, { timestamp: 0, duration: 1 / RATE });
+  for (let i = 0; i < 2 * GROUP * RATE; i++) {
+    still.setTimestamp(i / RATE);
+    await source.add(still);
+  }
+  still.close();
   await output.finalize();
   const input = new Input({ source: new BufferSource(target.buffer!), formats: [MP4] });
   const track = (await input.getPrimaryVideoTrack())!;
@@ -67,15 +73,13 @@ export async function soundVideo(file: File, picture: OffscreenCanvas, { onProgr
   const name = file.name.replace(/\.[^.]+$/, '');
   const { input, audio } = await openSong(file);
   const id = newId();
-  const folder = await navigator.storage.getDirectory();
-  const handle = await folder.getFileHandle(madeName(id), { create: true });
-  const disk = await handle.createWritable();
+  const sink = await madeSink(id);
   try {
     const duration = await audio.computeDuration();
     if (!(duration > 0)) throw new Error('A hang hossza nem olvasható ki.');
     const { codec, config, packets } = await pictureGroups(picture);
     signal?.throwIfAborted();
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(new WritableStream<StreamTargetChunk>({ write: ({ data, position }) => disk.write({ type: 'write', data, position }) }), { chunked: true }) });
+    const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(new WritableStream<StreamTargetChunk>({ write: (chunk) => sink.write(chunk) }), { chunked: true }) });
     const video = new EncodedVideoPacketSource(codec);
     output.addVideoTrack(video, { frameRate: RATE });
 
@@ -123,11 +127,9 @@ export async function soundVideo(file: File, picture: OffscreenCanvas, { onProgr
     }
     await drawUntil(duration);
     await output.finalize();
-    await disk.close();
-    return { ...(await probe(new File([await handle.getFile()], `${name}.mp4`, { type: 'video/mp4' }))), id, name, made: true };
+    return { ...(await probe(new File([await sink.finish()], `${name}.mp4`, { type: 'video/mp4' }))), id, name, made: true };
   } catch (error) {
-    await disk.abort().catch(() => {});
-    await folder.removeEntry(madeName(id)).catch(() => {});
+    await sink.discard();
     throw error;
   } finally {
     input.dispose();

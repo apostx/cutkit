@@ -1,3 +1,4 @@
+import { neededFolder } from '../project/disk';
 import { BlobSource, ALL_FORMATS, Conversion, Input, Mp4OutputFormat, Output, StreamTarget, type StreamTargetChunk } from 'mediabunny';
 import { probe } from '../media/probe';
 import { newId } from '../model/timeline';
@@ -36,7 +37,7 @@ export function recordError(error: unknown, step: 'screen' | 'camera'): string |
   return `A felvétel nem indult el: ${(error as Error).message}`;
 }
 
-const folder = () => navigator.storage.getDirectory();
+const folder = neededFolder;
 const remove = async (name: string) => (await folder()).removeEntry(name).catch(() => {});
 
 /** Egy adatfolyam rögzítése. Menet közben a lemezre ír, hogy a hosszú felvétel se fogyassza el a memóriát. */

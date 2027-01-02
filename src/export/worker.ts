@@ -1,3 +1,5 @@
+import { neededFolder } from '../project/disk';
+import { MemoryFile } from './memory';
 import { StreamTarget, type StreamTargetChunk } from 'mediabunny';
 import { align } from '../audio/align';
 import { findBloopers } from '../audio/bloopers';
@@ -19,7 +21,7 @@ import { STIR, findStir } from '../picture/stir';
 import { findSilences, isNoisy, seemsSpeech, silenceMeter, type Range } from '../audio/silence';
 import { VoicePrint } from '../audio/voiceprint';
 import { openSong, openSource } from '../media/open';
-import type { AlignJob, TalkersJob, Destination, ExportJob, CheckJob, InspectJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
+import type { AlignJob, TalkersJob, StoreJob, Destination, ExportJob, CheckJob, InspectJob, MeasureJob, FollowJob, MotionJob, SceneCut, SceneJob, Stir, StirJob, PreviewJob, SilenceJob, WorkerMessage } from './client';
 import { LONG_SILENCE, type Checkup } from '../model/check';
 import type { Inspection } from '../model/advice';
 import { registerLut } from '../model/looks';
@@ -36,12 +38,13 @@ const rarely = (message: WorkerMessage) => {
 };
 const abort = new AbortController();
 
-self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | TalkersJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob | 'cancel'>) => {
+self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | MeasureJob | AlignJob | TalkersJob | StoreJob | SceneJob | StirJob | FollowJob | MotionJob | CheckJob | InspectJob | 'cancel'>) => {
   if (data === 'cancel') abort.abort();
   else if (data.type === 'preview') void preview(data);
   else if (data.type === 'export') void start(data);
   else if (data.type === 'align') void pair(data);
   else if (data.type === 'talkers') void talkers(data);
+  else if (data.type === 'store') void store(data);
   else if (data.type === 'scenes') void scenes(data);
   else if (data.type === 'stirs') void stirs(data);
   else if (data.type === 'follow') void follow(data);
@@ -55,7 +58,7 @@ self.onmessage = ({ data }: MessageEvent<ExportJob | PreviewJob | SilenceJob | M
 interface OpenDestination {
   writable: WritableStream<StreamTargetChunk>;
   /** Csak ez véglegesíti a fájlt. A stream lezárása nem, mert megszakításkor is lezárul. */
-  commit(): Promise<void>;
+  commit(): Promise<Blob | void>;
   discard(): Promise<void>;
 }
 
@@ -70,7 +73,11 @@ async function openDestination(destination: Destination): Promise<OpenDestinatio
       discard: () => stream.abort().catch(() => {}),
     };
   }
-  const root = await navigator.storage.getDirectory();
+  if (destination.kind === 'memory') {
+    const memory = new MemoryFile();
+    return { writable: new WritableStream({ write: (chunk) => memory.write(chunk) }), commit: async () => memory.blob('video/mp4'), discard: async () => {} };
+  }
+  const root = await neededFolder();
   const handle = await root.getFileHandle(destination.name, { create: true });
   const access = await handle.createSyncAccessHandle();
   access.truncate(0);
@@ -301,6 +308,21 @@ async function stirs({ segments, files }: StirJob) {
   }
 }
 
+async function store({ name, file }: StoreJob) {
+  let destination: OpenDestination | null = null;
+  try {
+    destination = await openDestination({ kind: 'storage', name });
+    const writer = destination.writable.getWriter();
+    const CHUNK = 8 * 1024 * 1024;
+    for (let position = 0; position < file.size; position += CHUNK) await writer.write({ type: 'write', data: new Uint8Array(await file.slice(position, position + CHUNK).arrayBuffer()), position });
+    await destination.commit();
+    send({ type: 'done' });
+  } catch (error) {
+    await destination?.discard();
+    send({ type: 'error', message: explain(error) });
+  }
+}
+
 async function talkers({ first, second, offset }: TalkersJob) {
   try {
     const [own, other] = [(await openSong(first)).audio, (await openSong(second)).audio];
@@ -369,11 +391,11 @@ async function start(job: ExportJob) {
       onProgress: (done, total) => rarely({ type: 'progress', done, total }),
       onAnalysis: (step, ratio) => rarely({ type: 'analysis', step, ratio }),
     });
-    await destination.commit();
-    send({ type: 'done' });
+    const file = await destination.commit();
+    send({ type: 'done', ...(file && { file }) });
   } catch (error) {
     await destination?.discard();
-    send({ type: 'error', message: explain(error) });
+    send({ type: 'error', message: explain(error), final: error instanceof DOMException && ['QuotaExceededError', 'NotReadableError', 'NotFoundError'].includes(error.name) });
   }
 }
 

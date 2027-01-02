@@ -1,8 +1,10 @@
 import { canEncodeAudio } from 'mediabunny';
 import { canRecordCamera, canRecordScreen } from '../capture/possible';
+import { isPhone } from '../device';
 import { formatBytes } from '../model/format';
 import { hdrFix } from '../picture/hdr';
 import { PictureRenderer } from '../picture/renderer';
+import { MEMORY_ROOM, ownFolder, roomLeft } from '../project/disk';
 import { speechPossible } from '../speech/manager';
 
 /** Megy, megy megkötésekkel, vagy nem megy. */
@@ -81,11 +83,11 @@ async function room(): Promise<Ability> {
   const name = 'Hely a hosszú videóknak';
   const direct = 'showSaveFilePicker' in window;
   const writes = typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype;
-  const { quota, usage = 0 } = await navigator.storage?.estimate?.().catch(() => undefined) ?? {};
-  const free = quota === undefined ? null : Math.max(0, quota - usage);
-  const detail = `közvetlen mentés: ${direct ? 'igen' : 'nem'}; saját tárhely: ${'getDirectory' in (navigator.storage ?? {}) ? (writes ? 'írható' : 'csak háttérszálból írható') : 'nincs'}; szabad: ${free === null ? 'nem árulja el' : formatBytes(free)}`;
+  const [folder, left] = [await ownFolder(), await roomLeft()];
+  const free = Number.isFinite(left) ? left : null;
+  const detail = `közvetlen mentés: ${direct ? 'igen' : 'nem'}; saját tárhely: ${folder ? (writes ? 'írható' : 'csak háttérszálból írható') : 'nincs'}; szabad: ${free === null ? 'nem árulja el' : formatBytes(free)}`;
   if (direct) return { id: 'room', name, level: 'good', about: 'A kész videó egyenesen a kiválasztott mappába íródik, ezért a hossza nem számít.', detail };
-  if (!navigator.storage?.getDirectory) return { id: 'room', name, level: 'bad', about: 'A böngésző nem ad tárhelyet. Privát ablakban ez gyakori: nyisd meg rendes ablakban.', detail };
+  if (!folder) return { id: 'room', name, level: 'part', about: `Privát ablak: a kész videó csak a memóriában fér el, legfeljebb kb. ${formatBytes(MEMORY_ROOM)}, és a félbehagyott vágás elvész, ha bezárod. Rendes ablakban nincs ilyen határ.`, detail };
   if (free !== null && free < 2 * 1024 ** 3) return { id: 'room', name, level: 'part', about: `Csak ${formatBytes(free)} hely van: ennél nagyobb videót nem tud elkészíteni. Szabadíts fel helyet az eszközön.`, detail };
   return { id: 'room', name, level: 'good', about: `A kész videó előbb a böngésző tárába kerül, onnan mentheted ki.${free === null ? '' : ` Most kb. ${formatBytes(free)} fér el.`}`, detail };
 }
@@ -100,13 +102,14 @@ function picture(): Ability {
   };
 }
 
-function speech(): Ability {
+async function speech(): Promise<Ability> {
   const name = 'Beszédfelismerés és felirat';
   const memory = (navigator as { deviceMemory?: number }).deviceMemory;
   const ok = speechPossible();
+  if (ok && !(await ownFolder())) return { id: 'speech', name, level: 'bad', about: 'Privát ablakban nincs hová letölteni a felismerőt. Nyisd meg az oldalt rendes ablakban.' };
   return ok && (memory ?? 8) >= 4
     ? { id: 'speech', name, level: 'good', about: 'A program le tudja írni, mit mondasz. Az első használatkor tölti le a felismerőt.' }
-    : { id: 'speech', name, level: 'part', about: ok ? 'Megy, de kevés a memória hozzá: hosszú videónál lassú lehet.' : 'Telefonon nem megy, mert túl sok memória kellene hozzá. Gépen igen; a projektfájllal átviheted.' };
+    : { id: 'speech', name, level: 'part', about: ok ? 'Megy, de kevés a memória hozzá: hosszú videónál lassú lehet.' : !isPhone() ? 'Ez a böngésző nem tudja futtatni a felismerőt. Frissítsd, vagy próbáld Chrome-mal.' : 'Telefonon nem megy, mert túl sok memória kellene hozzá. Gépen igen; a projektfájllal átviheted.' };
 }
 
 function recording(): Ability {

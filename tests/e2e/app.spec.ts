@@ -4572,3 +4572,83 @@ test('átirat a beszédből: a Leírás fülön egyszerre csak egy helyen kéri 
   await page.getByRole('button', { name: 'Leírom a videót' }).click();
   await expect(page.getByRole('button', { name: 'Átirat letöltése (TXT)' })).toBeVisible();
 });
+
+test.describe('ahol a böngésző nem ad tárhelyet (privát ablak)', () => {
+  test.beforeEach(({ page }) => page.addInitScript(() => {
+    Object.defineProperty(navigator.storage, 'getDirectory', { value: () => Promise.reject(new DOMException('Privát ablak', 'UnknownError')) });
+    Reflect.deleteProperty(window, 'showSaveFilePicker');
+    Reflect.deleteProperty(window, 'showDirectoryPicker');
+  }));
+  const download = async (page: Page, info: TestInfo) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Letöltés' }).click()]);
+    const path = info.outputPath('kesz.mp4');
+    await file.saveAs(path);
+    return inspect(path);
+  };
+
+  test('gyorsan és újrakódolva is elkészül a videó, a memóriában', async ({ page }, info) => {
+    await page.goto('/');
+    await page.getByTestId('file-input').setInputFiles([video]);
+    await expect(page.locator('.clip')).toHaveCount(1);
+    await step(page, 50);
+    await page.keyboard.press('s');
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.time')).toContainText('/ 0:01,6');
+    for (const mode of ['Gyors', 'Újrakódolás']) {
+      await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+      await page.getByRole('radio', { name: mode }).check();
+      await page.getByRole('button', { name: 'Videó elkészítése' }).click();
+      await expect(page.getByRole('heading', { name: 'Kész a videó' })).toBeVisible({ timeout: 45_000 });
+      const made = await download(page, info);
+      expect(made.count).toBeGreaterThanOrEqual(50);
+      expect(made.audioDuration).toBeGreaterThan(1.5);
+      await page.keyboard.press('Escape');
+    }
+  });
+
+  test('az itt készült darab is használható, és az eszközpróba elmondja, mi a határ', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Eszközpróba' }).click();
+    await expect(page.getByText(/Privát ablak: a kész videó csak a memóriában fér el/)).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    await page.getByTestId('file-input').setInputFiles([video]);
+    await expect(page.locator('.clip')).toHaveCount(1);
+    await useTool(page, 'Visszafelé');
+    await page.getByRole('button', { name: /^Megfordítom/ }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('.clip')).toHaveCount(1);
+  });
+});
+
+test.describe('ha a gyors mentés menet közben leáll', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('magától újrakódolva készül el, és a hibajelentésben nyoma marad', async ({ page, context }, info) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    // Olyan kódoló, ami a második kulcskockánál más fejlécet ad: a próbán átmegy, a mentés közepén derül ki.
+    await page.route(/assets\/worker-.*\.js$/, async (route) => {
+      const response = await route.fetch();
+      const patch = `{const Native=self.VideoEncoder;self.VideoEncoder=class extends Native{constructor({output,error}){let config=null,keys=0;super({error,output:(chunk,meta)=>{
+        config??=meta?.decoderConfig;
+        if(chunk.type==='key'&&++keys===2){const head=config.description;const other=new Uint8Array(ArrayBuffer.isView(head)?head.buffer.slice(0):head.slice(0));other[other.length-1]^=1;meta={...meta,decoderConfig:{...config,description:other}}}
+        output(chunk,meta)}})}}}\n`;
+      await route.fulfill({ response, body: patch + await response.text() });
+    });
+    await open(page);
+    await step(page, 20);
+    await page.keyboard.press('s');
+    await step(page, 25);
+    await page.keyboard.press('s');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Delete');
+    const made = await inspect(await save(page, info, 'Gyors'));
+    expect(made.count).toBe(75);
+    await page.keyboard.press('Escape');
+    await useTool(page, 'Valami nem ment?');
+    const report = page.getByRole('dialog', { name: 'Valami nem ment?' });
+    await report.getByRole('button', { name: 'Kimásolom' }).click({ timeout: 20_000 });
+    await expect(report.getByText('Kimásoltam.')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/gyors mentés: .*A kódoló menet közben beállítást váltott/);
+  });
+});

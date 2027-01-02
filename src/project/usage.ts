@@ -1,3 +1,4 @@
+import { neededFolder } from './disk';
 import { PROXY, finishedProxies, removeProxies } from '../media/proxy';
 import { allItems, fileSizes, listProjects, madeOf } from './store';
 import { totalDuration } from '../model/timeline';
@@ -54,7 +55,7 @@ export async function measureUsage(): Promise<Usage> {
   const out: Usage = { modules: { speech: 0, translator: 0, german: 0, speaker: 0 }, proxies: 0, projects: [], exports: 0, library: 0, app: 0, extras: 0, used: null, quota: null };
   const made = new Map<string, number>();
   try {
-    for await (const handle of entries(await navigator.storage.getDirectory())) {
+    for await (const handle of entries(await neededFolder())) {
       const bytes = await sizeOf(handle);
       const module = FOLDERS.find(([pattern]) => pattern.test(handle.name))?.[1];
       const id = madeOf(handle.name);
