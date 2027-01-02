@@ -4621,6 +4621,32 @@ test.describe('ahol a böngésző nem ad tárhelyet (privát ablak)', () => {
   });
 });
 
+test.describe('ahol a saját tár megnyílik, de nem írható', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('a megfordított darab az újratöltés után is megvan', async ({ page }, info) => {
+    await page.route(/assets\/worker-.*\.js$/, async (route) => {
+      const response = await route.fetch();
+      const patch = `if(self.FileSystemFileHandle){FileSystemFileHandle.prototype.createSyncAccessHandle=async()=>{throw new DOMException('Nem megy','NotSupportedError')};const write=FileSystemFileHandle.prototype.createWritable;FileSystemFileHandle.prototype.createWritable=function(...o){if(this.name.startsWith('keszitett'))throw new DOMException('Nem megy','InvalidStateError');return write.apply(this,o)}}\n`;
+      await route.fulfill({ response, body: patch + await response.text() });
+    });
+    await open(page);
+    await useTool(page, 'Visszafelé');
+    await page.getByRole('button', { name: /^Megfordítom/ }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(async () => {
+      const names: string[] = [];
+      for await (const name of (await navigator.storage.getDirectory() as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+      return names.filter((name) => name.startsWith('keszitett'));
+    })).toEqual([]);
+    await page.reload();
+    await recent(page).click();
+    await expect(page.locator('.clip')).toHaveCount(1);
+    expect((await inspect(await save(page, info, 'Újrakódolás'))).count).toBe(100);
+  });
+});
+
 test.describe('ha a gyors mentés menet közben leáll', () => {
   test.use({ serviceWorkers: 'block' });
 

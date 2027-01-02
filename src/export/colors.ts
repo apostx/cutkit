@@ -1,5 +1,5 @@
 import { VideoSample } from 'mediabunny';
-import { toI420 } from '../picture/yuv';
+import { knownColors, toI420 } from '../picture/yuv';
 
 const HD: VideoColorSpaceInit = { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false };
 /** A mérőszínek: a két szabvány épp a telítetteken tér el a legjobban. */
@@ -48,6 +48,25 @@ async function measure(): Promise<boolean> {
 }
 let honest: Promise<boolean> | null = null;
 
+/** A kódoló fejléce is tartalmazhat ismeretlen színnevet, amit az MP4 írója hibának venne. */
+let tidied = false;
+function tidyHeads() {
+  if (tidied) return;
+  tidied = true;
+  const Native = globalThis.VideoEncoder;
+  globalThis.VideoEncoder = class extends Native {
+    constructor({ output, error }: VideoEncoderInit) {
+      super({
+        error,
+        output: (chunk, meta) => {
+          const config = meta?.decoderConfig;
+          output(chunk, config?.colorSpace && Object.values(config.colorSpace).includes('unspecified') ? { ...meta, decoderConfig: { ...config, colorSpace: knownColors(config.colorSpace) } } : meta);
+        },
+      });
+    }
+  };
+}
+
 export type FrameMaker = (picture: OffscreenCanvas | VideoSample, timing: { timestamp: number; duration: number }) => VideoSample;
 
 /**
@@ -56,6 +75,7 @@ export type FrameMaker = (picture: OffscreenCanvas | VideoSample, timing: { time
  */
 export async function ownColors(): Promise<FrameMaker | null> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return null;
+  tidyHeads();
   if (await (honest ??= measure())) return null;
   let paper: OffscreenCanvasRenderingContext2D | null = null;
   return (picture, { timestamp, duration }) => {

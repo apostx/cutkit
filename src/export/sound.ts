@@ -25,6 +25,7 @@ async function measure(rate: number): Promise<boolean> {
 /** A beépített kódoló, a csomagok idejét sorszám szerint újraszámolva. A hangot mindig hézag nélkül kapja, így ez pontos. */
 const counting = (Native: typeof AudioEncoder) => class extends Native {
   private readonly clock: { rate: number; start: number | null };
+  private last: { format: AudioSampleFormat; numberOfChannels: number; end: number } | null = null;
 
   constructor({ output, error }: AudioEncoderInit) {
     const clock = { rate: 0, start: null as number | null };
@@ -52,7 +53,23 @@ const counting = (Native: typeof AudioEncoder) => class extends Native {
     // A Mediabunny egy csomag csendet ad az elejére, negatív idővel, és abban a WebKit dekódolója összezavarodik. Nulláról
     // indulva a saját késésmérése is pontos; a hang nálunk mindig nullánál kezdődik, tehát máshol ez nem változtat.
     if (this.clock.rate > 0) this.clock.start ??= Math.max(0, data.timestamp);
+    this.last = { format: data.format!, numberOfChannels: data.numberOfChannels, end: data.timestamp + data.duration };
     super.encode(data);
+  }
+
+  /** A ráfutásnyi hangot a végén magában tartaná, ezért csenddel kell kitolni belőle. */
+  async flush() {
+    const { last, clock: { rate } } = this;
+    this.last = null;
+    if (last && rate > 0) {
+      const silence = new AudioData({
+        format: last.format, sampleRate: rate, numberOfFrames: 2 * PACKET, numberOfChannels: last.numberOfChannels, timestamp: last.end,
+        data: new Float32Array(2 * PACKET * last.numberOfChannels),
+      });
+      super.encode(silence);
+      silence.close();
+    }
+    await super.flush();
   }
 };
 

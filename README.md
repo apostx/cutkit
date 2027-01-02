@@ -207,7 +207,17 @@ Az első kettő és a szótár ennek a tárolónak a része, 16 bites súlyokkal
 | Safari 16.4–18 | igen | csak hang nélküli vagy teljesen némított videónál |
 | Firefox (gép) | igen | igen, ha a videó formátumát ismeri |
 
-Kipróbálva: Chrome, gépen és Android-méretű nézetben. A Safari és a Firefox sora a böngészők dokumentált képességein alapul, valódi eszközön még nincs tesztelve. A HEVC okos mentést önálló dekódolók igazolják, böngészőben még nem futott: a tesztkörnyezet Chrome-ja nem kezel HEVC-t.
+Kipróbálva, a teljes körrel (megnyitás, vágás, mindkét mentés, megfordítás, cím, zene, térkép, folytatás):
+
+- Chrome, gépen és Android-méretű nézetben; erre fut minden teszt.
+- Firefox 162, Linuxon.
+- A Safari motorja (WebKitGTK 2.52), Linuxon. Ez nem maga a Safari: a videót ott az Apple saját kódolója dolgozza fel. Valódi iPhone-on, Macen és androidos telefonon még nincs tesztelve; a kezdőlap „Eszközpróba” gombja megmutatja, ott mi megy.
+
+Ahol a böngésző eltér a szabványtól, a program nem a nevét nézi, hanem megméri: a vászon színeit (`src/export/colors.ts`), a hangkódoló idejét (`src/export/sound.ts`), a HDR-kép fényerejét (`src/picture/hdr.ts`). Ha a gyors mentés menet közben elakad, magától újrakódolva készül el.
+
+Privát ablakban nincs tárhely: ott a kész videó a memóriában készül, gépen legfeljebb 1,2 GB, telefonon 400 MB, és a félbehagyott vágás az ablak bezárásával elvész.
+
+A HEVC okos mentést önálló dekódolók igazolják, böngészőben még nem futott: a tesztkörnyezet Chrome-ja nem kezel HEVC-t.
 
 ## Felhasznált beszédfelismerő
 

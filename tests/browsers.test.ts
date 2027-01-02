@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryFile } from '../src/export/memory';
 import { isSteady } from '../src/export/sound';
+import { completeColors, knownColors } from '../src/picture/yuv';
 
 describe('fájl a memóriában, ahol nincs tárhely', () => {
   const bytes = async (file: MemoryFile) => [...new Uint8Array(await file.blob('video/mp4').arrayBuffer())];
@@ -29,5 +30,13 @@ describe('a hangkódoló ideje', () => {
   it('a darab kezdetét ismétlő kódolónál nem jó', () => {
     expect(isSteady(Array.from({ length: 12 }, (_, i) => Math.floor(i / 8) * 8 * packet), 48_000)).toBe(false);
     expect(isSteady([0], 48_000)).toBe(false);
+  });
+});
+
+describe('a WebKit színleírása', () => {
+  it('az „unspecified” ugyanaz, mintha nem lenne ott', () => {
+    const given = { matrix: 'smpte170m', primaries: 'unspecified', transfer: 'unspecified', fullRange: false } as unknown as VideoColorSpaceInit;
+    expect(knownColors(given)).toEqual({ matrix: 'smpte170m', fullRange: false });
+    expect(completeColors(given, 1280, 720)).toEqual({ matrix: 'smpte170m', primaries: 'smpte170m', transfer: 'smpte170m', fullRange: false });
   });
 });

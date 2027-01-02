@@ -6,11 +6,16 @@ const WEIGHTS: Record<string, [red: number, blue: number]> = {
   'bt2020-ncl': [0.2627, 0.0593],
 };
 
+/** A WebKit a hiányzó színadatot „unspecified” szóval jelzi; a szabvány szerint ilyenkor nem szabadna ott lennie. */
+export const knownColors = (colors: VideoColorSpaceInit): VideoColorSpaceInit =>
+  Object.fromEntries(Object.entries(colors).filter(([, value]) => value != null && (value as string) !== 'unspecified'));
+
 /**
  * Teljes színleírás. Ha a felvétel fejléce hiányos, a kódolók az egészet a saját alapértelmezésükre cserélnék.
  * Teljesen hiányzó leírásnál a lejátszók szokását követi: HD-nál BT.709, kisebb képnél BT.601.
  */
-export function completeColors(colors: VideoColorSpaceInit, width: number, height: number): VideoColorSpaceInit {
+export function completeColors(given: VideoColorSpaceInit, width: number, height: number): VideoColorSpaceInit {
+  const colors = knownColors(given);
   const matrix = colors.matrix ?? (width >= 1280 || height >= 720 ? 'bt709' : 'smpte170m');
   const old = matrix === 'smpte170m' || matrix === 'bt470bg';
   return {

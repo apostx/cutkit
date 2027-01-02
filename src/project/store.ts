@@ -136,7 +136,7 @@ export async function saveProject(id: string, project: Project, sources: Map<str
   const stored = new Set(await result(db.transaction('files').objectStore('files').getAllKeys()));
   const copies: { id: string; file: File; handle?: FileSystemFileHandle; made?: true }[] = [...(song ? [song] : []), ...all];
   for (const source of copies) {
-    if (source.handle || source.made || stored.has(source.id) || source.file.size > COPY_LIMIT) continue;
+    if (source.handle || stored.has(source.id) || source.file.size > COPY_LIMIT || (source.made && await isMadeKept(source.id))) continue;
     try {
       const copy = db.transaction('files', 'readwrite');
       copy.objectStore('files').put(source.file, source.id);
@@ -279,13 +279,21 @@ const MADE = /^keszitett-(.+)\.render$/;
 export const madeName = (id: string) => `keszitett-${id}.render`;
 export const madeOf = (fileName: string) => MADE.exec(fileName)?.[1];
 
-async function findMade({ id, fileName }: SavedSource): Promise<File | null> {
+async function findMade({ id, fileName }: Pick<SavedSource, 'id' | 'fileName'>): Promise<File | null> {
   try {
     const file = await (await (await neededFolder()).getFileHandle(madeName(id))).getFile();
+    if (file.size === 0) return null;
     return new File([file], fileName, { type: 'video/mp4', lastModified: file.lastModified });
   } catch {
     return null;
   }
+}
+
+const inFolder = new Set<string>();
+/** Megvan-e a saját tárban. Ahol oda nem lehet írni, ott az adatbázisba kell tenni, mert újra kiválasztani nem tudná senki. */
+async function isMadeKept(id: string) {
+  if (!inFolder.has(id) && await findMade({ id, fileName: id })) inFolder.add(id);
+  return inFolder.has(id);
 }
 
 /** Kitörli azokat az itt készült fájlokat, amiket már egyik vágás sem használ. */

@@ -1,3 +1,6 @@
+/** Ennél nagyobb fájlnál a lap összeomlana. */
+const LIMIT = 2e9;
+
 /** Darabokban növő fájl a memóriában, ahol nincs tárhely. Bárhová lehet bele írni, mert az MP4 a végén visszanyúl az elejére. */
 export class MemoryFile {
   private readonly pages = new Map<number, Uint8Array<ArrayBuffer>>();
@@ -6,6 +9,7 @@ export class MemoryFile {
   constructor(private readonly page = 4 * 1024 * 1024) {}
 
   write({ data, position }: { data: Uint8Array; position: number }) {
+    if (position + data.length > LIMIT) throw new DOMException('A memóriában ekkora videó nem fér el.', 'QuotaExceededError');
     for (let done = 0; done < data.length;) {
       const index = Math.floor((position + done) / this.page);
       const at = position + done - index * this.page;

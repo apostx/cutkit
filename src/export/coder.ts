@@ -7,7 +7,7 @@ import { TitleBurner, canBurn } from '../picture/burn';
 import type { TitleRaster } from '../picture/titles';
 import type { PlacedCover } from '../model/covers';
 import type { GhostReel, InsertReel } from './reel';
-import { completeColors, relabel, toI420 } from '../picture/yuv';
+import { completeColors, knownColors, relabel, toI420 } from '../picture/yuv';
 import { sameBytes } from './fastPlan';
 import { SAME, frameRateOf, frameTiming, repeats } from './retime';
 import type { CodedFrame, EncodePart, FrameCoder, SmartPlan } from './smart';
@@ -127,7 +127,7 @@ export class BrowserCoder implements FrameCoder {
           if (plan.painted && !canBurn(frame.format)) throw new Unsupported('Ennek a felvételnek a képére itt nem lehet közvetlenül rajzolni.');
           const { width, height } = frame.visibleRect!;
           coder.visible = { width, height };
-          const colors = frame.colorSpace.toJSON();
+          const colors = knownColors(frame.colorSpace.toJSON());
           coder.colors = completeColors(colors, frame.codedWidth, frame.codedHeight);
           coder.incomplete = !colors.matrix || !colors.primaries || !colors.transfer;
           const own = mixed && frame.format ? await relabel(new VideoFrame(frame, { timestamp: frame.timestamp + 40_000 }), coder.colors) : null;

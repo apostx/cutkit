@@ -62,7 +62,22 @@ interface OpenDestination {
   discard(): Promise<void>;
 }
 
-/** A kimenet folyamatosan a lemezre megy, sosem áll össze a memóriában. */
+/** Van böngésző, ahol a tár megnyílik, de az írás egyik vagy másik módja hiányzik, vagy csak a hívásakor derül ki, hogy nem megy. */
+async function unlessMissing<T>(open: () => Promise<T>): Promise<T | null> {
+  try {
+    return await open();
+  } catch (error) {
+    if (error instanceof TypeError || (error instanceof DOMException && ['NotSupportedError', 'InvalidStateError'].includes(error.name))) return null;
+    throw error;
+  }
+}
+
+function inMemory(): OpenDestination {
+  const memory = new MemoryFile();
+  return { writable: new WritableStream({ write: (chunk) => memory.write(chunk) }), commit: async () => memory.blob('video/mp4'), discard: async () => {} };
+}
+
+/** A kimenet, ahol csak lehet, folyamatosan a lemezre megy, és nem áll össze a memóriában. */
 async function openDestination(destination: Destination): Promise<OpenDestination> {
   if (destination.kind === 'file') {
     // A böngésző előbb átmeneti fájlba ír, így elvetéskor a régi fájl érintetlen marad.
@@ -73,13 +88,25 @@ async function openDestination(destination: Destination): Promise<OpenDestinatio
       discard: () => stream.abort().catch(() => {}),
     };
   }
-  if (destination.kind === 'memory') {
-    const memory = new MemoryFile();
-    return { writable: new WritableStream({ write: (chunk) => memory.write(chunk) }), commit: async () => memory.blob('video/mp4'), discard: async () => {} };
-  }
+  if (destination.kind === 'memory') return inMemory();
   const root = await neededFolder();
   const handle = await root.getFileHandle(destination.name, { create: true });
-  const access = await handle.createSyncAccessHandle();
+  const access = await unlessMissing(() => handle.createSyncAccessHandle());
+  if (!access) {
+    const stream = await unlessMissing(() => handle.createWritable());
+    if (!stream) {
+      await root.removeEntry(destination.name).catch(() => {}); // különben egy üres fájl maradna itt
+      return inMemory();
+    }
+    return {
+      writable: new WritableStream({ write: (chunk) => stream.write(chunk) }),
+      commit: () => stream.close(),
+      discard: async () => {
+        await stream.abort().catch(() => {});
+        await root.removeEntry(destination.name).catch(() => {});
+      },
+    };
+  }
   access.truncate(0);
   return {
     writable: new WritableStream({
