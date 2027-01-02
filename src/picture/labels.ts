@@ -1,4 +1,3 @@
-import { encode } from 'uqr';
 import type { Title, TrackSpot } from '../model/titles';
 import { fitText } from './fit';
 import { DISPLAY, INK, TEXT, sheet } from './sheet';
@@ -95,18 +94,27 @@ export function paintTag({ text, color }: Title, from: number, to: number, track
   return [{ from, to, still: false, track: [...(track?.length ? track : [{ at: from, x: 0.5, y: 0.5 }])], image }];
 }
 
+type Encode = typeof import('uqr').encode;
+/** A kód készítője csak akkor töltődik be, ha van QR-kód a videóban; a `loadTitleFonts` várja meg. */
+let encoder: Encode | null = null;
+export const loadQr = async () => { encoder ??= (await import('uqr')).encode; };
+const encode: Encode = (...args) => {
+  if (!encoder) throw new Error('A QR-kód készítője még töltődik.');
+  return encoder(...args);
+};
+
 /** Hány négyzet egy oldala: minél hosszabb a link, annál sűrűbb, és annál nagyobban kell mutatni. */
 export function qrSize(text: string): number | null {
   try {
     return encode(text, { ecc: 'M', border: 0 }).size;
   } catch {
-    return null; // túl hosszú
+    return null; // túl hosszú, vagy még töltődik
   }
 }
 
 /** QR-kód fehér lapon, alatta egy rövid sorral. */
 export function paintQr({ text, sub }: Title, from: number, to: number, width: number, height: number): Painted[] {
-  let code: ReturnType<typeof encode>;
+  let code: ReturnType<Encode>;
   try {
     code = encode(text.trim(), { ecc: 'M', border: 0 });
   } catch {

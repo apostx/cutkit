@@ -51,7 +51,7 @@ export function QrDialog({ value, at, left, frame, size, onSave, onRemove, onClo
     context.globalAlpha = 1;
   }, [link, draft.sub, draft.spot, fonts]);
   const spotNow = (): Spot => draft.spot ?? usualSpot(sample, width, height);
-  const drag = useDrag(dots ? spotNow : null, (spot) => setDraft((old) => ({ ...old, spot })));
+  const drag = useDrag(dots && fonts ? spotNow : null, (spot) => setDraft((old) => ({ ...old, spot })));
   const scale = draft.spot?.scale ?? 1;
   const lengths = [...LENGTHS.filter((s) => s < left), left];
 
@@ -74,7 +74,7 @@ export function QrDialog({ value, at, left, frame, size, onSave, onRemove, onClo
           <legend>Meddig látszik</legend>
           {lengths.map((s) => <button type="button" key={s} aria-pressed={Math.abs(draft.length - s) < 0.05} onClick={() => setDraft({ ...draft, length: s })}>{s === left ? 'A végéig' : `${s} mp`}</button>)}
         </fieldset>
-        {link && dots === null && <p className="error" role="alert">Ez a link túl hosszú egy QR-kódhoz.</p>}
+        {link && fonts > 0 && dots === null && <p className="error" role="alert">Ez a link túl hosszú egy QR-kódhoz.</p>}
         {link && dots !== null && dots > DENSE && <p className="note">Hosszú link, ezért sűrű a kód: telefonon nézve nehezen olvasható. Rövidebb linkkel vagy nagyobb mérettel biztosabb.</p>}
         {draft.length < 5 && <p className="note">Legalább 5 másodperc kell, hogy elővegyék a telefonjukat.</p>}
         <div className="title-actions">

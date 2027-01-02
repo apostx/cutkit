@@ -1,6 +1,6 @@
 import { growth, isSpeech, popScale, spokenWords, titleMotion, type Grow, type PlacedTitle, type Sign, type Spot, type Still, type TitleLook, type TitleStyle, type TrackSpot, trackAt } from '../model/titles';
 import { paintChart } from './chart';
-import { paintQr, paintTag, paintTyped } from './labels';
+import { loadQr, paintQr, paintTag, paintTyped } from './labels';
 import { fitText } from './fit';
 import { within } from './inserts';
 import { DISPLAY, INK, TEXT, sheet, type TitleImage } from './sheet';
@@ -29,9 +29,10 @@ export interface TitleRaster {
   data: Uint8ClampedArray<ArrayBuffer>;
 }
 
-export const loadTitleFonts = (looks: readonly TitleLook[]) => Promise.all(looks.flatMap(({ text, sub }) => [
+/** Minden, ami a címek rajzolásához kell és külön töltődik: a betűk, és ha van, a QR-kód készítője. */
+export const loadTitleFonts = (looks: readonly TitleLook[]) => Promise.all([...looks.flatMap(({ text, sub }) => [
   document.fonts.load(`800 40px ${DISPLAY}`, text), document.fonts.load(`600 40px ${TEXT}`, sub || ' '),
-]));
+]), ...(looks.some(({ style }) => style === 'qr') ? [loadQr()] : [])]);
 
 const ruler = () => new OffscreenCanvas(1, 1).getContext('2d')!;
 
