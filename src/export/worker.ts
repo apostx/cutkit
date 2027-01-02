@@ -428,7 +428,7 @@ async function start(job: ExportJob) {
 
 function explain(error: unknown): string {
   if (error instanceof DOMException && error.name === 'QuotaExceededError') {
-    return 'Elfogyott a hely az eszközön. Szabadíts fel tárhelyet, vagy ments kisebb felbontásban.';
+    return 'Elfogyott a hely. Ha ez privát ablak, nyisd meg az oldalt rendes ablakban, mert itt hamar betelik. Ha nem az, szabadíts fel tárhelyet az eszközön, vagy ments kisebb felbontásban.';
   }
   if (error instanceof DOMException && error.name === 'NotReadableError') {
     return 'Az eredeti videó már nem olvasható. Lehet, hogy átnevezted vagy áthelyezted; hozd be újra.';
